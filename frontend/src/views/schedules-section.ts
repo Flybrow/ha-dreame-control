@@ -12,6 +12,7 @@ import {
   buildConfig,
   deleteAutomation,
   listRobotAutomations,
+  mergeConfig,
   newAutomationId,
   newSchedule,
   openInHa,
@@ -142,7 +143,9 @@ export class DcSchedulesSection extends SectionBase {
       zones: draft.schedule.mode === "zone" ? this._zones.map(normalized) : [],
     };
     const id = draft.source?.id ?? newAutomationId();
-    const config = buildConfig(schedule, targetsOf(this.device, vacuum), id, `${this.t("robot_name")} ${schedule.time}`);
+    const built = buildConfig(schedule, targetsOf(this.device, vacuum), id, `${this.t("robot_name")} ${schedule.time}`);
+    // Une programmation existante garde ce qui a été ajouté ou modifié dans l'éditeur de HA.
+    const config = mergeConfig(draft.source?.config, built);
     const ok = await this._act(() => saveAutomation(this.hass!, config, !draft.source), this.t("saved_automation"));
     if (ok) {
       this._close();

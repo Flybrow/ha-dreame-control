@@ -174,11 +174,16 @@ export class DcAgendaCard extends LitElement {
         if (this.device?.entry_id !== id) return;
         this._next = items
           .filter((a) => a.enabled && a.simple)
-          .map((a) => ({ date: nextOccurrence(a.simple!), name: a.name }))
+          .map((a) => ({ date: nextOccurrence(a.simple!, new Date(), this.hass?.config?.time_zone), name: a.name }))
           .filter((x): x is { date: Date; name: string } => !!x.date)
           .sort((a, b) => a.date.getTime() - b.date.getTime())[0];
       })
       .catch(() => (this._next = undefined));
+  }
+
+  /** Fuseau d'affichage : celui de HA si l'utilisateur l'a choisi dans son profil. */
+  private get _timeZone(): string | undefined {
+    return this.hass?.locale?.time_zone === "server" ? this.hass.config?.time_zone : undefined;
   }
 
   render() {
@@ -193,7 +198,7 @@ export class DcAgendaCard extends LitElement {
           <div class="label">${t("next_clean")}</div>
           <div class="value">
             ${this._next
-              ? `${this._next.date.toLocaleString(lang, { weekday: "long", hour: "2-digit", minute: "2-digit" })} · ${this._next.name}`
+              ? `${this._next.date.toLocaleString(lang, { weekday: "long", hour: "2-digit", minute: "2-digit", timeZone: this._timeZone })} · ${this._next.name}`
               : t("none")}
           </div>
         </div>

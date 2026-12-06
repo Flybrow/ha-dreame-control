@@ -13,7 +13,7 @@ from ..const import CONF_ICON_SET
 from . import editor_api, maps_api, migration
 from .const import DATA_STREAMS
 from .devices import DeviceNotFound, describe_devices, get_coordinator
-from .map_stream import MapStream, build_payload
+from .map_stream import async_subscribe, build_payload
 
 ERR_NOT_FOUND = "not_found"
 
@@ -66,17 +66,16 @@ def ws_subscribe_map(hass: HomeAssistant, connection: websocket_api.ActiveConnec
         connection.send_message('{"id":%d,"type":"event","event":{"reload":true}}' % msg_id)
 
     streams: dict[str, set] = hass.data.setdefault(DATA_STREAMS, {})
-    stream = MapStream(hass, coordinator, msg["map_index"], icon_set, send)
 
     @callback
     def stop() -> None:
-        stream.stop()
+        unsubscribe()
         streams.get(msg["entry_id"], set()).discard(reload)
 
     streams.setdefault(msg["entry_id"], set()).add(reload)
     connection.subscriptions[msg_id] = stop
     connection.send_result(msg_id)
-    stream.start()
+    unsubscribe = async_subscribe(hass, msg["entry_id"], coordinator, msg["map_index"], icon_set, send)
 
 
 @websocket_api.websocket_command(

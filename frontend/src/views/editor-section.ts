@@ -106,6 +106,8 @@ const toRestrictions = (shapes: Shape[]): Restrictions => {
   return { walls: of("wall"), zones: of("no-go"), no_mops: of("no-mop") };
 };
 
+const RESTRICTION_STYLES: ShapeStyle[] = ["no-go", "no-mop", "wall"];
+
 const sameRestrictions = (a: Restrictions, b: Restrictions) => JSON.stringify(a) === JSON.stringify(b);
 
 @customElement("dc-editor-section")
@@ -291,7 +293,9 @@ export class DcEditorSection extends SectionBase {
       this._pending = { data: snapshot.data, until: Date.now() + SYNC_TIMEOUT };
       this._dirty = false;
       this._history = undefined;
-      this._shapes = shapesFromRestrictions(snapshot.data);
+      // Seuls zones et murs sont restaurés : tapis, seuils, meubles… restent ceux de la carte.
+      const others = (this.model ? shapesFromModel(this.model) : this._shapes).filter((s) => !RESTRICTION_STYLES.includes(s.style));
+      this._shapes = [...shapesFromRestrictions(snapshot.data), ...others];
     }
   }
 

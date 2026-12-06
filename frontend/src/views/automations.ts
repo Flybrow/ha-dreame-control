@@ -117,6 +117,50 @@ export const buildConfig = (s: SimpleSchedule, t: Targets, id: string, fallbackN
   };
 };
 
+/**
+ * Fusionne une programmation régénérée dans l'automatisation existante : seuls
+ * les champs de l'éditeur simple changent (heure, jours, pièces, puissance…).
+ * Description, mode, identifiants de déclencheur, cibles modifiées dans HA,
+ * conditions « dc: » repointées ailleurs… sont conservés.
+ */
+export const mergeConfig = (original: Record<string, any> | undefined, built: Record<string, any>): Record<string, any> => {
+  if (!original) return built;
+  const byAlias = (list: any[] | undefined) => new Map((list ?? []).filter((x) => x?.alias).map((x) => [x.alias as string, x]));
+  const builtTrigger = built.triggers[0];
+  const trigger = { ...((original.triggers ?? original.trigger ?? [])[0] ?? {}), ...builtTrigger };
+  delete trigger.platform;
+  if (!builtTrigger.weekday) delete trigger.weekday;
+
+  const oldConditions = byAlias(original.conditions ?? original.condition);
+  const conditions = built.conditions.map((c: any) => oldConditions.get(c.alias) ?? c);
+
+  const oldActions = byAlias(original.actions ?? original.action);
+  const actions = built.actions.map((a: any) => {
+    const o = oldActions.get(a.alias);
+    if (!o) return a;
+    switch (a.alias) {
+      case "dc:wait_away":
+        return { ...o, timeout: a.timeout };
+      case "dc:suction":
+        return { ...o, data: { ...o.data, option: a.data.option } };
+      case "dc:clean": {
+        const merged = { ...o, action: a.action, data: a.data };
+        delete merged.service;
+        if (!a.data) delete merged.data;
+        return merged;
+      }
+      default:
+        return o;
+    }
+  });
+
+  const out: Record<string, any> = { ...original, alias: built.alias, triggers: [trigger], conditions, actions };
+  delete out.trigger;
+  delete out.condition;
+  delete out.action;
+  return out;
+};
+
 // --- Relecture ------------------------------------------------------------------
 
 /** Relit une automatisation générée par l'éditeur simple ; `undefined` sinon. */
@@ -191,7 +235,8 @@ export const listRobotAutomations = async (hass: HomeAssistant, device: DeviceIn
       enabled: state?.state === "on",
       lastTriggered: state?.attributes.last_triggered ?? undefined,
       config,
-      simple: config ? parseConfig(config) : undefined,
+      // Sans id (automatisation YAML), l'éditeur simple créerait un doublon : modifiable dans HA seulement.
+      simple: config?.id ? parseConfig(config) : undefined,
     });
   }
   return result.sort((a, b) => (a.simple?.time ?? "99").localeCompare(b.simple?.time ?? "99") || a.name.localeCompare(b.name));
@@ -225,10 +270,16 @@ const waitForEntity = async (hass: HomeAssistant, id: string): Promise<string | 
 export const saveAutomation = async (hass: HomeAssistant, config: Record<string, unknown>, isNew: boolean): Promise<void> => {
   await hass.callApi("POST", `config/automation/config/${config.id}`, config);
   if (!isNew) return;
-  const { label, category } = await ensureOrganisation(hass);
-  const entityId = await waitForEntity(hass, String(config.id));
-  if (entityId) {
-    await hass.callWS({ type: "config/entity_registry/update", entity_id: entityId, labels: [label], categories: { automation: category } });
+  // L'automatisation existe déjà : un échec ici (étiquette, catégorie) ne doit pas
+  // faire croire qu'elle n'est pas enregistrée (un nouvel essai créerait un doublon).
+  try {
+    const { label, category } = await ensureOrganisation(hass);
+    const entityId = await waitForEntity(hass, String(config.id));
+    if (entityId) {
+      await hass.callWS({ type: "config/entity_registry/update", entity_id: entityId, labels: [label], categories: { automation: category } });
+    }
+  } catch (err) {
+    console.warn("Dreame Control: label not applied", err);
   }
 };
 
@@ -243,16 +294,37 @@ export const openInHa = (id?: string) => {
   window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
 };
 
-/** Prochaine exécution d'une programmation simple (heure locale), `undefined` si aucune. */
-export const nextOccurrence = (s: SimpleSchedule, from = new Date()): Date | undefined => {
+/** Date et heure affichées par une horloge du fuseau `timeZone`. */
+const wallClock = (d: Date, timeZone: string) => {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" })
+      .formatToParts(d)
+      .map((p) => [p.type, Number(p.value)]),
+  );
+  return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute);
+};
+
+/** Instant où l'horloge du fuseau affiche `wall` (heure « murale » exprimée en UTC). */
+const fromWallClock = (wall: number, timeZone: string) => {
+  const guess = wall - (wallClock(new Date(wall), timeZone) - wall);
+  // Deuxième passe : corrige un changement d'heure entre les deux instants.
+  return new Date(guess - (wallClock(new Date(guess), timeZone) - wall));
+};
+
+/**
+ * Prochaine exécution d'une programmation simple, `undefined` si aucune.
+ * @param timeZone fuseau de Home Assistant (celui où l'automatisation se déclenche).
+ */
+export const nextOccurrence = (s: SimpleSchedule, from = new Date(), timeZone?: string): Date | undefined => {
   if (!s.days.length) return undefined;
+  const tz = timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [h, m] = s.time.split(":").map(Number);
+  const today = new Date(wallClock(from, tz));
   for (let i = 0; i < 8; i++) {
-    const d = new Date(from);
-    d.setDate(d.getDate() + i);
-    d.setHours(h, m, 0, 0);
-    const weekday = (d.getDay() + 6) % 7; // 0 = lundi
-    if (d > from && s.days.includes(weekday)) return d;
+    const wall = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + i, h, m);
+    const weekday = (new Date(wall).getUTCDay() + 6) % 7; // 0 = lundi
+    const at = fromWallClock(wall, tz);
+    if (at > from && s.days.includes(weekday)) return at;
   }
   return undefined;
 };

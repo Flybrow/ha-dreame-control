@@ -1,8 +1,9 @@
-"""Diffusion de la carte en temps réel vers un client WebSocket.
+"""Diffusion de la carte en temps réel vers les clients WebSocket.
 
-Chaque abonnement écoute le coordinateur et envoie les données de carte
-(format compact du backend) dès qu'elles changent. Tant qu'un client est
-abonné, la carte est redemandée régulièrement pour rester « live ».
+Un flux par (appareil, carte, jeu d'icônes), partagé par tous les clients qui
+regardent la même carte : elle n'est calculée qu'une fois par changement, puis
+envoyée à chacun. Tant qu'un client regarde la carte en direct, elle est
+redemandée régulièrement au robot pour rester « live ».
 """
 
 from __future__ import annotations
@@ -17,37 +18,77 @@ from homeassistant.helpers.event import async_track_time_interval
 
 from ..const import LOGGER
 from ..dreame.map import DreameVacuumMapRenderer
-from .const import MAP_KEEPALIVE
+from .const import DATA_MAP_STREAMS, MAP_KEEPALIVE
+
+Send = Callable[[str], None]
+
+
+class _Client:
+    """Un abonné : sa fonction d'envoi et s'il a déjà reçu les icônes."""
+
+    __slots__ = ("send", "has_resources")
+
+    def __init__(self, send: Send) -> None:
+        self.send = send
+        self.has_resources = False
+
+
+@callback
+def async_subscribe(
+    hass: HomeAssistant, entry_id: str, coordinator, map_index: int, icon_set: int, send: Send
+) -> CALLBACK_TYPE:
+    """Abonne un client à la carte ; renvoie la fonction de désabonnement."""
+    streams: dict[tuple, MapStream] = hass.data.setdefault(DATA_MAP_STREAMS, {})
+    key = (entry_id, map_index, icon_set)
+    stream = streams.get(key)
+    if stream is None or stream.coordinator is not coordinator:
+        if stream is not None:
+            stream.stop()
+        stream = MapStream(hass, coordinator, map_index, icon_set, lambda s: streams.pop(key) if streams.get(key) is s else None)
+        streams[key] = stream
+    return stream.add(send)
 
 
 class MapStream:
-    def __init__(
-        self,
-        hass: HomeAssistant,
-        coordinator,
-        map_index: int,
-        icon_set: int,
-        send: Callable[[str], None],
-    ) -> None:
+    def __init__(self, hass: HomeAssistant, coordinator, map_index: int, icon_set: int, on_empty: Callable[[MapStream], Any]) -> None:
         self._hass = hass
-        self._coordinator = coordinator
+        self.coordinator = coordinator
         self._map_index = map_index
         self._icon_set = icon_set
-        self._send = send
+        self._on_empty = on_empty
+        self._clients: list[_Client] = []
         self._signature: tuple | None = None
         self._rendering = False
         self._pending = False
-        self._resources_sent = False
-        self._stopped = False
         self._unsubs: list[CALLBACK_TYPE] = []
 
     @property
     def _device(self):
-        return self._coordinator.device
+        return self.coordinator.device
 
     @callback
-    def start(self) -> None:
-        self._unsubs.append(self._coordinator.async_add_listener(self._on_update))
+    def add(self, send: Send) -> CALLBACK_TYPE:
+        client = _Client(send)
+        self._clients.append(client)
+        if len(self._clients) == 1:
+            self._start()
+        else:
+            # Le nouveau venu doit recevoir la carte tout de suite, avec les icônes.
+            self._signature = None
+            self._on_update()
+
+        @callback
+        def remove() -> None:
+            if client in self._clients:
+                self._clients.remove(client)
+                if not self._clients:
+                    self.stop()
+
+        return remove
+
+    @callback
+    def _start(self) -> None:
+        self._unsubs.append(self.coordinator.async_add_listener(self._on_update))
         if self._map_index == 0:
             self._unsubs.append(
                 async_track_time_interval(self._hass, self._keepalive, timedelta(seconds=MAP_KEEPALIVE))
@@ -57,9 +98,10 @@ class MapStream:
 
     @callback
     def stop(self) -> None:
-        self._stopped = True
+        self._clients.clear()
         while self._unsubs:
             self._unsubs.pop()()
+        self._on_empty(self)
 
     @callback
     def _keepalive(self, *_: Any) -> None:
@@ -79,7 +121,7 @@ class MapStream:
 
     @callback
     def _on_update(self) -> None:
-        if self._stopped:
+        if not self._clients:
             return
         map_data = self._map_data()
         if map_data is None:
@@ -103,20 +145,19 @@ class MapStream:
     async def _render(self) -> None:
         self._rendering = True
         try:
-            while True:
+            while self._clients:
                 self._pending = False
                 device = self._device
                 map_data = self._map_data()
-                if self._stopped or device is None or map_data is None:
+                if device is None or map_data is None:
                     return
-                include_resources = not self._resources_sent
-                payload = await self._hass.async_add_executor_job(
-                    self._build, device, map_data, include_resources
-                )
-                if self._stopped:
-                    return
-                self._resources_sent = True
-                self._send(payload)
+                # Icônes incluses seulement si un client ne les a pas encore.
+                include_resources = any(not c.has_resources for c in self._clients)
+                payload = await self._hass.async_add_executor_job(self._build, device, map_data, include_resources)
+                for client in list(self._clients):
+                    if include_resources:
+                        client.has_resources = True
+                    client.send(payload)
                 if not self._pending:
                     return
         except Exception:  # noqa: BLE001 - un échec de rendu ne doit pas couper l'abonnement

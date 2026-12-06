@@ -20,7 +20,8 @@ export interface HassConnection {
 export interface HomeAssistant {
   states: Record<string, HassEntity>;
   language: string;
-  locale?: { language: string };
+  locale?: { language: string; time_zone?: "local" | "server" };
+  config?: { time_zone?: string };
   themes?: { darkMode?: boolean };
   connection: HassConnection;
   callWS<T>(msg: Record<string, unknown>): Promise<T>;
