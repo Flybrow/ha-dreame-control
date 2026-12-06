@@ -270,4 +270,8 @@ export const nl: Strings = {
   last_clean: "Laatste reiniging",
   none: "Geen",
   all_good: "Onderhoud: alles in orde",
+  block_clean: "Reiniging",
+  block_clean_settings: "Reinigingsinstellingen",
+  agenda: "Agenda",
+  live_map: "Live kaart",
 };

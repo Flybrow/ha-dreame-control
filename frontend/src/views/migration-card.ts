@@ -57,13 +57,18 @@ export class DcMigrationCard extends LitElement {
     }
   }
 
+  protected updated(): void {
+    // Rien à proposer (pas de Dreame Vacuum) : la carte disparaît.
+    this.toggleAttribute("hidden", !(this._plan?.available || this._message));
+  }
+
   render() {
     const plan = this._plan;
     if (this._message) return html`<div class="message ${this._message.error ? "error" : ""}">${this._message.text}</div>`;
     if (!plan?.available) return nothing;
     const renames = plan.renames ?? [];
     return html`
-      <div class="row-label group">${this._t("migration_title")}</div>
+      <h3 class="block-title">${this._t("migration_title")}</h3>
       <div class="item" style="flex-direction:column;align-items:stretch">
         <div class="hint">${this._t("migration_text", { source: plan.source_title ?? "Dreame Vacuum", count: renames.length })}</div>
         <button class="btn" style="align-self:flex-start;margin-top:8px" @click=${() => (this._details = !this._details)}>

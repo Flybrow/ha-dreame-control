@@ -73,7 +73,7 @@ export class DcNotificationsCard extends LitElement {
     const toggle = (key: "notify_finished" | "notify_error" | "notify_consumable", label: StringKey) =>
       html`<div class="item"><div class="grow title">${this._t(label)}</div>${renderSwitch(s[key], () => this._set({ [key]: !s[key] }))}</div>`;
     return html`
-      <div class="row-label group">${this._t("notifications_title")}</div>
+      <h3 class="block-title">${this._t("notifications_title")}</h3>
       ${d.notify_services.length
         ? html`<div class="hint">${this._t("notify_targets")}</div>
             <div class="list">
@@ -106,7 +106,7 @@ export class DcNotificationsCard extends LitElement {
       </div>
       ${this._error ? html`<div class="message error">${this._error}</div>` : nothing}
 
-      <div class="row-label group">${this._t("assist_title")}</div>
+      <h3 class="block-title">${this._t("assist_title")}</h3>
       <div class="hint">${this._t("assist_hint")}</div>
     `;
   }

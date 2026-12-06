@@ -75,7 +75,7 @@ export class DcHistorySection extends SectionBase {
   render() {
     const entries = this._entries;
     if (!entries.length) return html`<div class="hint center">${this.t("history_none")}</div>`;
-    return html`
+    return html`<div class="block">
       <div class="hint">${this.t("history_tap")}</div>
       ${this._error ? html`<div class="message error">${this._error}</div>` : nothing}
       <div class="list">
@@ -91,7 +91,7 @@ export class DcHistorySection extends SectionBase {
           </div>`,
         )}
       </div>
-    `;
+    </div>`;
   }
 
   static styles = sectionStyles;

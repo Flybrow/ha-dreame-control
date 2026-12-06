@@ -306,10 +306,10 @@ export class DcSchedulesSection extends SectionBase {
   }
 
   render() {
-    return html`
+    return html`<div class="block">
       ${this._draft ? this._renderEditor(this._draft) : this._renderList()}
       ${this._message?.text ? html`<div class="message ${this._message.error ? "error" : ""}">${this._message.text}</div>` : nothing}
-    `;
+    </div>`;
   }
 
   static styles = sectionStyles;

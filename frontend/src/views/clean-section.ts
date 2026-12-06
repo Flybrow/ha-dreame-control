@@ -3,7 +3,7 @@
 import { html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { callDreame, callVacuum } from "../api";
-import { icon, mdiBullseye, mdiFan, mdiGamepad, mdiMapMarker, mdiHomeImportOutline, mdiPause, mdiPlay, mdiPlus, mdiRepeat, mdiStop } from "../icons";
+import { icon, mdiBroom, mdiBullseye, mdiFan, mdiGamepad, mdiMapMarker, mdiHomeImportOutline, mdiPause, mdiPlay, mdiPlus, mdiRepeat, mdiStop } from "../icons";
 import type { MapTapDetail } from "../map/map-view";
 import { normalized, pointAt, rectAround, type Shape } from "../map/shapes";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
@@ -188,7 +188,10 @@ export class DcCleanSection extends SectionBase {
       ["zone", this.t("mode_zone")],
       ["point", this.t("mode_point")],
     ];
+    const settings = [this._renderSuction(), ...this._renderModes()].filter((x) => x !== nothing);
     return html`
+      <div class="block">
+      <h3 class="block-title">${icon(mdiBroom, 18)} ${this.t("block_clean")}</h3>
       <div class="segmented">
         ${modes.map(([m, label]) => html`<button class=${this._mode === m ? "on" : ""} @click=${() => this._setMode(m)}>${label}</button>`)}
       </div>
@@ -216,7 +219,12 @@ export class DcCleanSection extends SectionBase {
         <button class="btn icon-only" title=${this.t("stop")} @click=${() => this._call("stop")}>${icon(mdiStop)}</button>
         <button class="btn icon-only" title=${this.t("dock")} @click=${() => this._call("return_to_base")}>${icon(mdiHomeImportOutline)}</button>
       </div>
-      ${this._renderSuction()} ${this._renderModes()} ${this._renderShortcuts()} ${this._renderRemote()}
+      </div>
+      ${settings.length
+        ? html`<div class="block"><h3 class="block-title">${icon(mdiFan, 18)} ${this.t("block_clean_settings")}</h3>${settings}</div>`
+        : nothing}
+      ${this._renderShortcuts() !== nothing ? html`<div class="block">${this._renderShortcuts()}</div>` : nothing}
+      <div class="block">${this._renderRemote()}</div>
     `;
   }
 

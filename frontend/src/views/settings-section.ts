@@ -52,10 +52,11 @@ export class DcSettingsSection extends SectionBase {
     }
 
     return html`
-      <dc-migration-card .hass=${hass} .device=${device}></dc-migration-card>
+      <dc-migration-card class="block" ?console=${this.hasAttribute("console")} .hass=${hass} .device=${device}></dc-migration-card>
       ${GROUPS.filter((g) => grouped.has(g.title)).map(
         (g) => html`
-          <div class="row-label group">${this.t(g.title)}</div>
+          <div class="block">
+          <h3 class="block-title">${this.t(g.title)}</h3>
           <div class="list">
             ${grouped.get(g.title)!.map(({ key, id }) => {
               const obj = hass.states[id];
@@ -67,10 +68,11 @@ export class DcSettingsSection extends SectionBase {
               );
             })}
           </div>
+          </div>
         `,
       )}
-      <dc-notifications-card .hass=${hass} .device=${device}></dc-notifications-card>
-      <dc-backup-card .hass=${hass} .device=${device} .model=${this.model}></dc-backup-card>
+      <div class="block"><dc-notifications-card ?console=${this.hasAttribute("console")} .hass=${hass} .device=${device}></dc-notifications-card></div>
+      <div class="block"><dc-backup-card ?console=${this.hasAttribute("console")} .hass=${hass} .device=${device} .model=${this.model}></dc-backup-card></div>
     `;
   }
 

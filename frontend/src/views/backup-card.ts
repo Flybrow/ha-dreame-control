@@ -102,7 +102,7 @@ export class DcBackupCard extends LitElement {
   render() {
     const p = this._pending;
     return html`
-      <div class="row-label group">${this._t("backup_title")}</div>
+      <h3 class="block-title">${this._t("backup_title")}</h3>
       <div class="hint">${this._t("backup_hint")}</div>
       <div class="actions">
         <button class="btn" ?disabled=${this._busy} @click=${this._export}>${this._t("export")}</button>

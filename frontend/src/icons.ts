@@ -37,6 +37,8 @@ export {
   mdiLock,
   mdiLockOpenVariant,
   mdiRobotVacuum,
+  mdiCheckCircle,
+  mdiChevronRight,
 } from "@mdi/js";
 
 export const icon = (path: string, size = 20) =>

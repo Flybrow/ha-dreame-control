@@ -136,6 +136,11 @@ export abstract class ViewBase extends LitElement {
 
   // --- Rendu ----------------------------------------------------------------
 
+  /** Présentation des blocs de l'onglet : cartes (console) et grille (pages sans carte). */
+  protected _sectionLook(): { console: boolean; wide: boolean } {
+    return { console: false, wide: false };
+  }
+
   protected _renderSection() {
     const sections = this._sections;
     if (!sections.some((s) => s.id === this._section)) this._section = sections[0].id;
@@ -146,6 +151,9 @@ export abstract class ViewBase extends LitElement {
       this._sectionCache = { tag, el: fresh };
     }
     const el = this._sectionCache.el;
+    const look = this._sectionLook();
+    el.toggleAttribute("console", look.console);
+    el.toggleAttribute("wide", look.wide);
     el.hass = this.hass;
     el.device = this.device;
     el.model = this._model;
@@ -186,8 +194,9 @@ export abstract class ViewBase extends LitElement {
    * Couche « carte » : la carte et tout ce qui flotte dessus (état, erreurs,
    * nouvelle carte, photo d'obstacle, boutons localiser / verrouiller).
    * @param withStatus puces d'état sur la carte (inutile si un en-tête les affiche).
+   * @param withFabs boutons localiser / verrouiller flottants (sinon : _renderMapButtons ailleurs).
    */
-  protected _renderMapLayer(withStatus: boolean) {
+  protected _renderMapLayer(withStatus: boolean, withFabs = true) {
     const vac = this._vacuum;
     const mapState = this._mapState;
     const model = mapState.override?.model ?? this._model;
@@ -216,15 +225,22 @@ export abstract class ViewBase extends LitElement {
             <button class="banner-close" @click=${() => this._sectionEl?.onOverrideClose()}>${icon(mdiClose, 18)} ${this._t("back_to_live")}</button>
           </div>`
         : vac
-          ? html`<div class="top">
+          ? html`<div class="top ${withFabs ? "" : "full"}">
               ${withStatus ? this._renderStatus(vac) : nothing}
               <dc-error-banner .hass=${this.hass} .device=${this.device}></dc-error-banner>
               <dc-temp-map-banner .hass=${this.hass} .device=${this.device}></dc-temp-map-banner>
             </div>`
           : nothing}
       ${this._obstacle ? this._renderObstacle(this._obstacle) : nothing}
-      <button class="fab" title=${this._t("locate_robot")} @click=${() => this._map?.locate()}>${icon(mdiCrosshairsGps)}</button>
-      <button class="fab lock ${this._locked ? "on" : ""}" title=${this._t(this._locked ? "unlock_map" : "lock_map")} @click=${this._toggleLock}>
+      ${withFabs ? this._renderMapButtons("fab") : nothing}
+    `;
+  }
+
+  /** Boutons localiser / verrouiller (flottants ou dans un en-tête). */
+  protected _renderMapButtons(cls: string) {
+    return html`
+      <button class=${cls} title=${this._t("locate_robot")} @click=${() => this._map?.locate()}>${icon(mdiCrosshairsGps)}</button>
+      <button class="${cls} lock ${this._locked ? "on" : ""}" title=${this._t(this._locked ? "unlock_map" : "lock_map")} @click=${this._toggleLock}>
         ${icon(this._locked ? mdiLock : mdiLockOpenVariant)}
       </button>
     `;
@@ -257,6 +273,9 @@ export const mapLayerStyles = css`
     gap: 8px;
     z-index: 2;
     pointer-events: none;
+  }
+  .top.full {
+    right: 8px;
   }
   dc-error-banner,
   dc-temp-map-banner {

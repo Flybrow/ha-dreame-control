@@ -270,4 +270,8 @@ export const de: Strings = {
   last_clean: "Letzte Reinigung",
   none: "Keine",
   all_good: "Wartung: alles in Ordnung",
+  block_clean: "Reinigung",
+  block_clean_settings: "Reinigungseinstellungen",
+  agenda: "Termine",
+  live_map: "Live-Karte",
 };

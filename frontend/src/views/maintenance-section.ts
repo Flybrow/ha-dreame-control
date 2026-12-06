@@ -35,7 +35,8 @@ export class DcMaintenanceSection extends SectionBase {
       .filter((c) => c.pct);
     if (!items.length) return nothing;
     return html`
-      <div class="row-label group">${this.t("consumables")}</div>
+      <div class="block">
+      <h3 class="block-title">${this.t("consumables")}</h3>
       <div class="list">
         ${items.map(({ prefix, pct, time }) => {
           const value = Number(pct!.state);
@@ -50,6 +51,7 @@ export class DcMaintenanceSection extends SectionBase {
             ${canReset ? html`<button class="btn" @click=${() => this._reset(prefix, label)}>${this.t("reset")}</button>` : nothing}
           </div>`;
         })}
+      </div>
       </div>
     `;
   }
@@ -68,16 +70,18 @@ export class DcMaintenanceSection extends SectionBase {
     ].filter(Boolean) as Array<{ label: string; value: string }>;
     if (!stats.length) return nothing;
     return html`
-      <div class="row-label group">${this.t("statistics")}</div>
+      <div class="block">
+      <h3 class="block-title">${this.t("statistics")}</h3>
       <div class="stats">
         ${stats.map((s) => html`<div class="stat"><div class="sub hint">${s.label}</div><div class="value">${s.value}</div></div>`)}
+      </div>
       </div>
     `;
   }
 
   render() {
     return html`${this._renderConsumables()}${this._renderStats()}
-      <dc-stats-chart .hass=${this.hass} .device=${this.device}></dc-stats-chart>`;
+      <div class="block"><dc-stats-chart .hass=${this.hass} .device=${this.device}></dc-stats-chart></div>`;
   }
 
   static styles = sectionStyles;

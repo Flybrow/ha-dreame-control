@@ -530,7 +530,7 @@ export class DcEditorSection extends SectionBase {
       ["rooms", this.t("tool_rooms")],
       ["maps", this.t("tool_maps")],
     ];
-    return html`
+    return html`<div class="block">
       <div class="segmented">
         ${tools.map(([t, label]) => html`<button class=${this._tool === t ? "on" : ""} @click=${() => this._setTool(t)}>${label}</button>`)}
       </div>
@@ -544,7 +544,7 @@ export class DcEditorSection extends SectionBase {
           ? this._renderRooms()
           : this._renderRestrictions()}
       ${this._message?.text ? html`<div class="message ${this._message.error ? "error" : ""}">${this._message.text}</div>` : nothing}
-    `;
+    </div>`;
   }
 
   static styles = sectionStyles;

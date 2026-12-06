@@ -5,7 +5,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import { fetchDevices, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { localize } from "../i18n";
-import "../views/app-view";
+import "../views/console-view";
 
 const STORAGE_KEY = "dreame_control.panel.device";
 
@@ -51,7 +51,7 @@ export class DreameControlPanel extends LitElement {
           : nothing}
       </div>
       <div class="content">
-        ${this._devices ? html`<dc-app-view .hass=${this.hass} .device=${device}></dc-app-view>` : nothing}
+        ${this._devices ? html`<dc-console-view .hass=${this.hass} .device=${device}></dc-console-view>` : nothing}
       </div>
     `;
   }
@@ -100,8 +100,9 @@ export class DreameControlPanel extends LitElement {
       min-height: 0;
       display: flex;
     }
-    dc-app-view {
+    dc-console-view {
       flex: 1;
+      min-width: 0;
     }
   `;
 }

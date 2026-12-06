@@ -253,4 +253,44 @@ export const sectionStyles = css`
   .item.active {
     outline: 2px solid var(--primary-color);
   }
+  /* Blocs : simples groupes dans la carte Lovelace, cartes HA dans la console. */
+  .block {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+  .block-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 12px;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--secondary-text-color);
+  }
+  :host([console]) .block {
+    padding: 16px;
+    border-radius: var(--ha-card-border-radius, 12px);
+    background: var(--ha-card-background, var(--card-background-color, #fff));
+    border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, #e0e0e0));
+    box-shadow: var(--ha-card-box-shadow, none);
+  }
+  :host([console]) .block-title {
+    font-size: 16px;
+    text-transform: none;
+    letter-spacing: normal;
+    color: var(--primary-text-color);
+  }
+  .block[hidden] {
+    display: none !important;
+  }
+  /* Pages sans carte du logement (Réglages, Entretien) : grille de blocs. */
+  :host([wide]) {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+    align-items: start;
+  }
 `;
