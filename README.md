@@ -80,8 +80,8 @@ else is touched.
 
 | Feature | Status |
 |---|---|
-| Live map, rooms / zone cleaning, settings, care, history, schedules, editor (zones, walls), errors, remote control, new map choice after mapping | Tested (DreameBot D10 Plus) |
-| Room split / merge, recovery map restore, multi-floor | To be confirmed |
+| Live map, rooms / zone cleaning, settings, care, history, schedules, editor (zones, walls), errors, remote control, new map choice after mapping, recovery map restore | Tested (DreameBot D10 Plus) |
+| Room split / merge, multi-floor | To be confirmed |
 | Carpets, thresholds, furniture, obstacle photos, shortcuts | Models with these features only, to be confirmed |
 
 ## Development

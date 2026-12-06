@@ -87,8 +87,8 @@ supprimer Dreame Control, rien d'autre n'est touché.
 
 | Fonction | État |
 |---|---|
-| Carte en direct, nettoyage pièces / zones, réglages, entretien, historique, programmations, éditeur (zones, murs), erreurs, télécommande, choix de la nouvelle carte après cartographie | Testé (DreameBot D10 Plus) |
-| Division / fusion de pièces, restauration d'une carte de récupération, multi-étages | À confirmer |
+| Carte en direct, nettoyage pièces / zones, réglages, entretien, historique, programmations, éditeur (zones, murs), erreurs, télécommande, choix de la nouvelle carte après cartographie, restauration d'une carte de récupération | Testé (DreameBot D10 Plus) |
+| Division / fusion de pièces, multi-étages | À confirmer |
 | Tapis, seuils, meubles, photos d'obstacles, raccourcis | Modèles équipés uniquement, à confirmer |
 
 ## Développement
