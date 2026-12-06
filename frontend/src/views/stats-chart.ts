@@ -192,6 +192,7 @@ export class DcStatsChart extends LitElement {
     .chart {
       width: 100%;
       height: auto;
+      max-height: 220px;
     }
     .bar {
       fill: var(--primary-color);

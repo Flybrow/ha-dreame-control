@@ -284,6 +284,26 @@ export const sectionStyles = css`
     letter-spacing: normal;
     color: var(--primary-text-color);
   }
+  /* Console : lignes de réglages séparées par un trait, sans fond (pages Paramètres de HA). */
+  :host([console]) .list {
+    gap: 0;
+  }
+  :host([console]) .list > .item {
+    background: transparent;
+    border-radius: 0;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--divider-color);
+  }
+  :host([console]) .list > .item:last-child {
+    border-bottom: none;
+  }
+  :host([console]) .list > .row {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--divider-color);
+  }
+  :host([console]) .list > .row:last-child {
+    border-bottom: none;
+  }
   .block[hidden] {
     display: none !important;
   }

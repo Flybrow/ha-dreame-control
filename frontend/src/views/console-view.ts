@@ -2,7 +2,7 @@
 //
 // Onglets de pages en haut. Grand écran : colonne de cartes à gauche (état,
 // commandes, agenda, entretien…) et grande carte du logement à droite.
-// Téléphone : une colonne, la carte d'abord. Réglages et Entretien : grille de cartes.
+// Téléphone : une colonne, la carte d'abord. Réglages et Entretien : une colonne centrée.
 
 import { css, html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
@@ -11,7 +11,7 @@ import "./overview-cards";
 import type { Section } from "./sections";
 import { mapLayerStyles, ViewBase } from "./view-base";
 
-/** Onglets sans carte du logement : contenu en grille sur toute la largeur. */
+/** Onglets sans carte du logement : une colonne centrée, comme les pages Paramètres de HA. */
 const NO_MAP: Section[] = ["settings", "maintenance"];
 /** Largeur sous laquelle tout passe en une colonne (px). */
 const NARROW = 900;
@@ -41,7 +41,7 @@ export class DcConsoleView extends ViewBase {
   }
 
   protected _sectionLook() {
-    return { console: true, wide: NO_MAP.includes(this._section) && !this._narrow };
+    return { console: true, wide: false };
   }
 
   private _open(section: Section): void {
@@ -170,6 +170,9 @@ export class DcConsoleView extends ViewBase {
       .no-map .side {
         grid-area: auto;
         overflow: visible;
+        width: 100%;
+        max-width: 820px;
+        justify-self: center;
       }
       .side > * {
         flex-shrink: 0;

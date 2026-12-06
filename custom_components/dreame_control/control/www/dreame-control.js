@@ -618,6 +618,26 @@ function e(e,t,i,o){var s,a=arguments.length,r=a<3?t:null===o?o=Object.getOwnPro
     letter-spacing: normal;
     color: var(--primary-text-color);
   }
+  /* Console : lignes de réglages séparées par un trait, sans fond (pages Paramètres de HA). */
+  :host([console]) .list {
+    gap: 0;
+  }
+  :host([console]) .list > .item {
+    background: transparent;
+    border-radius: 0;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--divider-color);
+  }
+  :host([console]) .list > .item:last-child {
+    border-bottom: none;
+  }
+  :host([console]) .list > .row {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--divider-color);
+  }
+  :host([console]) .list > .row:last-child {
+    border-bottom: none;
+  }
   .block[hidden] {
     display: none !important;
   }
@@ -1067,6 +1087,7 @@ function e(e,t,i,o){var s,a=arguments.length,r=a<3?t:null===o?o=Object.getOwnPro
     .chart {
       width: 100%;
       height: auto;
+      max-height: 220px;
     }
     .bar {
       fill: var(--primary-color);
@@ -1883,7 +1904,7 @@ function e(e,t,i,o){var s,a=arguments.length,r=a<3?t:null===o?o=Object.getOwnPro
       .err .icon {
         color: var(--error-color, #db4437);
       }
-    `],e([_e({attribute:!1})],Si.prototype,"hass",void 0),e([_e({attribute:!1})],Si.prototype,"device",void 0),Si=e([he("dc-care-card")],Si);const Ci=["settings","maintenance"];let Mi=class extends gi{constructor(){super(...arguments),this._narrow=!1,this._resize=new ResizeObserver(()=>{const e=this.clientWidth<900;e!==this._narrow&&(this._narrow=e)})}connectedCallback(){super.connectedCallback(),this._resize.observe(this)}disconnectedCallback(){super.disconnectedCallback(),this._resize.disconnect()}willUpdate(e){super.willUpdate(e),this.cooperative=this._narrow}_sectionLook(){return{console:!0,wide:Ci.includes(this._section)&&!this._narrow}}_open(e){this._section=e,this.renderRoot.querySelector(".content")?.scrollTo({top:0})}_mapTitle(){const e=this._vacuum?.attributes.selected_map;return e?`${this._t("live_map")} · ${e}`:this._t("live_map")}render(){if(!this.device)return Z`<div class="message">${this._t("no_device")}</div>`;const e=this._vacuum,t=!Ci.includes(this._section),i="clean"===this._section;return Z`
+    `],e([_e({attribute:!1})],Si.prototype,"hass",void 0),e([_e({attribute:!1})],Si.prototype,"device",void 0),Si=e([he("dc-care-card")],Si);const Ci=["settings","maintenance"];let Mi=class extends gi{constructor(){super(...arguments),this._narrow=!1,this._resize=new ResizeObserver(()=>{const e=this.clientWidth<900;e!==this._narrow&&(this._narrow=e)})}connectedCallback(){super.connectedCallback(),this._resize.observe(this)}disconnectedCallback(){super.disconnectedCallback(),this._resize.disconnect()}willUpdate(e){super.willUpdate(e),this.cooperative=this._narrow}_sectionLook(){return{console:!0,wide:!1}}_open(e){this._section=e,this.renderRoot.querySelector(".content")?.scrollTo({top:0})}_mapTitle(){const e=this._vacuum?.attributes.selected_map;return e?`${this._t("live_map")} · ${e}`:this._t("live_map")}render(){if(!this.device)return Z`<div class="message">${this._t("no_device")}</div>`;const e=this._vacuum,t=!Ci.includes(this._section),i="clean"===this._section;return Z`
       <div class="console" @map-state-changed=${()=>this.requestUpdate()} @open-section=${e=>this._open(e.detail)}>
         <nav class="page-tabs">
           ${this._sections.map(e=>Z`<button class=${this._section===e.id?"on":""} @click=${()=>this._open(e.id)}>
@@ -1983,6 +2004,9 @@ function e(e,t,i,o){var s,a=arguments.length,r=a<3?t:null===o?o=Object.getOwnPro
       .no-map .side {
         grid-area: auto;
         overflow: visible;
+        width: 100%;
+        max-width: 820px;
+        justify-self: center;
       }
       .side > * {
         flex-shrink: 0;
