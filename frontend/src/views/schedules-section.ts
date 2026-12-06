@@ -1,13 +1,26 @@
-// <dc-schedules-section> : programmations gérées par Home Assistant.
-// Liste (activer, lancer, modifier, supprimer) et éditeur ; les pièces et
-// zones se choisissent directement sur la carte.
+// <dc-schedules-section> : programmations = automatisations Home Assistant.
+// Liste de toutes les automatisations du robot ; éditeur simple pour celles
+// qui suivent le modèle Dreame Control, éditeur HA pour les autres.
 
 import { html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
-import { deleteSchedule, errorText, listSchedules, runSchedule, saveSchedule, type Schedule } from "../api";
-import { icon, mdiDelete, mdiFan, mdiPencil, mdiPlayCircleOutline, mdiPlus, mdiRepeat } from "../icons";
+import { errorText, vacuumEntityOf } from "../api";
+import { icon, mdiDelete, mdiFan, mdiOpenInNew, mdiPencil, mdiPlayCircleOutline, mdiPlus, mdiRepeat } from "../icons";
 import type { MapTapDetail } from "../map/map-view";
 import { newShapeId, normalized, rectAround, type Shape } from "../map/shapes";
+import {
+  buildConfig,
+  deleteAutomation,
+  listRobotAutomations,
+  newAutomationId,
+  newSchedule,
+  openInHa,
+  saveAutomation,
+  targetsOf,
+  type Presence,
+  type RobotAutomation,
+  type SimpleSchedule,
+} from "./automations";
 import { DEFAULT_ZONE_SIZE, MAX_ZONES } from "./clean-section";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
 import { sectionStyles } from "./styles";
@@ -15,23 +28,16 @@ import { renderChoice, renderRepeats, renderSwitch } from "./widgets";
 
 const EMPTY_SHAPES: Shape[] = [];
 
-const newSchedule = (): Schedule => ({
-  name: "",
-  enabled: true,
-  time: "10:00",
-  days: [0, 1, 2, 3, 4],
-  mode: "all",
-  rooms: [],
-  zones: [],
-  repeats: 1,
-  suction: null,
-  only_when_away: false,
-});
+interface Draft {
+  schedule: SimpleSchedule;
+  /** Automatisation modifiée (absente pour une nouvelle). */
+  source?: RobotAutomation;
+}
 
 @customElement("dc-schedules-section")
 export class DcSchedulesSection extends SectionBase {
-  @state() private _items?: Schedule[];
-  @state() private _draft?: Schedule;
+  @state() private _items?: RobotAutomation[];
+  @state() private _draft?: Draft;
   @state() private _zones: Shape[] = EMPTY_SHAPES;
   @state() private _rooms: ReadonlySet<number> = EMPTY_SELECTION;
   @state() private _message?: { text: string; error?: boolean };
@@ -48,7 +54,7 @@ export class DcSchedulesSection extends SectionBase {
 
   private async _reload(): Promise<void> {
     try {
-      this._items = await listSchedules(this.hass!, this.device!.entry_id);
+      this._items = await listRobotAutomations(this.hass!, this.device!);
     } catch (err) {
       this._items = [];
       this._message = { text: this.t("error_prefix", { error: errorText(err) }), error: true };
@@ -56,14 +62,14 @@ export class DcSchedulesSection extends SectionBase {
   }
 
   mapState(): MapState {
-    if (!this._draft) return { shapes: EMPTY_SHAPES, selected: EMPTY_SELECTION, hideRestrictions: false };
-    if (this._draft.mode === "rooms") return { shapes: EMPTY_SHAPES, selected: this._rooms, hideRestrictions: false };
-    if (this._draft.mode === "zone") return { shapes: this._zones, selected: EMPTY_SELECTION, hideRestrictions: false };
+    const mode = this._draft?.schedule.mode;
+    if (mode === "rooms") return { shapes: EMPTY_SHAPES, selected: this._rooms, hideRestrictions: false };
+    if (mode === "zone") return { shapes: this._zones, selected: EMPTY_SELECTION, hideRestrictions: false };
     return { shapes: EMPTY_SHAPES, selected: EMPTY_SELECTION, hideRestrictions: false };
   }
 
   onMapTap(detail: MapTapDetail): void {
-    if (this._draft?.mode !== "rooms" || !detail.room) return;
+    if (this._draft?.schedule.mode !== "rooms" || !detail.room) return;
     const next = new Set(this._rooms);
     next.has(detail.room) ? next.delete(detail.room) : next.add(detail.room);
     this._rooms = next;
@@ -79,21 +85,28 @@ export class DcSchedulesSection extends SectionBase {
 
   // --- Édition ------------------------------------------------------------
 
-  private _edit(schedule?: Schedule): void {
+  private _edit(item?: RobotAutomation): void {
     this._message = undefined;
-    this._draft = schedule ? { ...schedule, days: [...schedule.days] } : newSchedule();
-    this._rooms = new Set(this._draft.rooms);
-    this._zones = this._draft.zones.map(
+    const schedule = item?.simple ? { ...item.simple, days: [...item.simple.days] } : newSchedule();
+    this._draft = { schedule, source: item };
+    this._rooms = new Set(schedule.rooms);
+    this._zones = schedule.zones.map(
       (p): Shape => ({ id: newShapeId(), kind: "rect", style: "zone", points: p.slice(0, 4) as Shape["points"] }),
     );
   }
 
-  private _patch(patch: Partial<Schedule>): void {
-    if (this._draft) this._draft = { ...this._draft, ...patch };
+  private _close(): void {
+    this._draft = undefined;
+    this._zones = EMPTY_SHAPES;
+    this._rooms = EMPTY_SELECTION;
+  }
+
+  private _patch(patch: Partial<SimpleSchedule>): void {
+    if (this._draft) this._draft = { ...this._draft, schedule: { ...this._draft.schedule, ...patch } };
   }
 
   private _toggleDay(day: number): void {
-    const days = this._draft!.days;
+    const days = this._draft!.schedule.days;
     this._patch({ days: days.includes(day) ? days.filter((d) => d !== day) : [...days, day].sort() });
   }
 
@@ -121,34 +134,38 @@ export class DcSchedulesSection extends SectionBase {
 
   private async _save(): Promise<void> {
     const draft = this._draft;
-    if (!draft || !this.hass || !this.device) return;
-    const schedule: Schedule = {
-      ...draft,
-      rooms: draft.mode === "rooms" ? [...this._rooms] : [],
-      zones: draft.mode === "zone" ? this._zones.map(normalized) : [],
+    const vacuum = this.device && vacuumEntityOf(this.device);
+    if (!draft || !this.hass || !this.device || !vacuum) return;
+    const schedule: SimpleSchedule = {
+      ...draft.schedule,
+      rooms: draft.schedule.mode === "rooms" ? [...this._rooms] : [],
+      zones: draft.schedule.mode === "zone" ? this._zones.map(normalized) : [],
     };
-    const ok = await this._act(() => saveSchedule(this.hass!, this.device!.entry_id, schedule), this.t("saved"));
+    const id = draft.source?.id ?? newAutomationId();
+    const config = buildConfig(schedule, targetsOf(this.device, vacuum), id, `${this.t("robot_name")} ${schedule.time}`);
+    const ok = await this._act(() => saveAutomation(this.hass!, config, !draft.source), this.t("saved_automation"));
     if (ok) {
-      this._draft = undefined;
-      this._zones = EMPTY_SHAPES;
-      this._rooms = EMPTY_SELECTION;
+      this._close();
       await this._reload();
     }
   }
 
-  private async _toggle(schedule: Schedule): Promise<void> {
-    await this._act(() => saveSchedule(this.hass!, this.device!.entry_id, { ...schedule, enabled: !schedule.enabled }));
+  private async _toggle(item: RobotAutomation): Promise<void> {
+    await this._act(() => this.hass!.callService("automation", item.enabled ? "turn_off" : "turn_on", { entity_id: item.entityId }));
     await this._reload();
   }
 
-  private async _delete(schedule: Schedule): Promise<void> {
-    if (!schedule.id || !confirm(this.t("delete_schedule_confirm"))) return;
-    await this._act(() => deleteSchedule(this.hass!, this.device!.entry_id, schedule.id!));
+  private async _delete(item: RobotAutomation): Promise<void> {
+    if (!item.id || !confirm(this.t("delete_schedule_confirm"))) return;
+    await this._act(() => deleteAutomation(this.hass!, item.id!));
     await this._reload();
   }
 
-  private async _run(schedule: Schedule): Promise<void> {
-    if (schedule.id) await this._act(() => runSchedule(this.hass!, this.device!.entry_id, schedule.id!), this.t("schedule_started"));
+  private async _run(item: RobotAutomation): Promise<void> {
+    await this._act(
+      () => this.hass!.callService("automation", "trigger", { entity_id: item.entityId, skip_condition: true }),
+      this.t("schedule_started"),
+    );
   }
 
   // --- Rendu --------------------------------------------------------------
@@ -159,17 +176,36 @@ export class DcSchedulesSection extends SectionBase {
     return [0, 1, 2, 3, 4, 5, 6].map((d) => new Date(2024, 0, 1 + d).toLocaleDateString(lang, { weekday: "short" }));
   }
 
-  private _summary(s: Schedule): string {
+  private _summary(s: SimpleSchedule): string {
     const names = this._dayNames();
-    const days =
-      !s.days.length ? this.t("once") : s.days.length === 7 ? this.t("every_day") : s.days.map((d) => names[d]).join(", ");
+    const days = s.days.length === 7 ? this.t("every_day") : s.days.map((d) => names[d]).join(", ");
     const what =
       s.mode === "rooms"
         ? s.rooms.map((id) => this.model?.rooms.find((r) => r.id === id)?.name ?? `#${id}`).join(", ")
         : s.mode === "zone"
           ? this.t("zones_count", { count: s.zones.length })
           : this.t("mode_all");
-    return `${days} · ${what}`;
+    const extra = [s.presence === "skip" ? this.t("cond_away") : s.presence === "wait" ? this.t("cond_wait") : "", s.notToday ? this.t("cond_not_today") : ""]
+      .filter(Boolean)
+      .join(" · ");
+    return [days, what, extra].filter(Boolean).join(" · ");
+  }
+
+  private _renderItem(item: RobotAutomation) {
+    const s = item.simple;
+    return html`<div class="item">
+      ${renderSwitch(item.enabled, () => this._toggle(item), item.name)}
+      <div class="grow">
+        <div class="title">${s ? `${s.time} · ` : ""}${item.name}</div>
+        <div class="sub">${s ? this._summary(s) : this.t("advanced_automation")}</div>
+      </div>
+      <button class="icon-button" title=${this.t("run_now")} @click=${() => this._run(item)}>${icon(mdiPlayCircleOutline)}</button>
+      ${s
+        ? html`<button class="icon-button" title=${this.t("edit")} @click=${() => this._edit(item)}>${icon(mdiPencil)}</button>`
+        : item.id
+          ? html`<button class="icon-button" title=${this.t("open_in_ha")} @click=${() => openInHa(item.id)}>${icon(mdiOpenInNew)}</button>`
+          : nothing}
+    </div>`;
   }
 
   private _renderList() {
@@ -178,27 +214,15 @@ export class DcSchedulesSection extends SectionBase {
       ${items === undefined
         ? html`<div class="hint center">…</div>`
         : items.length
-          ? html`<div class="list">
-              ${items.map(
-                (s) => html`<div class="item">
-                  ${renderSwitch(s.enabled, () => this._toggle(s), s.name || s.time)}
-                  <div class="grow">
-                    <div class="title">${s.time}${s.name ? ` · ${s.name}` : ""}</div>
-                    <div class="sub">${this._summary(s)}</div>
-                  </div>
-                  <button class="icon-button" title=${this.t("run_now")} @click=${() => this._run(s)}>${icon(mdiPlayCircleOutline)}</button>
-                  <button class="icon-button" title=${this.t("edit")} @click=${() => this._edit(s)}>${icon(mdiPencil)}</button>
-                  <button class="icon-button" title=${this.t("delete")} @click=${() => this._delete(s)}>${icon(mdiDelete)}</button>
-                </div>`,
-              )}
-            </div>`
+          ? html`<div class="list">${items.map((i) => this._renderItem(i))}</div>`
           : html`<div class="hint center">${this.t("no_schedule")}</div>`}
       <button class="btn outline" @click=${() => this._edit()}>${icon(mdiPlus, 18)} ${this.t("new_schedule")}</button>
-      <div class="hint">${this.t("schedules_hint")}</div>
+      <div class="hint">${this.t("schedules_hint_automations")}</div>
     `;
   }
 
-  private _renderEditor(d: Schedule) {
+  private _renderEditor(draft: Draft) {
+    const d = draft.schedule;
     const names = this._dayNames();
     const sel = this.entity("select", "suction_level");
     const suctions: string[] = sel?.attributes.options ?? [];
@@ -216,7 +240,6 @@ export class DcSchedulesSection extends SectionBase {
       <div class="segmented">
         ${names.map((n, i) => html`<button class=${d.days.includes(i) ? "on" : ""} @click=${() => this._toggleDay(i)}>${n}</button>`)}
       </div>
-      ${!d.days.length ? html`<div class="hint">${this.t("once_hint")}</div>` : nothing}
       ${renderChoice(
         nothing,
         this.t("what"),
@@ -238,23 +261,47 @@ export class DcSchedulesSection extends SectionBase {
             icon(mdiFan, 18),
             this.t("suction"),
             [{ value: null as string | null, label: this.t("unchanged") }, ...suctions.map((o) => ({ value: o as string | null, label: this.format(sel, o) }))],
-            d.suction ?? null,
+            d.suction,
             (suction) => this._patch({ suction }),
           )
         : nothing}
-      <label class="check">
-        ${renderSwitch(d.only_when_away, () => this._patch({ only_when_away: !d.only_when_away }))} ${this.t("only_when_away")}
-      </label>
+      ${renderChoice(
+        nothing,
+        this.t("presence"),
+        [
+          { value: "any" as Presence, label: this.t("presence_any") },
+          { value: "skip" as Presence, label: this.t("presence_skip") },
+          { value: "wait" as Presence, label: this.t("presence_wait") },
+        ],
+        d.presence,
+        (presence) => this._patch({ presence }),
+      )}
+      ${d.presence === "wait"
+        ? html`<label class="check">
+            ${this.t("wait_up_to")}
+            <select @change=${(e: Event) => this._patch({ waitHours: Number((e.target as HTMLSelectElement).value) })}>
+              ${[1, 2, 3, 4, 6, 8, 12].map((h) => html`<option value=${h} ?selected=${d.waitHours === h}>${h} h</option>`)}
+            </select>
+          </label>`
+        : nothing}
+      <label class="check">${renderSwitch(d.notToday, () => this._patch({ notToday: !d.notToday }))} ${this.t("not_today")}</label>
       <div class="actions">
         <button
           class="btn primary big"
-          ?disabled=${this._busy || (d.mode === "rooms" && !this._rooms.size) || (d.mode === "zone" && !this._zones.length)}
+          ?disabled=${this._busy || !d.days.length || (d.mode === "rooms" && !this._rooms.size) || (d.mode === "zone" && !this._zones.length)}
           @click=${this._save}
         >
           ${this.t("save")}
         </button>
-        <button class="btn" @click=${() => (this._draft = undefined)}>${this.t("cancel")}</button>
+        <button class="btn" @click=${() => this._close()}>${this.t("cancel")}</button>
       </div>
+      ${draft.source?.id
+        ? html`<div class="actions">
+            <button class="btn" @click=${() => openInHa(draft.source!.id)}>${icon(mdiOpenInNew, 18)} ${this.t("open_in_ha")}</button>
+            <button class="btn danger" @click=${() => this._delete(draft.source!).then(() => this._close())}>${icon(mdiDelete, 18)} ${this.t("delete")}</button>
+          </div>`
+        : nothing}
+      <div class="hint">${this.t("more_options_in_ha")}</div>
     `;
   }
 

@@ -31,6 +31,7 @@ export {
   mdiAlertCircle,
   mdiChevronDown,
   mdiChevronUp,
+  mdiOpenInNew,
 } from "@mdi/js";
 
 export const icon = (path: string, size = 20) =>

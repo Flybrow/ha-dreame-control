@@ -20,3 +20,5 @@ First public beta.
 - Errors and warnings: banner on the map with the translated explanation, the illustration of the fix and actions (resume, dock, clear warning). Integration icon (brand).
 - After a mapping, a banner asks to keep the new map or go back to the previous one (the robot waits for this choice). The fast mapping confirmation now warns that the new map replaces the current one.
 - Robot shown on its dock when docked and the map has no position (e.g. after restoring a map). Remote control: note that the robot does not report its position while driven by hand.
+- Schedules are now real Home Assistant automations (category and label "Dreame Control"): visible in the automation list, every automation option, traces. The Planning tab lists every automation of the robot; simple editor with presence (skip / wait until home is empty) and "skip if already cleaned today"; custom automations open in the Home Assistant editor. The internal scheduler is removed.
+- Switch assistant (Settings): replaces Dreame Vacuum and gives its entity IDs and customizations to Dreame Control, so automations and dashboards keep working.

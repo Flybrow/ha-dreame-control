@@ -12,6 +12,8 @@ export interface DeviceInfo {
   firmware: string | null;
   /** Entités par plateforme puis par clé (suffixe du unique_id). */
   entities: Record<string, Record<string, string>>;
+  /** Appareils HA du robot (Dreame Control et Dreame Vacuum) : automatisations liées. */
+  device_ids?: string[];
 }
 
 export interface MapEvent {
@@ -103,36 +105,6 @@ export type RoomEdit =
 
 export const editRooms = (hass: HomeAssistant, entryId: string, edit: RoomEdit) =>
   hass.callWS<void>({ type: `${DOMAIN}/rooms/edit`, entry_id: entryId, ...edit });
-
-// --- Programmations ---------------------------------------------------------
-
-export interface Schedule {
-  id?: string;
-  name: string;
-  enabled: boolean;
-  /** "HH:MM" */
-  time: string;
-  /** 0 = lundi … 6 = dimanche ; vide = une seule fois. */
-  days: number[];
-  mode: "all" | "rooms" | "zone";
-  rooms: number[];
-  zones: number[][];
-  repeats: number;
-  suction?: string | null;
-  only_when_away: boolean;
-}
-
-export const listSchedules = (hass: HomeAssistant, entryId: string) =>
-  hass.callWS<Schedule[]>({ type: `${DOMAIN}/schedules/list`, entry_id: entryId });
-
-export const saveSchedule = (hass: HomeAssistant, entryId: string, schedule: Schedule) =>
-  hass.callWS<Schedule>({ type: `${DOMAIN}/schedules/save`, entry_id: entryId, schedule });
-
-export const deleteSchedule = (hass: HomeAssistant, entryId: string, scheduleId: string) =>
-  hass.callWS<void>({ type: `${DOMAIN}/schedules/delete`, entry_id: entryId, schedule_id: scheduleId });
-
-export const runSchedule = (hass: HomeAssistant, entryId: string, scheduleId: string) =>
-  hass.callWS<void>({ type: `${DOMAIN}/schedules/run`, entry_id: entryId, schedule_id: scheduleId });
 
 /** Message lisible d'une erreur WebSocket. */
 export const errorText = (err: unknown): string =>

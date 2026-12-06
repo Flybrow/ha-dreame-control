@@ -11,7 +11,6 @@ from homeassistant.core import HomeAssistant, callback
 
 from .const import DATA_CONTROL
 from .panel import async_setup_panel
-from .schedules import async_setup_schedules, async_unload_schedules
 from .websocket_api import async_setup_websocket
 
 
@@ -25,10 +24,9 @@ async def async_setup_control(hass: HomeAssistant) -> None:
 
 
 async def async_setup_entry_control(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Programmations de l'appareil (chargées à chaque mise en route)."""
-    await async_setup_schedules(hass, entry.entry_id)
+    """Accroche par appareil, appelée à chaque mise en route (notifications à venir)."""
 
 
 @callback
 def async_unload_entry_control(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    async_unload_schedules(hass, entry.entry_id)
+    """Accroche par appareil, appelée à chaque arrêt."""

@@ -1,0 +1,242 @@
+// Programmations = vraies automatisations Home Assistant.
+//
+// L'éditeur simple du Planning génère une automatisation standard ; chaque
+// condition / action générée porte un alias « dc:… » qui permet de la relire.
+// Toute automatisation qui ne suit pas ce modèle (modifiée dans HA, créée à la
+// main) est « avancée » : listée, activable et lançable, modifiable dans HA.
+
+import type { DeviceInfo } from "../api";
+import type { HomeAssistant } from "../ha-types";
+
+export const LABEL_NAME = "Dreame Control";
+const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+
+export type Presence = "any" | "skip" | "wait";
+
+/** Programmation telle que l'éditeur simple la représente. */
+export interface SimpleSchedule {
+  name: string;
+  time: string; // "HH:MM"
+  days: number[]; // 0 = lundi … 6 = dimanche
+  mode: "all" | "rooms" | "zone";
+  rooms: number[];
+  zones: number[][];
+  repeats: number;
+  suction: string | null;
+  presence: Presence;
+  waitHours: number;
+  notToday: boolean;
+}
+
+export interface RobotAutomation {
+  entityId: string;
+  id?: string;
+  name: string;
+  enabled: boolean;
+  lastTriggered?: string;
+  config?: Record<string, any>;
+  /** Défini si l'automatisation suit le modèle de l'éditeur simple. */
+  simple?: SimpleSchedule;
+}
+
+export const newSchedule = (): SimpleSchedule => ({
+  name: "",
+  time: "10:00",
+  days: [0, 1, 2, 3, 4],
+  mode: "all",
+  rooms: [],
+  zones: [],
+  repeats: 1,
+  suction: null,
+  presence: "any",
+  waitHours: 2,
+  notToday: false,
+});
+
+// --- Génération -----------------------------------------------------------------
+
+interface Targets {
+  vacuum: string;
+  suction?: string;
+  history?: string;
+}
+
+export const targetsOf = (device: DeviceInfo, vacuum: string): Targets => ({
+  vacuum,
+  suction: device.entities.select?.suction_level,
+  history: device.entities.sensor?.cleaning_history,
+});
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+export const buildConfig = (s: SimpleSchedule, t: Targets, id: string, fallbackName: string): Record<string, unknown> => {
+  const trigger: Record<string, unknown> = { trigger: "time", at: `${s.time}:00` };
+  if (s.days.length && s.days.length < 7) trigger.weekday = [...s.days].sort().map((d) => WEEKDAYS[d]);
+
+  const conditions: Record<string, unknown>[] = [];
+  if (s.presence === "skip") {
+    conditions.push({ alias: "dc:away", condition: "numeric_state", entity_id: "zone.home", below: 1 });
+  }
+  if (s.notToday && t.history) {
+    conditions.push({
+      alias: "dc:not_today",
+      condition: "template",
+      value_template: `{{ states('${t.history}') in ['unknown', 'unavailable'] or as_local(as_datetime(states('${t.history}'))).date() != now().date() }}`,
+    });
+  }
+
+  const actions: Record<string, unknown>[] = [];
+  if (s.presence === "wait") {
+    actions.push({
+      alias: "dc:wait_away",
+      wait_template: "{{ states('zone.home') | int(0) == 0 }}",
+      timeout: `${pad(s.waitHours)}:00:00`,
+      continue_on_timeout: false,
+    });
+  }
+  if (s.suction && t.suction) {
+    actions.push({ alias: "dc:suction", action: "select.select_option", target: { entity_id: t.suction }, data: { option: s.suction } });
+  }
+  const target = { entity_id: t.vacuum };
+  if (s.mode === "rooms" && s.rooms.length) {
+    actions.push({ alias: "dc:clean", action: "dreame_control.vacuum_clean_segment", target, data: { segments: s.rooms, repeats: s.repeats } });
+  } else if (s.mode === "zone" && s.zones.length) {
+    actions.push({ alias: "dc:clean", action: "dreame_control.vacuum_clean_zone", target, data: { zone: s.zones, repeats: s.repeats } });
+  } else {
+    actions.push({ alias: "dc:clean", action: "vacuum.start", target });
+  }
+
+  return {
+    id,
+    alias: s.name.trim() || fallbackName,
+    description: LABEL_NAME,
+    triggers: [trigger],
+    conditions,
+    actions,
+    mode: "single",
+  };
+};
+
+// --- Relecture ------------------------------------------------------------------
+
+/** Relit une automatisation générée par l'éditeur simple ; `undefined` sinon. */
+export const parseConfig = (config: Record<string, any>): SimpleSchedule | undefined => {
+  const triggers: any[] = config.triggers ?? config.trigger ?? [];
+  const conditions: any[] = config.conditions ?? config.condition ?? [];
+  const actions: any[] = config.actions ?? config.action ?? [];
+  if (triggers.length !== 1) return undefined;
+  const tr = triggers[0];
+  if ((tr.trigger ?? tr.platform) !== "time" || typeof tr.at !== "string" || !/^\d{2}:\d{2}(:\d{2})?$/.test(tr.at)) return undefined;
+
+  const s = newSchedule();
+  s.name = config.alias ?? "";
+  s.time = tr.at.slice(0, 5);
+  s.days = tr.weekday ? (Array.isArray(tr.weekday) ? tr.weekday : [tr.weekday]).map((d: string) => WEEKDAYS.indexOf(d)) : [0, 1, 2, 3, 4, 5, 6];
+  if (s.days.includes(-1)) return undefined;
+
+  for (const c of conditions) {
+    if (c.alias === "dc:away") s.presence = "skip";
+    else if (c.alias === "dc:not_today") s.notToday = true;
+    else return undefined;
+  }
+  let clean = false;
+  for (const a of actions) {
+    if (a.alias === "dc:wait_away") {
+      s.presence = "wait";
+      s.waitHours = Number(String(a.timeout ?? "02").split(":")[0]) || 2;
+    } else if (a.alias === "dc:suction") {
+      s.suction = a.data?.option ?? null;
+    } else if (a.alias === "dc:clean") {
+      clean = true;
+      const service = a.action ?? a.service;
+      s.repeats = a.data?.repeats ?? 1;
+      if (service === "dreame_control.vacuum_clean_segment") {
+        s.mode = "rooms";
+        s.rooms = [].concat(a.data?.segments ?? []);
+      } else if (service === "dreame_control.vacuum_clean_zone") {
+        s.mode = "zone";
+        s.zones = a.data?.zone ?? [];
+      } else if (service !== "vacuum.start") {
+        return undefined;
+      }
+    } else {
+      return undefined;
+    }
+  }
+  return clean ? s : undefined;
+};
+
+// --- Accès à Home Assistant -----------------------------------------------------
+
+/** Toutes les automatisations liées au robot (appareils Dreame Control et Dreame Vacuum). */
+export const listRobotAutomations = async (hass: HomeAssistant, device: DeviceInfo): Promise<RobotAutomation[]> => {
+  const ids = new Set<string>();
+  for (const deviceId of device.device_ids ?? []) {
+    const related = await hass.callWS<Record<string, string[]>>({ type: "search/related", item_type: "device", item_id: deviceId });
+    for (const id of related.automation ?? []) ids.add(id);
+  }
+  const result: RobotAutomation[] = [];
+  for (const entityId of ids) {
+    const state = hass.states[entityId];
+    let config: Record<string, any> | undefined;
+    try {
+      config = (await hass.callWS<{ config: Record<string, any> }>({ type: "automation/config", entity_id: entityId })).config;
+    } catch {
+      config = undefined;
+    }
+    result.push({
+      entityId,
+      id: config?.id ?? state?.attributes.id,
+      name: state?.attributes.friendly_name ?? config?.alias ?? entityId,
+      enabled: state?.state === "on",
+      lastTriggered: state?.attributes.last_triggered ?? undefined,
+      config,
+      simple: config ? parseConfig(config) : undefined,
+    });
+  }
+  return result.sort((a, b) => (a.simple?.time ?? "99").localeCompare(b.simple?.time ?? "99") || a.name.localeCompare(b.name));
+};
+
+/** Étiquette et catégorie « Dreame Control » (créées si besoin). */
+const ensureOrganisation = async (hass: HomeAssistant): Promise<{ label: string; category: string }> => {
+  const labels = await hass.callWS<Array<{ label_id: string; name: string }>>({ type: "config/label_registry/list" });
+  const label =
+    labels.find((l) => l.name === LABEL_NAME)?.label_id ??
+    (await hass.callWS<{ label_id: string }>({ type: "config/label_registry/create", name: LABEL_NAME, icon: "mdi:robot-vacuum" })).label_id;
+  const categories = await hass.callWS<Array<{ category_id: string; name: string }>>({ type: "config/category_registry/list", scope: "automation" });
+  const category =
+    categories.find((c) => c.name === LABEL_NAME)?.category_id ??
+    (await hass.callWS<{ category_id: string }>({ type: "config/category_registry/create", scope: "automation", name: LABEL_NAME, icon: "mdi:robot-vacuum" })).category_id;
+  return { label, category };
+};
+
+/** Attend l'entité d'une automatisation qui vient d'être enregistrée. */
+const waitForEntity = async (hass: HomeAssistant, id: string): Promise<string | undefined> => {
+  for (let i = 0; i < 20; i++) {
+    const found = Object.values(hass.states).find((s) => s.entity_id.startsWith("automation.") && s.attributes.id === id);
+    if (found) return found.entity_id;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return undefined;
+};
+
+export const saveAutomation = async (hass: HomeAssistant, config: Record<string, unknown>, isNew: boolean): Promise<void> => {
+  await hass.callApi("POST", `config/automation/config/${config.id}`, config);
+  if (!isNew) return;
+  const { label, category } = await ensureOrganisation(hass);
+  const entityId = await waitForEntity(hass, String(config.id));
+  if (entityId) {
+    await hass.callWS({ type: "config/entity_registry/update", entity_id: entityId, labels: [label], categories: { automation: category } });
+  }
+};
+
+export const deleteAutomation = (hass: HomeAssistant, id: string) => hass.callApi("DELETE", `config/automation/config/${id}`);
+
+export const newAutomationId = () => `dreame_control_${Date.now().toString(36)}`;
+
+/** Ouvre l'éditeur d'automatisations de HA. */
+export const openInHa = (id?: string) => {
+  const path = id ? `/config/automation/edit/${id}` : "/config/automation/dashboard";
+  history.pushState(null, "", path);
+  window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+};

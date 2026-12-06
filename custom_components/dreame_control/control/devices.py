@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 
 from ..const import DOMAIN
 
@@ -42,6 +42,17 @@ def describe_devices(hass: HomeAssistant) -> list[dict[str, Any]]:
                 "model": getattr(device.info, "model", None) if device.info else None,
                 "firmware": getattr(device.info, "firmware_version", None) if device.info else None,
                 "entities": entities,
+                # Appareils du même robot (Dreame Control et, le cas échéant, Dreame Vacuum) :
+                # sert à retrouver toutes les automatisations qui le concernent.
+                "device_ids": _robot_device_ids(hass, entry_id, device.mac),
             }
         )
     return result
+
+
+def _robot_device_ids(hass: HomeAssistant, entry_id: str, mac: str) -> list[str]:
+    devices = dr.async_get(hass)
+    entry_ids = [entry_id] + [
+        e.entry_id for e in hass.config_entries.async_entries("dreame_vacuum") if (e.unique_id or "").lower() == mac.lower()
+    ]
+    return [d.id for eid in entry_ids for d in dr.async_entries_for_config_entry(devices, eid)]

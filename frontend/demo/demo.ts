@@ -3,6 +3,7 @@
 
 import "../src/index";
 import type { HassEntity, HomeAssistant } from "../src/ha-types";
+import { buildConfig, newSchedule } from "../src/views/automations";
 import { fakeMap, ROOMS, roomNames } from "./fake-map";
 
 const params = new URLSearchParams(location.search);
@@ -81,13 +82,23 @@ for (const id of Object.keys(states)) {
   (entities[platform] ??= {})[key] = id;
 }
 
-const device = { entry_id: "demo", name: "Robot", model: "demo", firmware: "1", entities };
+const device = { entry_id: "demo", name: "Robot", model: "demo", firmware: "1", entities, device_ids: ["demo-device"] };
 
-const schedules = [
-  { id: "a", name: "Semaine", enabled: true, time: "10:00", days: [0, 1, 2, 3, 4], mode: "all", rooms: [], zones: [], repeats: 1, suction: null, only_when_away: true },
-  { id: "b", name: "Cuisine après le dîner", enabled: true, time: "21:30", days: [0, 1, 2, 3, 4, 5, 6], mode: "rooms", rooms: [2], zones: [], repeats: 2, suction: "strong", only_when_away: false },
-  { id: "c", name: "", enabled: false, time: "14:00", days: [5], mode: "rooms", rooms: [4, 5], zones: [], repeats: 1, suction: null, only_when_away: false },
-];
+// Automatisations d'exemple : trois générées par le Planning, une personnalisée.
+const targets = { vacuum: "vacuum.robot", suction: "select.robot_suction_level", history: "sensor.robot_cleaning_history" };
+const automations: Record<string, Record<string, unknown>> = {
+  "automation.robot_semaine": buildConfig({ ...newSchedule(), name: "Semaine", presence: "wait" }, targets, "a", ""),
+  "automation.robot_cuisine": buildConfig(
+    { ...newSchedule(), name: "Cuisine après le dîner", time: "21:30", days: [0, 1, 2, 3, 4, 5, 6], mode: "rooms", rooms: [2], repeats: 2, suction: "strong" },
+    targets, "b", "",
+  ),
+  "automation.robot_week_end": buildConfig({ ...newSchedule(), name: "Week-end", time: "14:00", days: [5], mode: "rooms", rooms: [4, 5], notToday: true }, targets, "c", ""),
+  "automation.robot_depart": { id: "d", alias: "Nettoyer au départ de tout le monde", triggers: [{ trigger: "state", entity_id: "zone.home", to: "0" }], actions: [{ action: "vacuum.start" }] },
+};
+for (const [entityId, config] of Object.entries(automations)) {
+  states[entityId] = ent(entityId, entityId === "automation.robot_week_end" ? "off" : "on", { name: config.alias, id: config.id });
+  states[entityId].attributes.friendly_name = String(config.alias);
+}
 
 const hass: HomeAssistant = {
   states,
@@ -107,8 +118,10 @@ const hass: HomeAssistant = {
     switch (msg.type) {
       case "dreame_control/devices":
         return [device] as T;
-      case "dreame_control/schedules/list":
-        return schedules as T;
+      case "search/related":
+        return { automation: Object.keys(automations) } as T;
+      case "automation/config":
+        return { config: automations[msg.entity_id as string] } as T;
       case "dreame_control/history/list":
         return [] as T;
       case "dreame_control/map/history":
@@ -120,6 +133,7 @@ const hass: HomeAssistant = {
     }
   },
   callService: async () => undefined,
+  callApi: async <T,>() => undefined as T,
   formatEntityState: (obj, state) => LABELS[state ?? obj.state] ?? state ?? obj.state,
 };
 
