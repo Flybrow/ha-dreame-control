@@ -1,0 +1,317 @@
+// <dc-editor-section> : édition de la carte du robot.
+// - Zones interdites, zones sans serpillière, murs virtuels : formes éditables,
+//   enregistrées en bloc (l'état précédent est sauvegardé dans HA).
+// - Pièces : renommer, fusionner, diviser.
+
+import { html, nothing } from "lit";
+import { customElement, state } from "lit/decorators.js";
+import {
+  editRooms,
+  errorText,
+  listHistory,
+  restoreSnapshot,
+  saveRestrictions,
+  type Restrictions,
+  type RoomEdit,
+  type Snapshot,
+} from "../api";
+import { icon, mdiContentSave, mdiHistory, mdiPlus, mdiUndo } from "../icons";
+import type { MapTapDetail } from "../map/map-view";
+import type { MapModel, Polygon } from "../map/model";
+import { lineAround, newShapeId, normalized, rectAround, type Shape, type ShapeStyle } from "../map/shapes";
+import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
+import { sectionStyles } from "./styles";
+
+type Tool = "no-go" | "no-mop" | "wall" | "rooms";
+type RoomAction = "rename" | "split" | "merge" | undefined;
+
+/** Délai pendant lequel on attend que la carte reflète un enregistrement (ms). */
+const SYNC_TIMEOUT = 20000;
+
+const bbox = (poly: Polygon): [number, number, number, number] => {
+  const xs = poly.map((p) => p[0]);
+  const ys = poly.map((p) => p[1]);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+};
+
+type Quad = [number, number, number, number];
+
+const shapesFromRestrictions = (r: Restrictions): Shape[] => [
+  ...r.zones.map((p): Shape => ({ id: newShapeId(), kind: "rect", style: "no-go", points: p.slice(0, 4) as Quad })),
+  ...r.no_mops.map((p): Shape => ({ id: newShapeId(), kind: "rect", style: "no-mop", points: p.slice(0, 4) as Quad })),
+  ...r.walls.map((p): Shape => ({ id: newShapeId(), kind: "line", style: "wall", points: p.slice(0, 4) as Quad })),
+];
+
+const shapesFromModel = (model: MapModel): Shape[] =>
+  shapesFromRestrictions({ zones: model.noGo.map(bbox), no_mops: model.noMop.map(bbox), walls: model.walls });
+
+const toRestrictions = (shapes: Shape[]): Restrictions => {
+  const of = (style: ShapeStyle) => shapes.filter((s) => s.style === style).map(normalized);
+  return { walls: of("wall"), zones: of("no-go"), no_mops: of("no-mop") };
+};
+
+const sameRestrictions = (a: Restrictions, b: Restrictions) => JSON.stringify(a) === JSON.stringify(b);
+
+@customElement("dc-editor-section")
+export class DcEditorSection extends SectionBase {
+  @state() private _tool: Tool = "no-go";
+  @state() private _shapes: Shape[] = [];
+  @state() private _dirty = false;
+  @state() private _busy = false;
+  @state() private _message?: { text: string; error?: boolean };
+  @state() private _history?: Snapshot[];
+  @state() private _rooms: ReadonlySet<number> = EMPTY_SELECTION;
+  @state() private _roomAction: RoomAction;
+  @state() private _name = "";
+  @state() private _splitLine?: Shape;
+
+  /** Dernier état envoyé, en attente d'apparaître sur la carte. */
+  private _pending?: { data: Restrictions; until: number };
+
+  protected willUpdate(changed: Map<string, unknown>): void {
+    if (changed.has("model") && this.model && !this._dirty) {
+      const fromModel = toRestrictions(shapesFromModel(this.model));
+      if (this._pending && Date.now() < this._pending.until && !sameRestrictions(fromModel, this._pending.data)) return;
+      this._pending = undefined;
+      if (!sameRestrictions(fromModel, toRestrictions(this._shapes))) this._shapes = shapesFromModel(this.model);
+    }
+  }
+
+  private get _mopSupported(): boolean {
+    return this.vacuum?.attributes.water_volume !== undefined;
+  }
+
+  mapState(): MapState {
+    if (this._tool === "rooms") {
+      return { shapes: this._splitLine ? [this._splitLine] : [], selected: this._rooms, hideRestrictions: false };
+    }
+    return { shapes: this._shapes, selected: EMPTY_SELECTION, hideRestrictions: true };
+  }
+
+  onMapTap(detail: MapTapDetail): void {
+    if (this._tool !== "rooms" || !detail.room || this._roomAction === "split") return;
+    const next = new Set(this._rooms);
+    if (next.has(detail.room)) next.delete(detail.room);
+    else {
+      next.add(detail.room);
+      // Deux pièces au plus (fusion) : la plus ancienne sélection sort.
+      if (next.size > 2) next.delete(next.values().next().value as number);
+    }
+    this._rooms = next;
+    this._roomAction = undefined;
+  }
+
+  onShapeChange(shape: Shape): void {
+    if (shape.style === "split") {
+      this._splitLine = shape;
+      return;
+    }
+    this._shapes = this._shapes.map((s) => (s.id === shape.id ? shape : s));
+    this._dirty = true;
+  }
+
+  onShapeDelete(shape: Shape): void {
+    if (shape.style === "split") {
+      this._splitLine = undefined;
+      this._roomAction = undefined;
+      return;
+    }
+    this._shapes = this._shapes.filter((s) => s.id !== shape.id);
+    this._dirty = true;
+  }
+
+  private _setTool(tool: Tool): void {
+    this._tool = tool;
+    this._rooms = EMPTY_SELECTION;
+    this._roomAction = undefined;
+    this._splitLine = undefined;
+    this._message = undefined;
+  }
+
+  private _add(): void {
+    if (!this.mapView) return;
+    const [x, y] = this.mapView.centerMm();
+    const shape = this._tool === "wall" ? lineAround(x, y, 1500, "wall") : rectAround(x, y, 1000, this._tool as ShapeStyle);
+    this._shapes = [...this._shapes, shape];
+    this._dirty = true;
+  }
+
+  private _discard(): void {
+    if (this.model) this._shapes = shapesFromModel(this.model);
+    this._dirty = false;
+    this._message = undefined;
+  }
+
+  private async _run(action: () => Promise<unknown>, success: string): Promise<boolean> {
+    this._busy = true;
+    this._message = undefined;
+    try {
+      await action();
+      this._message = { text: success };
+      return true;
+    } catch (err) {
+      this._message = { text: this.t("error_prefix", { error: errorText(err) }), error: true };
+      return false;
+    } finally {
+      this._busy = false;
+    }
+  }
+
+  private async _save(): Promise<void> {
+    if (!this.hass || !this.device) return;
+    const data = toRestrictions(this._shapes);
+    const ok = await this._run(() => saveRestrictions(this.hass!, this.device!.entry_id, data), this.t("saved"));
+    if (ok) {
+      this._pending = { data, until: Date.now() + SYNC_TIMEOUT };
+      this._dirty = false;
+      this._history = undefined;
+    }
+  }
+
+  private async _toggleHistory(): Promise<void> {
+    if (this._history) {
+      this._history = undefined;
+      return;
+    }
+    if (!this.hass || !this.device) return;
+    await this._run(async () => {
+      this._history = await listHistory(this.hass!, this.device!.entry_id);
+    }, "");
+    this._message = undefined;
+  }
+
+  private async _restore(snapshot: Snapshot): Promise<void> {
+    if (!this.hass || !this.device) return;
+    const ok = await this._run(() => restoreSnapshot(this.hass!, this.device!.entry_id, snapshot.id), this.t("restored"));
+    if (ok) {
+      this._pending = { data: snapshot.data, until: Date.now() + SYNC_TIMEOUT };
+      this._dirty = false;
+      this._history = undefined;
+      this._shapes = shapesFromRestrictions(snapshot.data);
+    }
+  }
+
+  // --- Pièces -------------------------------------------------------------
+
+  private _room(id: number) {
+    return this.model?.rooms.find((r) => r.id === id);
+  }
+
+  private _startAction(action: RoomAction): void {
+    this._roomAction = action;
+    this._message = undefined;
+    const [id] = [...this._rooms];
+    if (action === "rename") this._name = this._room(id)?.name ?? "";
+    if (action === "split") {
+      const room = this._room(id);
+      if (room) this._splitLine = { ...lineAround(room.x, room.y, 2000, "split"), style: "split" };
+    } else {
+      this._splitLine = undefined;
+    }
+  }
+
+  private async _applyRoom(): Promise<void> {
+    if (!this.hass || !this.device) return;
+    const ids = [...this._rooms];
+    let edit: RoomEdit | undefined;
+    if (this._roomAction === "rename" && this._name.trim()) edit = { op: "rename", segment: ids[0], name: this._name.trim() };
+    if (this._roomAction === "merge" && ids.length === 2) edit = { op: "merge", segments: ids };
+    if (this._roomAction === "split" && this._splitLine) edit = { op: "split", segment: ids[0], line: normalized(this._splitLine) };
+    if (!edit) return;
+    const ok = await this._run(() => editRooms(this.hass!, this.device!.entry_id, edit!), this.t("room_sent"));
+    if (ok) {
+      this._roomAction = undefined;
+      this._splitLine = undefined;
+      this._rooms = EMPTY_SELECTION;
+    }
+  }
+
+  private _renderRooms() {
+    const ids = [...this._rooms];
+    const names = ids.map((id) => this._room(id)?.name ?? `#${id}`).join(" + ");
+    const action = this._roomAction;
+    return html`
+      <div class="hint">${ids.length ? names : this.t("rooms_hint")}</div>
+      ${ids.length
+        ? html`<div class="actions">
+            ${ids.length === 1
+              ? html`<button class="btn ${action === "rename" ? "primary" : ""}" @click=${() => this._startAction("rename")}>${this.t("rename")}</button>
+                  <button class="btn ${action === "split" ? "primary" : ""}" @click=${() => this._startAction("split")}>${this.t("split")}</button>`
+              : html`<button class="btn ${action === "merge" ? "primary" : ""}" @click=${() => this._startAction("merge")}>${this.t("merge")}</button>`}
+          </div>`
+        : nothing}
+      ${action === "rename"
+        ? html`<input type="text" .value=${this._name} @input=${(e: Event) => (this._name = (e.target as HTMLInputElement).value)} />`
+        : nothing}
+      ${action === "split" ? html`<div class="hint">${this.t("split_hint")}</div>` : nothing}
+      ${action === "merge" ? html`<div class="hint">${this.t("merge_hint", { rooms: names })}</div>` : nothing}
+      ${action
+        ? html`<div class="actions">
+            <button class="btn primary big" ?disabled=${this._busy} @click=${this._applyRoom}>${this.t("apply")}</button>
+            <button class="btn" @click=${() => this._startAction(undefined)}>${this.t("cancel")}</button>
+          </div>`
+        : nothing}
+      <div class="hint">${this.t("rooms_safety")}</div>
+    `;
+  }
+
+  // --- Zones et murs ------------------------------------------------------
+
+  private _renderRestrictions() {
+    const count = this._shapes.filter((s) => s.style === this._tool).length;
+    const addLabel = this._tool === "wall" ? this.t("add_wall") : this._tool === "no-mop" ? this.t("add_no_mop") : this.t("add_no_go");
+    return html`
+      <div class="actions" style="align-items:center;justify-content:space-between">
+        <span class="hint">${this.t("restrictions_count", { count })}</span>
+        <button class="btn outline" @click=${this._add}>${icon(mdiPlus, 18)} ${addLabel}</button>
+      </div>
+      <div class="actions">
+        <button class="btn primary big" ?disabled=${!this._dirty || this._busy} @click=${this._save}>${icon(mdiContentSave, 18)} ${this.t("save")}</button>
+        <button class="btn icon-only" title=${this.t("discard")} ?disabled=${!this._dirty} @click=${this._discard}>${icon(mdiUndo)}</button>
+        <button class="btn icon-only" title=${this.t("history")} @click=${this._toggleHistory}>${icon(mdiHistory)}</button>
+      </div>
+      ${this._history ? this._renderHistory() : nothing}
+    `;
+  }
+
+  private _renderHistory() {
+    const items = this._history ?? [];
+    const lang = this.hass?.locale?.language ?? this.hass?.language;
+    return html`
+      <div class="row-label">${this.t("history_title")}</div>
+      ${items.length
+        ? html`<div class="list">
+            ${items.map(
+              (s) => html`<div class="item">
+                <div class="grow">
+                  <div class="title">${new Date(s.ts * 1000).toLocaleString(lang)}</div>
+                  <div class="sub">
+                    ${this.t("history_counts", { no_go: s.data.zones.length, no_mop: s.data.no_mops.length, walls: s.data.walls.length })}
+                  </div>
+                </div>
+                <button class="btn" ?disabled=${this._busy} @click=${() => this._restore(s)}>${this.t("restore")}</button>
+              </div>`,
+            )}
+          </div>`
+        : html`<div class="hint">${this.t("history_empty")}</div>`}
+    `;
+  }
+
+  render() {
+    const tools: Array<[Tool, string]> = [
+      ["no-go", this.t("tool_no_go")],
+      ...(this._mopSupported ? [["no-mop", this.t("tool_no_mop")] as [Tool, string]] : []),
+      ["wall", this.t("tool_wall")],
+      ["rooms", this.t("tool_rooms")],
+    ];
+    return html`
+      <div class="segmented">
+        ${tools.map(([t, label]) => html`<button class=${this._tool === t ? "on" : ""} @click=${() => this._setTool(t)}>${label}</button>`)}
+      </div>
+      ${this._tool === "rooms" ? this._renderRooms() : this._renderRestrictions()}
+      ${this._message?.text ? html`<div class="message ${this._message.error ? "error" : ""}">${this._message.text}</div>` : nothing}
+    `;
+  }
+
+  static styles = sectionStyles;
+}

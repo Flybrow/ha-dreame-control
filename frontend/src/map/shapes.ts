@@ -3,7 +3,7 @@
 // Coordonnées en mm (repère robot).
 
 export type ShapeKind = "rect" | "line";
-export type ShapeStyle = "zone" | "no-go" | "no-mop" | "wall";
+export type ShapeStyle = "zone" | "no-go" | "no-mop" | "wall" | "split";
 
 export interface Shape {
   id: string;

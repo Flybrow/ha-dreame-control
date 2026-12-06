@@ -14,6 +14,15 @@ export {
   mdiFan,
   mdiPlus,
   mdiRepeat,
+  mdiContentSave,
+  mdiHistory,
+  mdiUndo,
+  mdiBroom,
+  mdiMapMarkerPath,
+  mdiCalendarClock,
+  mdiPencil,
+  mdiDelete,
+  mdiPlayCircleOutline,
 } from "@mdi/js";
 
 export const icon = (path: string, size = 20) =>

@@ -1,0 +1,202 @@
+// Styles partagés des sections : contrôles segmentés, boutons, lignes, messages.
+
+import { css } from "lit";
+
+export const sectionStyles = css`
+  :host {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .hint {
+    font-size: 13px;
+    color: var(--secondary-text-color);
+  }
+  .center {
+    text-align: center;
+  }
+  .segmented {
+    display: flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--primary-text-color) 7%, transparent);
+    flex-wrap: wrap;
+  }
+  .segmented button {
+    flex: 1 0 auto;
+    padding: 8px 10px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--primary-text-color);
+    font: inherit;
+    font-size: 14px;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .segmented button.on {
+    background: color-mix(in srgb, var(--primary-color) 24%, var(--card-background-color, #fff));
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+    font-weight: 500;
+  }
+  .row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .row-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--secondary-text-color);
+  }
+  .actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 0 16px;
+    border-radius: 20px;
+    border: none;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    background: color-mix(in srgb, var(--primary-text-color) 9%, transparent);
+    color: var(--primary-text-color);
+  }
+  .btn.primary {
+    background: var(--primary-color);
+    color: var(--text-primary-color, #fff);
+  }
+  .btn.danger {
+    background: color-mix(in srgb, var(--error-color, #db4437) 18%, transparent);
+    color: var(--error-color, #db4437);
+  }
+  .btn.outline {
+    background: transparent;
+    border: 1px solid var(--primary-color);
+    color: var(--primary-color);
+  }
+  .btn.big {
+    flex: 1;
+    min-height: 44px;
+    border-radius: 22px;
+    font-size: 15px;
+  }
+  .btn.icon-only {
+    width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border-radius: 22px;
+  }
+  .btn[disabled] {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .message {
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 13px;
+    background: color-mix(in srgb, var(--primary-color) 14%, transparent);
+  }
+  .message.error {
+    background: color-mix(in srgb, var(--error-color, #db4437) 16%, transparent);
+    color: var(--error-color, #db4437);
+  }
+  .list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--primary-text-color) 5%, transparent);
+  }
+  .item .grow {
+    flex: 1;
+    min-width: 0;
+  }
+  .item .title {
+    font-weight: 500;
+  }
+  .item .sub {
+    font-size: 13px;
+    color: var(--secondary-text-color);
+  }
+  .icon-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 18px;
+    border: none;
+    background: transparent;
+    color: var(--secondary-text-color);
+    cursor: pointer;
+  }
+  .icon-button:hover {
+    background: color-mix(in srgb, var(--primary-text-color) 8%, transparent);
+  }
+  input[type="text"],
+  input[type="time"],
+  select {
+    font: inherit;
+    font-size: 15px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--divider-color);
+    background: var(--card-background-color, #fff);
+    color: var(--primary-text-color);
+    color-scheme: light dark;
+  }
+  .switch {
+    position: relative;
+    width: 40px;
+    height: 22px;
+    flex-shrink: 0;
+    border-radius: 11px;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    background: color-mix(in srgb, var(--primary-text-color) 25%, transparent);
+    transition: background 0.2s;
+  }
+  .switch::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #fff;
+    transition: transform 0.2s;
+  }
+  .switch.on {
+    background: var(--primary-color);
+  }
+  .switch.on::after {
+    transform: translateX(18px);
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 14px;
+    cursor: pointer;
+  }
+`;

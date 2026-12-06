@@ -1,0 +1,80 @@
+"""Historique des zones et murs : sauvegarde avant chaque modification.
+
+Le robot remplace toutes ses zones et murs à chaque envoi : on garde dans HA
+les états précédents (par appareil) pour pouvoir revenir en arrière.
+"""
+
+from __future__ import annotations
+
+import time
+import uuid
+from typing import Any
+
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.storage import Store
+
+from ..const import DOMAIN
+
+STORAGE_VERSION = 1
+MAX_SNAPSHOTS = 30
+
+Restrictions = dict[str, list[list[int]]]
+
+
+def _rect(area) -> list[int]:
+    xs = [area.x0, area.x1, area.x2, area.x3]
+    ys = [area.y0, area.y1, area.y2, area.y3]
+    return [round(min(xs)), round(min(ys)), round(max(xs)), round(max(ys))]
+
+
+def current_restrictions(device) -> Restrictions | None:
+    """Zones interdites, zones sans serpillière et murs de la carte actuelle."""
+    map_data = device.status.current_map
+    if map_data is None:
+        return None
+    return {
+        "walls": [
+            [round(w.x0), round(w.y0), round(w.x1), round(w.y1)] for w in (map_data.virtual_walls or [])
+        ],
+        "zones": [_rect(a) for a in (map_data.no_go_areas or [])],
+        "no_mops": [_rect(a) for a in (map_data.no_mopping_areas or [])],
+    }
+
+
+class History:
+    """Instantanés par appareil, du plus récent au plus ancien."""
+
+    def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
+        self._store: Store[list[dict[str, Any]]] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.history.{entry_id}")
+        self._items: list[dict[str, Any]] | None = None
+
+    async def _load(self) -> list[dict[str, Any]]:
+        if self._items is None:
+            self._items = await self._store.async_load() or []
+        return self._items
+
+    async def async_list(self) -> list[dict[str, Any]]:
+        return list(await self._load())
+
+    async def async_get(self, snapshot_id: str) -> dict[str, Any] | None:
+        return next((s for s in await self._load() if s["id"] == snapshot_id), None)
+
+    async def async_add(self, map_id: int | None, data: Restrictions, reason: str) -> None:
+        items = await self._load()
+        # Inutile d'empiler deux fois le même état.
+        if items and items[0]["data"] == data and items[0]["map_id"] == map_id:
+            return
+        items.insert(
+            0,
+            {"id": uuid.uuid4().hex[:12], "ts": time.time(), "map_id": map_id, "reason": reason, "data": data},
+        )
+        del items[MAX_SNAPSHOTS:]
+        await self._store.async_save(items)
+
+
+def get_history(hass: HomeAssistant, entry_id: str) -> History:
+    key = f"{DOMAIN}_history"
+    histories: dict[str, History] = hass.data.setdefault(key, {})
+    if entry_id not in histories:
+        histories[entry_id] = History(hass, entry_id)
+    return histories[entry_id]

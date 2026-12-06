@@ -36,6 +36,8 @@ export class DcMapView extends LitElement {
   @property({ attribute: false }) selected: ReadonlySet<number> = new Set();
   /** Formes éditables affichées par-dessus la carte. */
   @property({ attribute: false }) shapes: Shape[] = [];
+  /** Masque les zones et murs enregistrés (affichés en formes par l'éditeur). */
+  @property({ type: Boolean }) hideRestrictions = false;
 
   @state() private _scale = 1;
   @state() private _tx = 0;
@@ -398,10 +400,10 @@ export class DcMapView extends LitElement {
     return svg`
       <svg class="overlay" viewBox="0 0 ${b.w} ${b.h}" preserveAspectRatio="none">
         ${this._renderPath(pt, pal.path)}
-        ${model.noGo.map((p) => svg`<polygon points=${this._polygon(p)} class="no-go" />`)}
-        ${model.noMop.map((p) => svg`<polygon points=${this._polygon(p)} class="no-mop" />`)}
+        ${this.hideRestrictions ? nothing : model.noGo.map((p) => svg`<polygon points=${this._polygon(p)} class="no-go" />`)}
+        ${this.hideRestrictions ? nothing : model.noMop.map((p) => svg`<polygon points=${this._polygon(p)} class="no-mop" />`)}
         ${model.activeAreas.map((p) => svg`<polygon points=${this._polygon(p)} class="active" />`)}
-        ${model.walls.map(([x0, y0, x1, y1]) => {
+        ${(this.hideRestrictions ? [] : model.walls).map(([x0, y0, x1, y1]) => {
           const [a, c] = [pt(x0, y0).split(","), pt(x1, y1).split(",")];
           return svg`<line x1=${a[0]} y1=${a[1]} x2=${c[0]} y2=${c[1]} class="wall" />`;
         })}
@@ -604,6 +606,10 @@ export class DcMapView extends LitElement {
       stroke: var(--error-color, #db4437);
       stroke-width: 5;
       stroke-linecap: round;
+    }
+    .shapes line.split {
+      stroke: var(--primary-color);
+      stroke-dasharray: 10 6;
     }
     .shapes .handle {
       fill: var(--card-background-color, #fff);

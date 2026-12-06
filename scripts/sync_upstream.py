@@ -118,6 +118,22 @@ def patch_init() -> None:
             "    await async_setup_control(hass)\n",
             "__init__.py",
         )
+        t = replace_once(
+            t,
+            "    entry.async_on_unload(entry.add_update_listener(update_listener))\n",
+            "    entry.async_on_unload(entry.add_update_listener(update_listener))\n\n"
+            "    from .control import async_setup_entry_control\n\n"
+            "    await async_setup_entry_control(hass, entry)\n",
+            "__init__.py",
+        )
+        t = replace_once(
+            t,
+            '    """Unload Dreame Vacuum config entry."""\n',
+            '    """Unload Dreame Vacuum config entry."""\n'
+            "    from .control import async_unload_entry_control\n\n"
+            "    async_unload_entry_control(hass, entry)\n",
+            "__init__.py",
+        )
         return t
 
     edit(DEST / "__init__.py", fn)

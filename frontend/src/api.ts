@@ -58,3 +58,70 @@ export const callDreame = (
   entityId: string,
   data: Record<string, unknown> = {},
 ) => hass.callService(DOMAIN, service, { entity_id: entityId, ...data });
+
+// --- Éditeur de carte -------------------------------------------------------
+
+export interface Restrictions {
+  walls: number[][];
+  zones: number[][];
+  no_mops: number[][];
+}
+
+export interface Snapshot {
+  id: string;
+  ts: number;
+  map_id: number | null;
+  reason: "edit" | "restore";
+  data: Restrictions;
+}
+
+export const saveRestrictions = (hass: HomeAssistant, entryId: string, data: Restrictions) =>
+  hass.callWS<void>({ type: `${DOMAIN}/restrictions/save`, entry_id: entryId, ...data });
+
+export const listHistory = (hass: HomeAssistant, entryId: string) =>
+  hass.callWS<Snapshot[]>({ type: `${DOMAIN}/history/list`, entry_id: entryId });
+
+export const restoreSnapshot = (hass: HomeAssistant, entryId: string, snapshotId: string) =>
+  hass.callWS<void>({ type: `${DOMAIN}/history/restore`, entry_id: entryId, snapshot_id: snapshotId });
+
+export type RoomEdit =
+  | { op: "merge"; segments: number[] }
+  | { op: "split"; segment: number; line: number[] }
+  | { op: "rename"; segment: number; name: string };
+
+export const editRooms = (hass: HomeAssistant, entryId: string, edit: RoomEdit) =>
+  hass.callWS<void>({ type: `${DOMAIN}/rooms/edit`, entry_id: entryId, ...edit });
+
+// --- Programmations ---------------------------------------------------------
+
+export interface Schedule {
+  id?: string;
+  name: string;
+  enabled: boolean;
+  /** "HH:MM" */
+  time: string;
+  /** 0 = lundi … 6 = dimanche ; vide = une seule fois. */
+  days: number[];
+  mode: "all" | "rooms" | "zone";
+  rooms: number[];
+  zones: number[][];
+  repeats: number;
+  suction?: string | null;
+  only_when_away: boolean;
+}
+
+export const listSchedules = (hass: HomeAssistant, entryId: string) =>
+  hass.callWS<Schedule[]>({ type: `${DOMAIN}/schedules/list`, entry_id: entryId });
+
+export const saveSchedule = (hass: HomeAssistant, entryId: string, schedule: Schedule) =>
+  hass.callWS<Schedule>({ type: `${DOMAIN}/schedules/save`, entry_id: entryId, schedule });
+
+export const deleteSchedule = (hass: HomeAssistant, entryId: string, scheduleId: string) =>
+  hass.callWS<void>({ type: `${DOMAIN}/schedules/delete`, entry_id: entryId, schedule_id: scheduleId });
+
+export const runSchedule = (hass: HomeAssistant, entryId: string, scheduleId: string) =>
+  hass.callWS<void>({ type: `${DOMAIN}/schedules/run`, entry_id: entryId, schedule_id: scheduleId });
+
+/** Message lisible d'une erreur WebSocket. */
+export const errorText = (err: unknown): string =>
+  (err as { message?: string })?.message ?? String(err);

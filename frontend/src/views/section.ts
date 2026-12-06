@@ -1,0 +1,70 @@
+// Base commune des sections (Nettoyage, Carte, Programmes).
+//
+// La vue principale possède la carte ; chaque section décrit ce que la carte
+// doit afficher (formes, pièces sélectionnées) et reçoit les gestes de l'utilisateur.
+
+import { LitElement } from "lit";
+import { property } from "lit/decorators.js";
+import { entityOf, vacuumEntityOf, type DeviceInfo } from "../api";
+import type { HassEntity, HomeAssistant } from "../ha-types";
+import { localize, type StringKey } from "../i18n";
+import type { DcMapView, MapTapDetail } from "../map/map-view";
+import type { MapModel } from "../map/model";
+import type { Shape } from "../map/shapes";
+
+export interface MapState {
+  shapes: Shape[];
+  selected: ReadonlySet<number>;
+  /** Masque les zones et murs enregistrés (l'éditeur les affiche en formes). */
+  hideRestrictions: boolean;
+}
+
+export const EMPTY_SELECTION: ReadonlySet<number> = new Set();
+export const DEFAULT_MAP_STATE: MapState = { shapes: [], selected: EMPTY_SELECTION, hideRestrictions: false };
+
+export abstract class SectionBase extends LitElement {
+  @property({ attribute: false }) hass?: HomeAssistant;
+  @property({ attribute: false }) device?: DeviceInfo;
+  @property({ attribute: false }) model?: MapModel;
+  @property({ attribute: false }) mapView?: DcMapView;
+
+  private _lastState?: MapState;
+
+  protected t(key: StringKey, vars?: Record<string, string | number>): string {
+    return localize(this.hass, key, vars);
+  }
+
+  protected get vacuum(): HassEntity | undefined {
+    const id = this.device && vacuumEntityOf(this.device);
+    return id ? this.hass?.states[id] : undefined;
+  }
+
+  protected entity(platform: string, key: string): HassEntity | undefined {
+    const id = this.device && entityOf(this.device, platform, key);
+    return id ? this.hass?.states[id] : undefined;
+  }
+
+  protected format(obj: HassEntity, state?: string): string {
+    return this.hass?.formatEntityState?.(obj, state) ?? state ?? obj.state;
+  }
+
+  /** Ce que la carte doit afficher pour cette section. */
+  mapState(): MapState {
+    return DEFAULT_MAP_STATE;
+  }
+
+  onMapTap(_detail: MapTapDetail): void {}
+  onShapeChange(_shape: Shape): void {}
+  onShapeDelete(_shape: Shape): void {}
+
+  /** Prévient la vue quand l'état de carte voulu change. */
+  protected updated(): void {
+    const state = this.mapState();
+    const prev = this._lastState;
+    if (prev && prev.shapes === state.shapes && prev.selected === state.selected && prev.hideRestrictions === state.hideRestrictions) {
+      return;
+    }
+    this._lastState = state;
+    this.dispatchEvent(new CustomEvent("map-state-changed", { bubbles: true, composed: true }));
+  }
+}
