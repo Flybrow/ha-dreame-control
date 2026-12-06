@@ -12,3 +12,4 @@
 - Programmations exécutées par Home Assistant : heure, jours ou une seule fois, complet / pièces / zones, passages, aspiration, « seulement si personne n'est à la maison » ; lancement immédiat, activation / désactivation. Événement `dreame_control_schedule` après chaque exécution.
 - Interface en onglets : Nettoyage, Carte, Programmes. Bundle servi en no-cache (mises à jour sans vider le cache du navigateur).
 - Tests automatiques (parcours de configuration, programmations, historique) en CI.
+- Onglet Réglages (groupés, s'adapte à chaque modèle), onglet Entretien (consommables avec usure et remise à zéro, statistiques), onglet Historique (chaque nettoyage avec sa carte et son trajet sur la carte principale).

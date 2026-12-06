@@ -1,0 +1,82 @@
+// <dc-maintenance-section> : consommables (usure, temps restant, remise à zéro)
+// et statistiques cumulées. Générique : un consommable = capteur « <x>_left »
+// (+ « <x>_time_left », bouton « reset_<x> » s'ils existent).
+
+import { html, nothing } from "lit";
+import { customElement } from "lit/decorators.js";
+import { entityLabel, isUsable } from "./entity-controls";
+import { SectionBase } from "./section";
+import { sectionStyles } from "./styles";
+
+const levelColor = (pct: number) =>
+  pct > 30 ? "var(--success-color, #43a047)" : pct > 10 ? "var(--warning-color, #ffa600)" : "var(--error-color, #db4437)";
+
+@customElement("dc-maintenance-section")
+export class DcMaintenanceSection extends SectionBase {
+  private _sensor(key: string) {
+    const id = this.device?.entities.sensor?.[key];
+    const obj = id ? this.hass?.states[id] : undefined;
+    return isUsable(obj) ? obj : undefined;
+  }
+
+  private _reset(prefix: string, label: string): void {
+    const id = this.device?.entities.button?.[`reset_${prefix}`];
+    if (id && confirm(this.t("confirm_reset", { name: label }))) this.hass?.callService("button", "press", { entity_id: id });
+  }
+
+  private _renderConsumables() {
+    const sensors = this.device?.entities.sensor ?? {};
+    const prefixes = Object.keys(sensors)
+      .filter((k) => k.endsWith("_left") && !k.endsWith("_time_left"))
+      .map((k) => k.slice(0, -"_left".length));
+    const items = prefixes
+      .map((prefix) => ({ prefix, pct: this._sensor(`${prefix}_left`), time: this._sensor(`${prefix}_time_left`) }))
+      .filter((c) => c.pct);
+    if (!items.length) return nothing;
+    return html`
+      <div class="row-label group">${this.t("consumables")}</div>
+      <div class="list">
+        ${items.map(({ prefix, pct, time }) => {
+          const value = Number(pct!.state);
+          const label = entityLabel(pct!, this.device?.name);
+          const canReset = !!this.device?.entities.button?.[`reset_${prefix}`];
+          return html`<div class="item">
+            <div class="grow">
+              <div class="title">${label}</div>
+              <div class="sub">${value} %${time ? ` · ${this.t("hours_left", { hours: time.state })}` : ""}</div>
+              <div class="bar"><div style="width:${Math.max(0, Math.min(100, value))}%;background:${levelColor(value)}"></div></div>
+            </div>
+            ${canReset ? html`<button class="btn" @click=${() => this._reset(prefix, label)}>${this.t("reset")}</button>` : nothing}
+          </div>`;
+        })}
+      </div>
+    `;
+  }
+
+  private _renderStats() {
+    const lang = this.hass?.locale?.language ?? this.hass?.language;
+    const area = this._sensor("total_cleaned_area");
+    const time = this._sensor("total_cleaning_time");
+    const count = this._sensor("cleaning_count");
+    const first = this._sensor("first_cleaning_date");
+    const stats = [
+      area && { label: this.t("total_area"), value: `${Number(area.state).toLocaleString(lang)} m²` },
+      time && { label: this.t("total_time"), value: `${Math.round(Number(time.state) / 60).toLocaleString(lang)} h` },
+      count && { label: this.t("total_count"), value: Number(count.state).toLocaleString(lang) },
+      first && { label: this.t("first_clean"), value: new Date(first.state).toLocaleDateString(lang) },
+    ].filter(Boolean) as Array<{ label: string; value: string }>;
+    if (!stats.length) return nothing;
+    return html`
+      <div class="row-label group">${this.t("statistics")}</div>
+      <div class="stats">
+        ${stats.map((s) => html`<div class="stat"><div class="sub hint">${s.label}</div><div class="value">${s.value}</div></div>`)}
+      </div>
+    `;
+  }
+
+  render() {
+    return html`${this._renderConsumables()}${this._renderStats()}`;
+  }
+
+  static styles = sectionStyles;
+}

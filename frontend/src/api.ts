@@ -34,6 +34,10 @@ export const subscribeMap = (
     map_index: mapIndex,
   });
 
+/** Carte d'un nettoyage passé (1 = le plus récent). */
+export const fetchHistoryMap = (hass: HomeAssistant, entryId: string, index: number) =>
+  hass.callWS<MapEvent>({ type: `${DOMAIN}/map/history`, entry_id: entryId, index });
+
 /** Entité d'une plateforme par clé, sinon la première trouvée si `fallback`. */
 export const entityOf = (
   device: DeviceInfo,

@@ -23,6 +23,10 @@ export {
   mdiPencil,
   mdiDelete,
   mdiPlayCircleOutline,
+  mdiCog,
+  mdiWrench,
+  mdiHistory as mdiHistoryTab,
+  mdiClose,
 } from "@mdi/js";
 
 export const icon = (path: string, size = 20) =>

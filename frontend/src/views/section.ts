@@ -17,6 +17,8 @@ export interface MapState {
   selected: ReadonlySet<number>;
   /** Masque les zones et murs enregistrés (l'éditeur les affiche en formes). */
   hideRestrictions: boolean;
+  /** Carte affichée à la place du direct (ex. un nettoyage passé). */
+  override?: { model: MapModel; label: string };
 }
 
 export const EMPTY_SELECTION: ReadonlySet<number> = new Set();
@@ -56,12 +58,13 @@ export abstract class SectionBase extends LitElement {
   onMapTap(_detail: MapTapDetail): void {}
   onShapeChange(_shape: Shape): void {}
   onShapeDelete(_shape: Shape): void {}
+  onOverrideClose(): void {}
 
   /** Prévient la vue quand l'état de carte voulu change. */
   protected updated(): void {
     const state = this.mapState();
     const prev = this._lastState;
-    if (prev && prev.shapes === state.shapes && prev.selected === state.selected && prev.hideRestrictions === state.hideRestrictions) {
+    if (prev && prev.shapes === state.shapes && prev.selected === state.selected && prev.hideRestrictions === state.hideRestrictions && prev.override === state.override) {
       return;
     }
     this._lastState = state;

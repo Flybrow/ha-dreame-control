@@ -113,13 +113,20 @@ class MapStream:
             self._rendering = False
 
     def _build(self, device, map_data, include_resources: bool) -> str:
-        data = DreameVacuumMapRenderer.get_data(
+        return build_payload(
+            device,
             device.get_map_for_render(map_data),
-            device.capability,
             self._icon_set,
             include_resources,
             device.status.robot_status,
             device.status.station_status,
         )
-        names = {str(k): v.name for k, v in (map_data.segments or {}).items()}
-        return '{"map":%s,"names":%s}' % (data, json.dumps(names, ensure_ascii=False))
+
+
+def build_payload(device, map_data, icon_set: int, include_resources=False, robot_status=0, station_status=0) -> str:
+    """Carte au format compact + noms des pièces, déjà sérialisés (exécuteur)."""
+    data = DreameVacuumMapRenderer.get_data(
+        map_data, device.capability, icon_set, include_resources, robot_status, station_status
+    )
+    names = {str(k): v.name for k, v in (map_data.segments or {}).items()} if map_data else {}
+    return '{"map":%s,"names":%s}' % (data, json.dumps(names, ensure_ascii=False))

@@ -199,4 +199,58 @@ export const sectionStyles = css`
     font-size: 14px;
     cursor: pointer;
   }
+  .group {
+    margin-top: 4px;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    font-size: 12px;
+  }
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--primary-color);
+  }
+  .bar {
+    height: 6px;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--primary-text-color) 12%, transparent);
+    overflow: hidden;
+    margin-top: 6px;
+  }
+  .bar > div {
+    height: 100%;
+    border-radius: 3px;
+  }
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+  .stat {
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--primary-text-color) 5%, transparent);
+  }
+  .stat .value {
+    font-size: 20px;
+    font-weight: 500;
+  }
+  .badge {
+    font-size: 12px;
+    padding: 2px 8px;
+    border-radius: 10px;
+    white-space: nowrap;
+    background: color-mix(in srgb, var(--success-color, #43a047) 18%, transparent);
+    color: var(--success-color, #43a047);
+  }
+  .badge.warn {
+    background: color-mix(in srgb, var(--warning-color, #ffa600) 18%, transparent);
+    color: var(--warning-color, #ffa600);
+  }
+  .item.clickable {
+    cursor: pointer;
+  }
+  .item.active {
+    outline: 2px solid var(--primary-color);
+  }
 `;

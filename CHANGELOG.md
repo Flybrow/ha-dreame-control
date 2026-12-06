@@ -12,3 +12,4 @@
 - Schedules run by Home Assistant: time, days or once, full / rooms / zones, passes, suction, "only when nobody is home"; run now, enable / disable. Event `dreame_control_schedule` after each run.
 - Interface in tabs: Clean, Map, Schedules. Bundle served with no-cache (updates without clearing the browser cache).
 - Automated tests (config flow, schedules, history) in CI.
+- Settings tab (grouped, adapts to each model), Care tab (consumables with wear bars and reset, statistics), History tab (each cleaning with its map and path shown on the main map).

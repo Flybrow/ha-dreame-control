@@ -6,7 +6,20 @@ import { customElement, property, query, state } from "lit/decorators.js";
 import { subscribeMap, vacuumEntityOf, type DeviceInfo, type MapEvent } from "../api";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
-import { icon, mdiBattery, mdiBroom, mdiCalendarClock, mdiCrosshairsGps, mdiFloorPlan, mdiMapMarkerPath, mdiTimerOutline } from "../icons";
+import {
+  icon,
+  mdiBattery,
+  mdiBroom,
+  mdiCalendarClock,
+  mdiClose,
+  mdiCog,
+  mdiCrosshairsGps,
+  mdiFloorPlan,
+  mdiHistoryTab,
+  mdiMapMarkerPath,
+  mdiTimerOutline,
+  mdiWrench,
+} from "../icons";
 import type { DcMapView, MapTapDetail } from "../map/map-view";
 import "../map/map-view";
 import { MapModel } from "../map/model";
@@ -14,15 +27,21 @@ import { readPalette, type Palette } from "../map/palette";
 import type { Shape } from "../map/shapes";
 import "./clean-section";
 import "./editor-section";
+import "./history-section";
+import "./maintenance-section";
 import "./schedules-section";
+import "./settings-section";
 import { DEFAULT_MAP_STATE, type SectionBase } from "./section";
 
-type Section = "clean" | "edit" | "schedules";
+type Section = "clean" | "edit" | "schedules" | "settings" | "maintenance" | "history";
 
-const SECTIONS: Array<{ id: Section; label: StringKey; icon: string }> = [
-  { id: "clean", label: "section_clean", icon: mdiBroom },
-  { id: "edit", label: "section_edit", icon: mdiMapMarkerPath },
-  { id: "schedules", label: "section_schedules", icon: mdiCalendarClock },
+const SECTIONS: Array<{ id: Section; label: StringKey; icon: string; tag: string }> = [
+  { id: "clean", label: "section_clean", icon: mdiBroom, tag: "dc-clean-section" },
+  { id: "edit", label: "section_edit", icon: mdiMapMarkerPath, tag: "dc-editor-section" },
+  { id: "schedules", label: "section_schedules", icon: mdiCalendarClock, tag: "dc-schedules-section" },
+  { id: "settings", label: "section_settings", icon: mdiCog, tag: "dc-settings-section" },
+  { id: "maintenance", label: "section_maintenance", icon: mdiWrench, tag: "dc-maintenance-section" },
+  { id: "history", label: "section_history", icon: mdiHistoryTab, tag: "dc-history-section" },
 ];
 
 @customElement("dc-vacuum-view")
@@ -125,23 +144,29 @@ export class DcVacuumView extends LitElement {
     `;
   }
 
+  /** Section affichée : même instance tant que l'onglet ne change pas. */
+  private _sectionCache?: { tag: string; el: SectionBase };
+
   private _renderSection() {
-    const common = { hass: this.hass, device: this.device, model: this._model, mapView: this._mapView };
-    switch (this._section) {
-      case "edit":
-        return html`<dc-editor-section class="section" .hass=${common.hass} .device=${common.device} .model=${common.model} .mapView=${common.mapView}></dc-editor-section>`;
-      case "schedules":
-        return html`<dc-schedules-section class="section" .hass=${common.hass} .device=${common.device} .model=${common.model} .mapView=${common.mapView}></dc-schedules-section>`;
-      default:
-        return html`<dc-clean-section class="section" .hass=${common.hass} .device=${common.device} .model=${common.model} .mapView=${common.mapView}></dc-clean-section>`;
+    const { tag } = SECTIONS.find((s) => s.id === this._section)!;
+    if (this._sectionCache?.tag !== tag) {
+      const fresh = document.createElement(tag) as SectionBase;
+      fresh.classList.add("section");
+      this._sectionCache = { tag, el: fresh };
     }
+    const el = this._sectionCache.el;
+    el.hass = this.hass;
+    el.device = this.device;
+    el.model = this._model;
+    el.mapView = this._mapView;
+    return el;
   }
 
   render() {
     if (!this.device) return html`<div class="message">${this._t("no_device")}</div>`;
     const vac = this._vacuum;
-    const model = this._model;
     const mapState = this._sectionEl?.mapState() ?? DEFAULT_MAP_STATE;
+    const model = mapState.override?.model ?? this._model;
     return html`
       <div class="layout" @map-state-changed=${() => this.requestUpdate()}>
         <div class="map-area">
@@ -157,7 +182,14 @@ export class DcVacuumView extends LitElement {
                 @shape-delete=${(e: CustomEvent<Shape>) => this._sectionEl?.onShapeDelete(e.detail)}
               ></dc-map-view>`
             : html`<div class="message">${this._error ? this._t("map_error") : model ? this._t("empty_map") : this._t("loading_map")}</div>`}
-          ${vac ? this._renderStatus(vac) : nothing}
+          ${mapState.override
+            ? html`<div class="banner">
+                <span>${mapState.override.label}</span>
+                <button class="banner-close" @click=${() => this._sectionEl?.onOverrideClose()}>${icon(mdiClose, 18)} ${this._t("back_to_live")}</button>
+              </div>`
+            : vac
+              ? this._renderStatus(vac)
+              : nothing}
           <button class="fab" title=${this._t("reset_view")} @click=${() => this._map?.resetView()}>${icon(mdiCrosshairsGps)}</button>
         </div>
         <div class="controls">
@@ -230,6 +262,38 @@ export class DcVacuumView extends LitElement {
     .chip.state {
       font-weight: 500;
     }
+    .banner {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      right: 56px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 6px 6px 6px 12px;
+      border-radius: 18px;
+      font-size: 13px;
+      font-weight: 500;
+      background: color-mix(in srgb, var(--card-background-color, #fff) 90%, transparent);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+    }
+    .banner span {
+      flex: 1;
+    }
+    .banner-close {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 10px;
+      border-radius: 14px;
+      border: none;
+      background: var(--primary-color);
+      color: var(--text-primary-color, #fff);
+      font: inherit;
+      font-size: 13px;
+      cursor: pointer;
+    }
     .fab {
       position: absolute;
       top: 8px;
@@ -265,19 +329,26 @@ export class DcVacuumView extends LitElement {
     }
     .tabs button {
       flex: 1;
+      min-width: 0;
       display: inline-flex;
+      flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 6px;
-      padding: 10px 6px;
+      gap: 2px;
+      padding: 8px 2px 6px;
       border: none;
       border-bottom: 2px solid transparent;
       background: transparent;
       color: var(--secondary-text-color);
       font: inherit;
-      font-size: 14px;
+      font-size: 11px;
       cursor: pointer;
       white-space: nowrap;
+    }
+    .tabs button span {
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .tabs button.on {
       color: var(--primary-color);
@@ -290,7 +361,7 @@ export class DcVacuumView extends LitElement {
         flex-direction: row;
       }
       .controls {
-        width: 360px;
+        width: 400px;
         max-height: none;
         flex-shrink: 0;
         border-top: none;

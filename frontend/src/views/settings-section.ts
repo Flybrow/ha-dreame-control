@@ -1,0 +1,72 @@
+// <dc-settings-section> : réglages de l'appareil, regroupés par thème.
+// Générique : toute entité de réglage connue de l'intégration apparaît, les
+// clés inconnues tombent dans « Autres » (nouveaux modèles compris).
+
+import { html, nothing } from "lit";
+import { customElement } from "lit/decorators.js";
+import type { StringKey } from "../i18n";
+import { entityLabel, isUsable, renderEntityControl } from "./entity-controls";
+import { SectionBase } from "./section";
+import { sectionStyles } from "./styles";
+
+interface Group {
+  title: StringKey;
+  match: RegExp;
+}
+
+// Ordre d'affichage ; la première règle qui correspond l'emporte.
+const GROUPS: Group[] = [
+  { title: "group_dnd", match: /^dnd/ },
+  { title: "group_station", match: /(auto_empty|dust_collect|self_clean|drying|auto_water|auto_add_detergent|auto_mount|station|washing|drainage|hot_water|wash)/ },
+  { title: "group_carpet", match: /carpet/ },
+  { title: "group_cleaning", match: /(suction|water_volume|cleaning_mode|cleaning_route|mop|wetness|resume_cleaning|cleangenius|tight_mopping|cleaning_times|side_reach|intensive|edge|collision|obstacle|pet|stain)/ },
+  { title: "group_sound", match: /(volume|voice|sound|audio)/ },
+  { title: "group_map", match: /(multi_floor|map_rotation|mapping|map_)/ },
+  { title: "group_security", match: /(child_lock|camera|light|led)/ },
+  { title: "group_other", match: /./ },
+];
+
+/** Clés gérées ailleurs (onglets Nettoyage, Carte, Entretien) ou internes. */
+const EXCLUDED = /^(room_\d+_|selected_map$|reset_|clear_warning$|customized_cleaning$|cleaning_sequence$|start_mapping$)/;
+const SETTING_PLATFORMS = ["switch", "select", "number", "time", "button"];
+const DANGEROUS = /(mapping|reset)/;
+
+@customElement("dc-settings-section")
+export class DcSettingsSection extends SectionBase {
+  render() {
+    const hass = this.hass;
+    const device = this.device;
+    if (!hass || !device) return nothing;
+
+    const grouped = new Map<StringKey, Array<{ key: string; id: string }>>();
+    for (const platform of SETTING_PLATFORMS) {
+      for (const [key, id] of Object.entries(device.entities[platform] ?? {})) {
+        if (EXCLUDED.test(key) || !isUsable(hass.states[id])) continue;
+        const group = GROUPS.find((g) => g.match.test(key))!.title;
+        if (!grouped.has(group)) grouped.set(group, []);
+        grouped.get(group)!.push({ key, id });
+      }
+    }
+
+    return html`
+      ${GROUPS.filter((g) => grouped.has(g.title)).map(
+        (g) => html`
+          <div class="row-label group">${this.t(g.title)}</div>
+          <div class="list">
+            ${grouped.get(g.title)!.map(({ key, id }) => {
+              const obj = hass.states[id];
+              return renderEntityControl(
+                hass,
+                obj,
+                entityLabel(obj, device.name),
+                DANGEROUS.test(key) ? (label) => this.t("confirm_action", { action: label }) : undefined,
+              );
+            })}
+          </div>
+        `,
+      )}
+    `;
+  }
+
+  static styles = sectionStyles;
+}

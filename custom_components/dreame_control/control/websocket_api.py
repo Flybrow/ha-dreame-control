@@ -12,7 +12,7 @@ from homeassistant.core import HomeAssistant, callback
 from ..const import CONF_ICON_SET
 from . import editor_api, schedules_api
 from .devices import DeviceNotFound, describe_devices, get_coordinator
-from .map_stream import MapStream
+from .map_stream import MapStream, build_payload
 
 ERR_NOT_FOUND = "not_found"
 
@@ -21,6 +21,7 @@ ERR_NOT_FOUND = "not_found"
 def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_devices)
     websocket_api.async_register_command(hass, ws_subscribe_map)
+    websocket_api.async_register_command(hass, ws_history_map)
     editor_api.register(hass)
     schedules_api.register(hass)
 
@@ -59,3 +60,35 @@ def ws_subscribe_map(hass: HomeAssistant, connection: websocket_api.ActiveConnec
     connection.subscriptions[msg_id] = stream.stop
     connection.send_result(msg_id)
     stream.start()
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "dreame_control/map/history",
+        vol.Required("entry_id"): str,
+        vol.Required("index"): vol.All(int, vol.Range(min=1)),
+    }
+)
+@websocket_api.async_response
+async def ws_history_map(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Carte d'un nettoyage passé (1 = le plus récent), avec son trajet."""
+    try:
+        coordinator = get_coordinator(hass, msg["entry_id"])
+    except DeviceNotFound:
+        connection.send_error(msg["id"], ERR_NOT_FOUND, "Unknown device")
+        return
+    device = coordinator.device
+    entry = hass.config_entries.async_get_entry(msg["entry_id"])
+    icon_set = entry.options.get(CONF_ICON_SET, 0) if entry else 0
+
+    def build() -> str | None:
+        map_data = device.history_map(msg["index"])
+        if not map_data:
+            return None
+        return build_payload(device, device.get_map_for_render(map_data), icon_set)
+
+    payload = await hass.async_add_executor_job(build)
+    if payload is None:
+        connection.send_error(msg["id"], ERR_NOT_FOUND, "No map for this cleaning")
+        return
+    connection.send_message('{"id":%d,"type":"result","success":true,"result":%s}' % (msg["id"], payload))
