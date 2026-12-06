@@ -146,4 +146,6 @@ export const en = {
   obs_food_bowl: "Food bowl",
   obs_pet_bed: "Pet bed",
   obs_other: "Obstacle",
+  how_to_fix: "How to fix",
+  clear_warning: "Clear",
 };

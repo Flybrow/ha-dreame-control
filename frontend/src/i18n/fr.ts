@@ -148,4 +148,6 @@ export const fr: Strings = {
   obs_food_bowl: "Gamelle",
   obs_pet_bed: "Panier pour animal",
   obs_other: "Obstacle",
+  how_to_fix: "Comment résoudre",
+  clear_warning: "Effacer",
 };

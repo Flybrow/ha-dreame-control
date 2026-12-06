@@ -15,3 +15,4 @@
 - Settings tab (grouped, adapts to each model), Care tab (consumables with wear bars and reset, statistics), History tab (each cleaning with its map and path shown on the main map).
 - Per-room settings (custom suction / passes per room, cleaning order) and floor selection for multi-floor maps, in Map → Rooms.
 - Map management (recovery versions with preview and restore, rename, delete, select, fast mapping), remote control, shortcuts, carpets / thresholds / furniture / AI obstacles with photo (supported models). Smooth map rendering (rounded outlines, clean diagonals), redrawn only when the map really changes.
+- Errors and warnings: banner on the map with the translated explanation, the illustration of the fix and actions (resume, dock, clear warning). Integration icon (brand).

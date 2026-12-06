@@ -21,6 +21,7 @@ ERR_NOT_FOUND = "not_found"
 def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_devices)
     websocket_api.async_register_command(hass, ws_subscribe_map)
+    websocket_api.async_register_command(hass, ws_error_info)
     websocket_api.async_register_command(hass, ws_history_map)
     editor_api.register(hass)
     schedules_api.register(hass)
@@ -93,3 +94,23 @@ async def ws_history_map(hass: HomeAssistant, connection: websocket_api.ActiveCo
         connection.send_error(msg["id"], ERR_NOT_FOUND, "No map for this cleaning")
         return
     connection.send_message('{"id":%d,"type":"result","success":true,"result":%s}' % (msg["id"], payload))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "dreame_control/error", vol.Required("entry_id"): str})
+@callback
+def ws_error_info(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Erreur en cours : code, nom et illustration de la solution (PNG base64)."""
+    try:
+        status = get_coordinator(hass, msg["entry_id"]).device.status
+    except DeviceNotFound:
+        connection.send_error(msg["id"], ERR_NOT_FOUND, "Unknown device")
+        return
+    error = status.error
+    connection.send_result(
+        msg["id"],
+        {
+            "code": int(error.value) if error is not None else 0,
+            "name": status.error_name,
+            "image": status.error_image,
+        },
+    )

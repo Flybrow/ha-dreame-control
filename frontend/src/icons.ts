@@ -28,6 +28,9 @@ export {
   mdiHistory as mdiHistoryTab,
   mdiClose,
   mdiGamepadVariantOutline as mdiGamepad,
+  mdiAlertCircle,
+  mdiChevronDown,
+  mdiChevronUp,
 } from "@mdi/js";
 
 export const icon = (path: string, size = 20) =>

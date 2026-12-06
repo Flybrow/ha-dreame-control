@@ -24,6 +24,7 @@ import type { DcMapView, MapTapDetail } from "../map/map-view";
 import "../map/map-view";
 import { MapModel, type Obstacle } from "../map/model";
 import { obstacleName } from "./obstacles";
+import "./error-banner";
 import { readPalette, type Palette } from "../map/palette";
 import type { Shape } from "../map/shapes";
 import "./clean-section";
@@ -198,7 +199,10 @@ export class DcVacuumView extends LitElement {
                 <button class="banner-close" @click=${() => this._sectionEl?.onOverrideClose()}>${icon(mdiClose, 18)} ${this._t("back_to_live")}</button>
               </div>`
             : vac
-              ? this._renderStatus(vac)
+              ? html`<div class="top">
+                  ${this._renderStatus(vac)}
+                  <dc-error-banner .hass=${this.hass} .device=${this.device}></dc-error-banner>
+                </div>`
               : nothing}
           ${this._obstacle ? this._renderObstacle(this._obstacle) : nothing}
           <button class="fab" title=${this._t("reset_view")} @click=${() => this._map?.resetView()}>${icon(mdiCrosshairsGps)}</button>
@@ -250,11 +254,22 @@ export class DcVacuumView extends LitElement {
       padding: 16px;
       text-align: center;
     }
-    .status {
+    .top {
       position: absolute;
       top: 8px;
       left: 8px;
       right: 56px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 2;
+      pointer-events: none;
+    }
+    dc-error-banner {
+      pointer-events: auto;
+      max-width: 460px;
+    }
+    .status {
       display: flex;
       flex-wrap: wrap;
       gap: 6px;
