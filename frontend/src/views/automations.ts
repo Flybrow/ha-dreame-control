@@ -255,32 +255,58 @@ const ensureOrganisation = async (hass: HomeAssistant): Promise<{ label: string;
   return { label, category };
 };
 
-/** Attend l'entité d'une automatisation qui vient d'être enregistrée. */
-const waitForEntity = async (hass: HomeAssistant, id: string): Promise<string | undefined> => {
+interface RegistryEntry {
+  entity_id: string;
+  platform: string;
+  unique_id: string;
+  labels?: string[];
+  categories?: Record<string, string | null>;
+}
+
+/** Attend l'entrée de registre d'une automatisation qui vient d'être enregistrée. */
+const waitForEntry = async (hass: HomeAssistant, id: string): Promise<RegistryEntry | undefined> => {
   for (let i = 0; i < 20; i++) {
     // Le registre, pas hass.states : l'objet hass reçu ici n'est jamais mis à jour.
-    const entries = await hass.callWS<Array<{ entity_id: string; platform: string; unique_id: string }>>({ type: "config/entity_registry/list" });
+    const entries = await hass.callWS<RegistryEntry[]>({ type: "config/entity_registry/list" });
     const found = entries.find((e) => e.platform === "automation" && e.unique_id === id);
-    if (found) return found.entity_id;
+    if (found) return found;
     await new Promise((r) => setTimeout(r, 500));
   }
   return undefined;
 };
 
-export const saveAutomation = async (hass: HomeAssistant, config: Record<string, unknown>, isNew: boolean): Promise<void> => {
-  await hass.callApi("POST", `config/automation/config/${config.id}`, config);
-  if (!isNew) return;
-  // L'automatisation existe déjà : un échec ici (étiquette, catégorie) ne doit pas
-  // faire croire qu'elle n'est pas enregistrée (un nouvel essai créerait un doublon).
+/**
+ * Range l'automatisation : étiquette « Dreame Control » ajoutée (les autres sont
+ * gardées) et catégorie « Dreame Control » si elle n'en a pas déjà une.
+ * @returns message d'erreur si le rangement a échoué (l'automatisation, elle, est enregistrée).
+ */
+const organise = async (hass: HomeAssistant, id: string): Promise<string | undefined> => {
   try {
     const { label, category } = await ensureOrganisation(hass);
-    const entityId = await waitForEntity(hass, String(config.id));
-    if (entityId) {
-      await hass.callWS({ type: "config/entity_registry/update", entity_id: entityId, labels: [label], categories: { automation: category } });
+    const entry = await waitForEntry(hass, id);
+    if (!entry) return "automation entity not found";
+    const labels = entry.labels ?? [];
+    const update: Record<string, unknown> = {};
+    if (!labels.includes(label)) update.labels = [...labels, label];
+    if (!entry.categories?.automation) update.categories = { ...entry.categories, automation: category };
+    if (Object.keys(update).length) {
+      await hass.callWS({ type: "config/entity_registry/update", entity_id: entry.entity_id, ...update });
     }
+    return undefined;
   } catch (err) {
-    console.warn("Dreame Control: label not applied", err);
+    return (err as { message?: string })?.message ?? String(err);
   }
+};
+
+/**
+ * Enregistre puis range l'automatisation (à chaque enregistrement : rattrape
+ * celles qui n'ont pas encore l'étiquette ou la catégorie).
+ * @returns message si le rangement a échoué ; l'automatisation est enregistrée quand même
+ *   (pas d'exception : un nouvel essai créerait un doublon).
+ */
+export const saveAutomation = async (hass: HomeAssistant, config: Record<string, unknown>): Promise<string | undefined> => {
+  await hass.callApi("POST", `config/automation/config/${config.id}`, config);
+  return organise(hass, String(config.id));
 };
 
 export const deleteAutomation = (hass: HomeAssistant, id: string) => hass.callApi("DELETE", `config/automation/config/${id}`);

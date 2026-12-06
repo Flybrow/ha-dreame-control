@@ -100,7 +100,7 @@ export class DcBackupCard extends LitElement {
     this._busy = true;
     try {
       if (part === "restrictions" && data.restrictions) await saveRestrictions(this.hass, this.device.entry_id, data.restrictions);
-      if (part === "automations") for (const config of data.automations) await saveAutomation(this.hass, config, true);
+      if (part === "automations") for (const config of data.automations) await saveAutomation(this.hass, config);
       this._message = { text: this._t("import_done") };
     } catch (err) {
       this._message = { text: this._t("error_prefix", { error: errorText(err) }), error: true };

@@ -218,6 +218,7 @@ export const de: Strings = {
   import: "Importieren",
   export_done: "Datei exportiert ({count} Zeitplan/Zeitpläne).",
   import_invalid: "Diese Datei ist kein Dreame Control-Backup.",
+  category_not_applied: "Zeitplan gespeichert, aber die Kategorie „Dreame Control“ konnte nicht zugewiesen werden: {error}",
   import_other_device: "Dieses Backup stammt von einem anderen Roboter: importierte Zeitpläne steuern weiterhin diesen Roboter.",
   device_not_found: "Roboter nicht gefunden. Prüfen Sie die Karteneinstellungen.",
   import_summary: "Backup vom {date} – {device}",

@@ -146,10 +146,14 @@ export class DcSchedulesSection extends SectionBase {
     const built = buildConfig(schedule, targetsOf(this.device, vacuum), id, `${this.t("robot_name")} ${schedule.time}`);
     // Une programmation existante garde ce qui a été ajouté ou modifié dans l'éditeur de HA.
     const config = mergeConfig(draft.source?.config, built);
-    const ok = await this._act(() => saveAutomation(this.hass!, config, !draft.source), this.t("saved_automation"));
+    let warning: string | undefined;
+    const ok = await this._act(async () => {
+      warning = await saveAutomation(this.hass!, config);
+    }, this.t("saved_automation"));
     if (ok) {
       this._close();
       await this._reload();
+      if (warning) this._message = { text: this.t("category_not_applied", { error: warning }), error: true };
     }
   }
 

@@ -218,6 +218,7 @@ export const it: Strings = {
   import: "Importa",
   export_done: "File esportato ({count} programmazione/i).",
   import_invalid: "Questo file non è un backup di Dreame Control.",
+  category_not_applied: "Programmazione salvata, ma non è stato possibile applicare la categoria «Dreame Control»: {error}",
   import_other_device: "Questo backup proviene da un altro robot: le programmazioni importate puntano ancora a quel robot.",
   device_not_found: "Robot non trovato. Controlla le impostazioni della scheda.",
   import_summary: "Backup del {date} — {device}",

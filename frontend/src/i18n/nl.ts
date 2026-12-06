@@ -218,6 +218,7 @@ export const nl: Strings = {
   import: "Importeren",
   export_done: "Bestand geëxporteerd ({count} planning(en)).",
   import_invalid: "Dit bestand is geen Dreame Control-back-up.",
+  category_not_applied: "Schema opgeslagen, maar de categorie \"Dreame Control\" kon niet worden toegepast: {error}",
   import_other_device: "Deze back-up komt van een andere robot: geïmporteerde schema’s sturen nog steeds die robot aan.",
   device_not_found: "Robot niet gevonden. Controleer de kaartinstellingen.",
   import_summary: "Back-up van {date} — {device}",

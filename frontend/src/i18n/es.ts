@@ -218,6 +218,7 @@ export const es: Strings = {
   import: "Importar",
   export_done: "Archivo exportado ({count} programación(es)).",
   import_invalid: "Este archivo no es una copia de seguridad de Dreame Control.",
+  category_not_applied: "Programación guardada, pero no se pudo aplicar la categoría «Dreame Control»: {error}",
   import_other_device: "Esta copia procede de otro robot: las programaciones importadas seguirán apuntando a ese robot.",
   device_not_found: "Robot no encontrado. Revise la configuración de la tarjeta.",
   import_summary: "Copia de seguridad del {date} — {device}",

@@ -216,6 +216,7 @@ export const en = {
   import: "Import",
   export_done: "File exported ({count} schedule(s)).",
   import_invalid: "This file is not a Dreame Control backup.",
+  category_not_applied: "Schedule saved, but the \"Dreame Control\" category could not be applied: {error}",
   import_other_device: "This backup comes from another robot: imported schedules still target that robot.",
   device_not_found: "Robot not found. Check the card settings.",
   import_summary: "Backup of {date} — {device}",
