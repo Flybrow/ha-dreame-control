@@ -13,7 +13,7 @@ from ..const import CONF_ICON_SET
 from . import editor_api, maps_api, migration
 from .const import DATA_STREAMS
 from .devices import DeviceNotFound, describe_devices, get_coordinator
-from .map_stream import async_subscribe, build_payload
+from .map_stream import RELOAD, async_subscribe, build_payload
 
 ERR_NOT_FOUND = "not_found"
 
@@ -63,7 +63,7 @@ def ws_subscribe_map(hass: HomeAssistant, connection: websocket_api.ActiveConnec
     def reload() -> None:
         # L'appareil est rechargé (options modifiées) : le client doit se réabonner.
         stop()
-        connection.send_message('{"id":%d,"type":"event","event":{"reload":true}}' % msg_id)
+        connection.send_message('{"id":%d,"type":"event","event":%s}' % (msg_id, RELOAD))
 
     streams: dict[str, set] = hass.data.setdefault(DATA_STREAMS, {})
 

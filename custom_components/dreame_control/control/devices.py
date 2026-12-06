@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
@@ -14,9 +15,19 @@ class DeviceNotFound(Exception):
     """Aucun appareil Dreame Control pour cet identifiant."""
 
 
+def loaded_coordinators(hass: HomeAssistant) -> dict[str, Any]:
+    """Coordinateurs des appareils chargés (pas ceux en échec, en cours d'arrêt ou supprimés)."""
+    result = {}
+    for entry_id, coordinator in hass.data.get(DOMAIN, {}).items():
+        entry = hass.config_entries.async_get_entry(entry_id)
+        if entry is not None and entry.state is ConfigEntryState.LOADED and coordinator.device is not None:
+            result[entry_id] = coordinator
+    return result
+
+
 def get_coordinator(hass: HomeAssistant, entry_id: str):
-    coordinator = hass.data.get(DOMAIN, {}).get(entry_id)
-    if coordinator is None or coordinator.device is None:
+    coordinator = loaded_coordinators(hass).get(entry_id)
+    if coordinator is None:
         raise DeviceNotFound(entry_id)
     return coordinator
 
@@ -35,10 +46,8 @@ def entities_of(hass: HomeAssistant, entry_id: str, mac: str) -> dict[str, dict[
 def describe_devices(hass: HomeAssistant) -> list[dict[str, Any]]:
     """Liste des appareils avec leurs entités, classées par clé (suffixe de unique_id)."""
     result = []
-    for entry_id, coordinator in hass.data.get(DOMAIN, {}).items():
+    for entry_id, coordinator in loaded_coordinators(hass).items():
         device = coordinator.device
-        if device is None:
-            continue
         entities = entities_of(hass, entry_id, device.mac)
         entry = hass.config_entries.async_get_entry(entry_id)
         result.append(

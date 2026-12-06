@@ -62,7 +62,10 @@ class DreameControlFlowHandler(DreameVacuumFlowHandler, domain=DOMAIN):
                 ),
             )
 
-        source = candidates[user_input[CONF_SOURCE_ENTRY]] if user_input else next(iter(candidates.values()))
+        source = candidates.get(user_input.get(CONF_SOURCE_ENTRY)) if user_input else next(iter(candidates.values()))
+        if source is None:
+            # Entrée choisie supprimée entre l'affichage du formulaire et sa validation.
+            return self.async_abort(reason="nothing_to_import")
         await self.async_set_unique_id(source.unique_id)
         self._abort_if_unique_id_configured()
         options = {k: v for k, v in source.options.items() if k != CONF_DVC_KEY}

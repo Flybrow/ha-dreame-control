@@ -23,4 +23,4 @@ DATA_STREAMS: Final = f"{DOMAIN}_streams"
 DATA_MAP_STREAMS: Final = f"{DOMAIN}_map_streams"
 
 # Délai entre deux demandes de carte tant qu'un client regarde la carte (s).
-MAP_KEEPALIVE: Final = 60
+MAP_KEEPALIVE: Final = 45

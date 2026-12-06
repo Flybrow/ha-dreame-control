@@ -20,6 +20,7 @@ async def _setup(hass):
     reg.async_get_or_create("sensor", DOMAIN, f"{MAC}_cleaned_area", config_entry=entry, suggested_object_id="robot_area")
     reg.async_get_or_create("sensor", DOMAIN, f"{MAC}_filter_left", config_entry=entry, suggested_object_id="robot_filter")
     reg.async_get_or_create("sensor", DOMAIN, f"{MAC}_drying_left", config_entry=entry, suggested_object_id="robot_drying")
+    reg.async_get_or_create("sensor", DOMAIN, f"{MAC}_error", config_entry=entry, suggested_object_id="robot_error")
     settings = Settings(hass, entry.entry_id)
     settings.data.update({"notify_targets": ["mobile_app_phone"], "todo_entity": "todo.courses"})
     listeners = []
@@ -60,4 +61,28 @@ async def test_consumable_added_once_to_todo(hass):
     await hass.async_block_till_done()
     assert len(todo) == 1
     assert "Filtre" in todo[0].data["item"]
+    notifier.stop()
+
+
+async def test_error_notified_once_and_not_at_startup(hass):
+    notify = async_mock_service(hass, "notify", "mobile_app_phone")
+    notifier, listeners = await _setup(hass)
+    # Erreur déjà présente au démarrage : pas de notification.
+    hass.states.async_set("sensor.robot_error", "wheel_stuck")
+    listeners[0]()
+    # Indisponibilité passagère puis retour de la même erreur : toujours rien.
+    hass.states.async_set("sensor.robot_error", "unavailable")
+    listeners[0]()
+    hass.states.async_set("sensor.robot_error", "wheel_stuck")
+    listeners[0]()
+    await hass.async_block_till_done()
+    assert not notify
+    # Erreur réglée, puis nouvelle erreur : une notification.
+    hass.states.async_set("sensor.robot_error", "no_error")
+    listeners[0]()
+    hass.states.async_set("sensor.robot_error", "bin_full")
+    listeners[0]()
+    listeners[0]()
+    await hass.async_block_till_done()
+    assert len(notify) == 1
     notifier.stop()

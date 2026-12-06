@@ -2,6 +2,7 @@
   "domain": "dreame_control",
   "name": "Dreame Control",
   "after_dependencies": [
+    "conversation",
     "lovelace"
   ],
   "codeowners": [

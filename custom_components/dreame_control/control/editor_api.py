@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import functools
 from typing import Any
 
 import voluptuous as vol
@@ -51,6 +52,7 @@ async def _apply(hass: HomeAssistant, entry_id: str, data: Restrictions, reason:
 def _guard(handler):
     """Erreurs remontées au client sous une forme lisible."""
 
+    @functools.wraps(handler)
     async def wrapper(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
         try:
             await handler(hass, connection, msg)
@@ -65,12 +67,30 @@ def _guard(handler):
     return wrapper
 
 
+def _current_map_id(device):
+    current = device.status.current_map
+    return current.map_id if current is not None else None
+
+
 @websocket_api.websocket_command(
-    {vol.Required("type"): "dreame_control/restrictions/save", vol.Required("entry_id"): str, **RESTRICTIONS}
+    {
+        vol.Required("type"): "dreame_control/restrictions/save",
+        vol.Required("entry_id"): str,
+        # Carte sur laquelle l'utilisateur a dessiné (absent : anciennes interfaces).
+        vol.Optional("map_id"): vol.Any(None, int),
+        **RESTRICTIONS,
+    }
 )
+@websocket_api.require_admin
 @websocket_api.async_response
 @_guard
 async def ws_save_restrictions(hass, connection, msg) -> None:
+    device = get_coordinator(hass, msg["entry_id"]).device
+    current = _current_map_id(device)
+    if msg.get("map_id") is not None and current is not None and current != msg["map_id"]:
+        # La carte a changé pendant l'édition : ne pas écrire ces zones sur un autre étage.
+        connection.send_error(msg["id"], "other_map", "The map changed while editing: reload it and try again.")
+        return
     data = {k: msg[k] for k in ("walls", "zones", "no_mops")}
     await _apply(hass, msg["entry_id"], data, "edit")
     connection.send_result(msg["id"])
@@ -91,6 +111,7 @@ async def ws_history_list(hass, connection, msg) -> None:
         vol.Required("snapshot_id"): str,
     }
 )
+@websocket_api.require_admin
 @websocket_api.async_response
 @_guard
 async def ws_history_restore(hass, connection, msg) -> None:
@@ -99,8 +120,8 @@ async def ws_history_restore(hass, connection, msg) -> None:
     if snapshot is None:
         connection.send_error(msg["id"], "not_found", "Unknown snapshot")
         return
-    current = device.status.current_map
-    if snapshot.get("map_id") is not None and current is not None and current.map_id != snapshot["map_id"]:
+    current = _current_map_id(device)
+    if snapshot.get("map_id") is not None and current is not None and current != snapshot["map_id"]:
         # Les zones d'un étage ne doivent pas être écrites sur un autre.
         connection.send_error(msg["id"], "other_map", "This version belongs to another map: select that map first.")
         return
@@ -122,6 +143,7 @@ async def ws_history_restore(hass, connection, msg) -> None:
         vol.Optional("skip_backup", default=False): bool,
     }
 )
+@websocket_api.require_admin
 @websocket_api.async_response
 @_guard
 async def ws_rooms_edit(hass, connection, msg) -> None:

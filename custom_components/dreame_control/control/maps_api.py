@@ -4,6 +4,9 @@
 - Aperçu d'une version de récupération avant de la restaurer.
 - Restaurer, renommer, supprimer, choisir une carte, cartographie rapide :
   robot joignable, une action à la fois, réponse du robot vérifiée (robot_ops).
+- Restauration : sauvegarde de la carte actuelle d'abord, quand le modèle le
+  permet (la version visée est retrouvée par son fichier, pas par son numéro,
+  qui se décale quand le robot ajoute la sauvegarde).
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ from homeassistant.core import HomeAssistant
 from ..const import CONF_ICON_SET, LOGGER
 from .devices import DeviceNotFound, get_coordinator
 from .map_stream import build_payload
-from .robot_ops import RobotError, check_response, map_change
+from .robot_ops import RobotError, backup_map, check_response, map_change
 
 # Actions dont le robot renvoie une réponse à vérifier (les autres partent en
 # envoi asynchrone côté amont, ou ne répondent pas toujours).
@@ -111,6 +114,8 @@ async def ws_recovery_map(hass, connection, msg) -> None:
         vol.Optional("map_id"): int,
         vol.Optional("index"): vol.All(int, vol.Range(min=1)),
         vol.Optional("name"): str,
+        # Continuer même si la sauvegarde avant restauration échoue (confirmé par l'utilisateur).
+        vol.Optional("skip_backup", default=False): bool,
     }
 )
 @websocket_api.require_admin
@@ -120,8 +125,10 @@ async def ws_maps_action(hass, connection, msg) -> None:
     if device is None:
         return
     op = msg["op"]
+    if op == "restore" and "index" not in msg:
+        connection.send_error(msg["id"], "invalid_format", "Missing: index")
+        return
     calls = {
-        "restore": lambda: device.restore_map(msg["index"], msg.get("map_id")),
         "rename": lambda: device.rename_map(msg["map_id"], msg.get("name", "")),
         "delete": lambda: device.delete_map(msg["map_id"]),
         "select": lambda: device.set_selected_map(msg["map_id"]),
@@ -129,7 +136,10 @@ async def ws_maps_action(hass, connection, msg) -> None:
     }
     try:
         async with map_change(hass, msg["entry_id"], device):
-            response = await hass.async_add_executor_job(calls[op])
+            if op == "restore":
+                response = await _restore(hass, device, msg)
+            else:
+                response = await hass.async_add_executor_job(calls[op])
             if op in CHECKED_ACTIONS:
                 check_response(response, CHECKED_ACTIONS[op])
     except RobotError as err:
@@ -140,6 +150,31 @@ async def ws_maps_action(hass, connection, msg) -> None:
         connection.send_error(msg["id"], "failed", str(err) or type(err).__name__)
         return
     connection.send_result(msg["id"])
+
+
+def _recovery_list(device, map_id) -> list:
+    map_data = (device.status.map_data_list or {}).get(map_id)
+    return (map_data.recovery_map_list or []) if map_data else []
+
+
+async def _restore(hass: HomeAssistant, device, msg: dict[str, Any]):
+    """Restaure une version de récupération, après sauvegarde de la carte actuelle si possible."""
+    map_id = msg.get("map_id")
+    if map_id is None and device.status.selected_map:
+        map_id = device.status.selected_map.map_id
+    index = msg["index"]
+    if device.capability.backup_map and not msg["skip_backup"]:
+        versions = _recovery_list(device, map_id)
+        if index > len(versions):
+            raise RobotError("not_found", "Unknown recovery map")
+        target = versions[index - 1].object_name
+        await backup_map(hass, device, map_id)
+        # La sauvegarde a pu décaler les numéros, voire remplacer la version visée.
+        names = [info.object_name for info in _recovery_list(device, map_id)]
+        if target not in names:
+            raise RobotError("recovery_gone", "The robot replaced this version with the new backup")
+        index = names.index(target) + 1
+    return await hass.async_add_executor_job(device.restore_map, index, map_id)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "dreame_control/map/wifi", vol.Required("entry_id"): str})

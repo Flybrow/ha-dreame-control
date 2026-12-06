@@ -57,3 +57,26 @@ async def test_run_renames_and_keeps_customizations(hass, hass_ws_client):
     assert battery.icon == "mdi:battery"
     assert reg.async_get("vacuum.robot").platform == DOMAIN
     assert hass.config_entries.async_get_entry(old_entry.entry_id) is None
+
+
+async def test_run_resumes_after_interruption(hass, hass_ws_client):
+    old_entry, new_entry = await _setup(hass)
+    migration.register(hass)
+    client = await hass_ws_client(hass)
+    real_apply = migration._apply
+    with patch.object(migration, "get_coordinator", return_value=_coordinator()):
+        # Arrêt brutal juste après la suppression de Dreame Vacuum.
+        with patch.object(migration, "_apply", side_effect=RuntimeError("stop")):
+            await client.send_json({"id": 1, "type": "dreame_control/migration/run", "entry_id": new_entry.entry_id})
+            assert not (await client.receive_json())["success"]
+        assert hass.config_entries.async_get_entry(old_entry.entry_id) is None
+        await client.send_json({"id": 2, "type": "dreame_control/migration/plan", "entry_id": new_entry.entry_id})
+        plan = (await client.receive_json())["result"]
+        assert plan["available"] and plan["resume"]
+        with patch.object(migration, "_apply", side_effect=real_apply):
+            await client.send_json({"id": 3, "type": "dreame_control/migration/run", "entry_id": new_entry.entry_id})
+            msg = await client.receive_json()
+    assert msg["success"], msg
+    battery = er.async_get(hass).async_get("sensor.robot_battery")
+    assert battery.platform == DOMAIN
+    assert battery.name == "Batterie aspi"

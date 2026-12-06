@@ -6,6 +6,9 @@ Copie l'intégration amont, retire la Dreame Vacuum Card (sous licence séparée
 renomme le domaine et branche notre paquet `control`. Chaque transformation
 vérifie que son motif existe : si l'amont change, le script échoue au lieu de
 produire une intégration cassée.
+
+Atomique : tout est préparé dans une copie (dossier voisin) ; le dossier de
+l'intégration n'est remplacé qu'à la fin, si chaque étape a réussi.
 """
 
 from __future__ import annotations
@@ -26,8 +29,14 @@ UPSTREAM_REPO = "https://github.com/Tasshack/dreame-vacuum.git"
 UPSTREAM_DOMAIN = "dreame_vacuum"
 DOMAIN = "dreame_control"
 
+# Copie de travail, remplacée à la fin ; ancienne version gardée le temps de l'échange.
+WORK = DEST.parent / f".{DOMAIN}.sync"
+OLD = DEST.parent / f".{DOMAIN}.old"
+
 # Fichiers et dossiers qui nous appartiennent : jamais écrasés par la synchro.
 OWN = {"control", "config_flow.py", "manifest.json", "brand"}
+# Dépendances facultatives propres à Dreame Control (gardées quoi que dise l'amont).
+OWN_AFTER_DEPENDENCIES = {"conversation", "lovelace"}
 
 
 def fail(msg: str) -> None:
@@ -53,16 +62,18 @@ def edit(path: Path, fn) -> None:
 
 
 def clone(tag: str, into: Path) -> Path:
-    subprocess.run(
+    result = subprocess.run(
         ["git", "clone", "--depth", "1", "--branch", tag, UPSTREAM_REPO, str(into)],
-        check=True,
         capture_output=True,
+        text=True,
     )
+    if result.returncode != 0:
+        fail(f"git clone {tag} a échoué :\n{result.stderr.strip()}")
     return into / "custom_components" / UPSTREAM_DOMAIN
 
 
 def copy_upstream(src: Path) -> dict:
-    for item in DEST.iterdir():
+    for item in WORK.iterdir():
         if item.name in OWN:
             continue
         shutil.rmtree(item) if item.is_dir() else item.unlink()
@@ -71,7 +82,7 @@ def copy_upstream(src: Path) -> dict:
             continue
         if item.name in ("frontend.py", "manifest.json", "strings.json", "__pycache__"):
             continue
-        target = DEST / item.name
+        target = WORK / item.name
         shutil.copytree(item, target) if item.is_dir() else shutil.copy2(item, target)
     return json.loads((src / "manifest.json").read_text(encoding="utf-8"))
 
@@ -84,7 +95,7 @@ def patch_const() -> None:
         t = regex_sub(t, r"\nDVC: Final = \(\n.*?\n\)\n?", '\nDVC: Final = ""\n', "const.py")
         return t
 
-    edit(DEST / "const.py", fn)
+    edit(WORK / "const.py", fn)
 
 
 def patch_camera() -> None:
@@ -105,7 +116,7 @@ def patch_camera() -> None:
         )
         return t
 
-    edit(DEST / "camera.py", fn)
+    edit(WORK / "camera.py", fn)
 
 
 def patch_init() -> None:
@@ -146,12 +157,12 @@ def patch_init() -> None:
         )
         return t
 
-    edit(DEST / "__init__.py", fn)
+    edit(WORK / "__init__.py", fn)
 
 
 def write_flow_base(upstream_src: Path) -> None:
     # Le flux amont devient une base ; notre config_flow.py l'étend (import Tasshack).
-    shutil.copy2(upstream_src / "config_flow.py", DEST / "flow_base.py")
+    shutil.copy2(upstream_src / "config_flow.py", WORK / "flow_base.py")
 
 
 def strip_dvc_strings(node, path=""):
@@ -178,7 +189,7 @@ def deep_merge(base: dict, extra: dict) -> dict:
 
 
 def patch_translations() -> None:
-    for path in (DEST / "translations").glob("*.json"):
+    for path in (WORK / "translations").glob("*.json"):
         data = json.loads(path.read_text(encoding="utf-8"))
         data = strip_dvc_strings(data)
         text = json.dumps(data, ensure_ascii=False, indent=2).replace("Dreame Vacuum", "Dreame Control")
@@ -191,12 +202,12 @@ def patch_translations() -> None:
 
 
 def write_manifest(upstream: dict, tag: str) -> None:
-    path = DEST / "manifest.json"
+    path = WORK / "manifest.json"
     current = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     manifest = {
         "domain": DOMAIN,
         "name": "Dreame Control",
-        "after_dependencies": upstream.get("after_dependencies", []),
+        "after_dependencies": sorted(set(upstream.get("after_dependencies", [])) | OWN_AFTER_DEPENDENCIES),
         "codeowners": ["@Flybrow"],
         "config_flow": True,
         "dependencies": sorted(set(upstream.get("dependencies", [])) | {"frontend", "http", "panel_custom", "websocket_api"}),
@@ -210,19 +221,43 @@ def write_manifest(upstream: dict, tag: str) -> None:
     print(f"[sync] manifest : backend amont {tag}, version {manifest['version']}")
 
 
+def remove(path: Path) -> None:
+    if path.exists():
+        shutil.rmtree(path)
+
+
+def swap() -> None:
+    """Remplace l'intégration par la copie de travail (ancienne version rétablie en cas d'échec)."""
+    remove(OLD)
+    DEST.rename(OLD)
+    try:
+        WORK.rename(DEST)
+    except OSError:
+        OLD.rename(DEST)
+        raise
+    remove(OLD)
+
+
 def main() -> None:
     tag = sys.argv[1] if len(sys.argv) > 1 else VERSION_FILE.read_text(encoding="utf-8").strip()
     DEST.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory() as tmp:
-        src = clone(tag, Path(tmp) / "upstream")
-        upstream_manifest = copy_upstream(src)
-        write_flow_base(src)
-        shutil.copy2(Path(tmp) / "upstream" / "LICENSE", ROOT / "upstream" / "LICENSE")
-    patch_const()
-    patch_camera()
-    patch_init()
-    patch_translations()
-    write_manifest(upstream_manifest, tag)
+    remove(WORK)
+    shutil.copytree(DEST, WORK, ignore=shutil.ignore_patterns("__pycache__"))
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            src = clone(tag, Path(tmp) / "upstream")
+            upstream_manifest = copy_upstream(src)
+            write_flow_base(src)
+            license_text = (Path(tmp) / "upstream" / "LICENSE").read_bytes()
+        patch_const()
+        patch_camera()
+        patch_init()
+        patch_translations()
+        write_manifest(upstream_manifest, tag)
+        swap()
+    finally:
+        remove(WORK)
+    (ROOT / "upstream" / "LICENSE").write_bytes(license_text)
     VERSION_FILE.write_text(tag + "\n", encoding="utf-8")
     print(f"[sync] OK : backend {tag} synchronisé")
 

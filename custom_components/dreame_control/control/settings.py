@@ -10,7 +10,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 
-from ..const import DOMAIN
+from ..const import DOMAIN, LOGGER
 
 STORAGE_VERSION = 1
 
@@ -52,6 +52,13 @@ class Settings:
     async def async_save(self) -> None:
         await self._store.async_save({"settings": self.data, "notified": sorted(self.notified)})
 
+    async def async_save_quietly(self) -> None:
+        """Enregistrement en tâche de fond : un échec est journalisé, jamais propagé."""
+        try:
+            await self.async_save()
+        except Exception as err:  # noqa: BLE001 - réessayé au prochain changement
+            LOGGER.warning("Dreame Control : réglages non enregistrés : %s", err)
+
 
 def get_settings(hass: HomeAssistant, entry_id: str) -> Settings | None:
     return hass.data.get(f"{DOMAIN}_settings", {}).get(entry_id)
@@ -76,6 +83,7 @@ def register(hass: HomeAssistant) -> None:
 
 
 @websocket_api.websocket_command({vol.Required("type"): "dreame_control/settings/get", vol.Required("entry_id"): str})
+@websocket_api.require_admin
 @callback
 def ws_settings_get(hass, connection, msg) -> None:
     settings = get_settings(hass, msg["entry_id"])

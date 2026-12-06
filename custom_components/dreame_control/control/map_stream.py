@@ -21,6 +21,8 @@ from ..dreame.map import DreameVacuumMapRenderer
 from .const import DATA_MAP_STREAMS, MAP_KEEPALIVE
 
 Send = Callable[[str], None]
+# Événement demandant au client de se réabonner (même format que dans websocket_api).
+RELOAD = '{"reload":true}'
 
 
 class _Client:
@@ -43,7 +45,8 @@ def async_subscribe(
     stream = streams.get(key)
     if stream is None or stream.coordinator is not coordinator:
         if stream is not None:
-            stream.stop()
+            # Flux d'un ancien coordinateur (appareil rechargé) : ses clients se réabonnent.
+            stream.stop(reload=True)
         stream = MapStream(hass, coordinator, map_index, icon_set, lambda s: streams.pop(key) if streams.get(key) is s else None)
         streams[key] = stream
     return stream.add(send)
@@ -97,8 +100,11 @@ class MapStream:
         self._on_update()
 
     @callback
-    def stop(self) -> None:
-        self._clients.clear()
+    def stop(self, reload: bool = False) -> None:
+        clients, self._clients = self._clients, []
+        if reload:
+            for client in clients:
+                client.send(RELOAD)
         while self._unsubs:
             self._unsubs.pop()()
         self._on_empty(self)

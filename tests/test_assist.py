@@ -1,6 +1,6 @@
 """Analyse des phrases Assist."""
 
-from custom_components.dreame_control.control.assist import _norm, _parse_rooms
+from custom_components.dreame_control.control.assist import _norm, _parse_rooms, _selected_rooms
 
 
 def test_norm_removes_accents_and_case():
@@ -15,3 +15,18 @@ def test_rooms_and_repeats_fr():
 
 def test_rooms_en():
     assert _parse_rooms("the kitchen and the living room twice") == (["kitchen", "living room"], 2)
+
+
+def test_norm_collapses_spaces():
+    assert _norm("  Salle   de  bain ") == "salle de bain"
+
+
+def test_selected_rooms_only():
+    rooms = {
+        "Rez-de-chaussée": [{"id": 1, "name": "Cuisine"}],
+        "Étage": [{"id": 5, "name": "Chambre"}],
+    }
+    assert _selected_rooms({"rooms": rooms, "selected_map": "Étage"}) == {"chambre": (5, "Chambre")}
+    # Carte sélectionnée inconnue : une seule carte acceptée, sinon rien.
+    assert _selected_rooms({"rooms": rooms}) == {}
+    assert _selected_rooms({"rooms": {"Maison": rooms["Étage"]}}) == {"chambre": (5, "Chambre")}

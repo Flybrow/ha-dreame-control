@@ -54,6 +54,8 @@ class Notifier:
         self._mac = ""
         self._ents: dict[str, dict[str, str]] | None = None
         self._last_error: str | None = None
+        # Faux tant que l'état d'erreur n'a pas encore été lu une première fois.
+        self._error_known = False
 
     def _texts(self) -> dict[str, str]:
         return TEXTS.get((self._hass.config.language or "en").split("-")[0], TEXTS["en"])
@@ -106,13 +108,24 @@ class Notifier:
     @callback
     def _on_update(self) -> None:
         ents = self._entities()
-        data = self._settings.data
+        self._check_error(ents)
+        self._check_consumables(ents)
 
-        # Erreur : nouvelle erreur signalée par le capteur « error ».
+    @callback
+    def _check_error(self, ents: dict[str, dict[str, str]]) -> None:
+        """Nouvelle erreur signalée par le capteur « error ».
+
+        Une erreur déjà là au démarrage n'est pas notifiée ; une indisponibilité
+        passagère n'efface pas l'erreur connue (pas de seconde notification au retour).
+        """
         error_id = ents.get("sensor", {}).get("error")
         error = self._hass.states.get(error_id) if error_id else None
-        error_key = error.state if error and error.state not in ("no_error", "unavailable", "unknown") else None
-        if error_key and error_key != self._last_error and data["notify_error"]:
+        if error is None or error.state in ("unavailable", "unknown"):
+            return
+        error_key = None if error.state == "no_error" else error.state
+        first = not self._error_known
+        self._error_known = True
+        if error_key and error_key != self._last_error and not first and self._settings.data["notify_error"]:
             t = self._texts()
             self._notify(
                 t["error"],
@@ -125,8 +138,6 @@ class Notifier:
                 },
             )
         self._last_error = error_key
-
-        self._check_consumables(ents)
 
     def _value(self, ents: dict[str, dict[str, str]], key: str) -> str | None:
         entity_id = ents.get("sensor", {}).get(key)
@@ -169,7 +180,7 @@ class Notifier:
                     self._safe_call("todo", "add_item", {"entity_id": data["todo_entity"], "item": t["todo"].format(name=name)})
                 )
         if changed:
-            self._hass.async_create_task(self._settings.async_save())
+            self._hass.async_create_task(self._settings.async_save_quietly())
 
     # --- Envoi et actions ---------------------------------------------------
 
