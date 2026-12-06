@@ -1,4 +1,4 @@
-// <dreame-control-card> : la même vue dans une carte Lovelace.
+// <dreame-control-card> : la même vue dans une carte Lovelace, configurable à la souris.
 
 import { LitElement, css, html } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
@@ -6,6 +6,8 @@ import { fetchDevices, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { localize } from "../i18n";
 import "../views/vacuum-view";
+import type { Section, Variant } from "../views/vacuum-view";
+import "./card-editor";
 
 export interface CardConfig {
   type: string;
@@ -13,7 +15,13 @@ export interface CardConfig {
   entry_id?: string;
   /** Hauteur de la carte, ex. "520px". */
   height?: string;
+  /** full = tout ; map = carte seule ; compact = carte + boutons principaux. */
+  variant?: Variant;
+  /** Onglets proposés (variante complète) ; défaut : tous. */
+  tabs?: Section[];
 }
+
+const DEFAULT_HEIGHT: Record<Variant, string> = { full: "640px", map: "360px", compact: "420px" };
 
 @customElement("dreame-control-card")
 export class DreameControlCard extends LitElement {
@@ -23,19 +31,27 @@ export class DreameControlCard extends LitElement {
 
   setConfig(config: CardConfig): void {
     if (!config) throw new Error("Invalid configuration");
+    if (config.variant && !["full", "map", "compact"].includes(config.variant)) throw new Error("variant must be full, map or compact");
     this._config = config;
   }
 
   static getStubConfig(): Partial<CardConfig> {
-    return {};
+    return { variant: "full" };
+  }
+
+  static getConfigElement(): HTMLElement {
+    return document.createElement("dreame-control-card-editor");
   }
 
   getCardSize(): number {
-    return 8;
+    return this._config?.variant === "map" ? 5 : 8;
   }
 
   getGridOptions() {
-    return { columns: 12, rows: 8, min_columns: 6, min_rows: 5 };
+    const variant = this._config?.variant ?? "full";
+    return variant === "full"
+      ? { columns: 12, rows: 8, min_columns: 6, min_rows: 5 }
+      : { columns: 6, rows: variant === "map" ? 4 : 5, min_columns: 3, min_rows: 3 };
   }
 
   protected willUpdate(): void {
@@ -48,11 +64,13 @@ export class DreameControlCard extends LitElement {
   }
 
   render() {
+    const config = this._config;
     const devices = this._devices ?? [];
-    const device = devices.find((d) => d.entry_id === this._config?.entry_id) ?? devices[0];
+    const device = devices.find((d) => d.entry_id === config?.entry_id) ?? devices[0];
+    const variant = config?.variant ?? "full";
     return html`
-      <ha-card style=${this._config?.height ? `height:${this._config.height}` : ""}>
-        <dc-vacuum-view .hass=${this.hass} .device=${device}></dc-vacuum-view>
+      <ha-card style="height:${config?.height || DEFAULT_HEIGHT[variant]}">
+        <dc-vacuum-view .hass=${this.hass} .device=${device} .variant=${variant} .tabs=${config?.tabs}></dc-vacuum-view>
       </ha-card>
     `;
   }
@@ -61,8 +79,6 @@ export class DreameControlCard extends LitElement {
     ha-card {
       display: flex;
       flex-direction: column;
-      height: 100%;
-      min-height: 480px;
       overflow: hidden;
     }
     dc-vacuum-view {

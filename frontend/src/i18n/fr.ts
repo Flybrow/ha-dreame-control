@@ -179,4 +179,13 @@ export const fr: Strings = {
   cond_wait: "attend que la maison soit vide",
   cond_not_today: "pas deux fois par jour",
   more_options_in_ha: "Plus de déclencheurs et de conditions : enregistrez, puis ouvrez l'automatisation dans l'éditeur de Home Assistant.",
+  variant_full: "Complète : carte et tous les onglets",
+  variant_compact: "Compacte : carte et boutons principaux",
+  variant_map: "Carte seule",
+  editor_device: "Robot",
+  editor_variant: "Présentation",
+  editor_tabs: "Onglets",
+  editor_tabs_help: "Vide = tous les onglets.",
+  editor_height: "Hauteur",
+  editor_height_help: "Par exemple 600px (vide = automatique).",
 };

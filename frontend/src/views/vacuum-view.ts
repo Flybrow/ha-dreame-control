@@ -3,7 +3,7 @@
 
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
-import { roomNamesOf, subscribeMap, vacuumEntityOf, type DeviceInfo, type MapEvent } from "../api";
+import { callVacuum, roomNamesOf, subscribeMap, vacuumEntityOf, type DeviceInfo, type MapEvent } from "../api";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import {
@@ -16,7 +16,11 @@ import {
   mdiCrosshairsGps,
   mdiFloorPlan,
   mdiHistoryTab,
+  mdiHomeImportOutline,
   mdiMapMarkerPath,
+  mdiPause,
+  mdiPlay,
+  mdiStop,
   mdiTimerOutline,
   mdiWrench,
 } from "../icons";
@@ -36,9 +40,10 @@ import "./schedules-section";
 import "./settings-section";
 import { DEFAULT_MAP_STATE, type SectionBase } from "./section";
 
-type Section = "clean" | "edit" | "schedules" | "settings" | "maintenance" | "history";
+export type Section = "clean" | "edit" | "schedules" | "settings" | "maintenance" | "history";
+export type Variant = "full" | "map" | "compact";
 
-const SECTIONS: Array<{ id: Section; label: StringKey; icon: string; tag: string }> = [
+export const SECTIONS: Array<{ id: Section; label: StringKey; icon: string; tag: string }> = [
   { id: "clean", label: "section_clean", icon: mdiBroom, tag: "dc-clean-section" },
   { id: "edit", label: "section_edit", icon: mdiMapMarkerPath, tag: "dc-editor-section" },
   { id: "schedules", label: "section_schedules", icon: mdiCalendarClock, tag: "dc-schedules-section" },
@@ -51,6 +56,10 @@ const SECTIONS: Array<{ id: Section; label: StringKey; icon: string; tag: string
 export class DcVacuumView extends LitElement {
   @property({ attribute: false }) hass?: HomeAssistant;
   @property({ attribute: false }) device?: DeviceInfo;
+  /** Onglets proposés (défaut : tous). */
+  @property({ attribute: false }) tabs?: Section[];
+  /** full = tout ; map = carte seule ; compact = carte + boutons principaux. */
+  @property() variant: Variant = "full";
 
   @state() private _model?: MapModel;
   @state() private _error = false;
@@ -158,8 +167,28 @@ export class DcVacuumView extends LitElement {
   /** Section affichée : même instance tant que l'onglet ne change pas. */
   private _sectionCache?: { tag: string; el: SectionBase };
 
+  private get _sections() {
+    const allowed = this.tabs?.length ? SECTIONS.filter((s) => this.tabs!.includes(s.id)) : SECTIONS;
+    return allowed.length ? allowed : SECTIONS;
+  }
+
+  /** Barre compacte : démarrer / pause, arrêt, base. */
+  private _renderCompact(vac: HassEntity) {
+    const hass = this.hass!;
+    const cleaning = vac.state === "cleaning";
+    return html`<div class="compact">
+      <button class="cbtn main" @click=${() => callVacuum(hass, cleaning ? "pause" : "start", vac.entity_id)}>
+        ${icon(cleaning ? mdiPause : mdiPlay)} ${this._t(cleaning ? "pause" : vac.state === "paused" ? "resume" : "start")}
+      </button>
+      <button class="cbtn" title=${this._t("stop")} @click=${() => callVacuum(hass, "stop", vac.entity_id)}>${icon(mdiStop)}</button>
+      <button class="cbtn" title=${this._t("dock")} @click=${() => callVacuum(hass, "return_to_base", vac.entity_id)}>${icon(mdiHomeImportOutline)}</button>
+    </div>`;
+  }
+
   private _renderSection() {
-    const { tag } = SECTIONS.find((s) => s.id === this._section)!;
+    const sections = this._sections;
+    if (!sections.some((s) => s.id === this._section)) this._section = sections[0].id;
+    const { tag } = sections.find((s) => s.id === this._section)!;
     if (this._sectionCache?.tag !== tag) {
       const fresh = document.createElement(tag) as SectionBase;
       fresh.classList.add("section");
@@ -209,16 +238,24 @@ export class DcVacuumView extends LitElement {
           ${this._obstacle ? this._renderObstacle(this._obstacle) : nothing}
           <button class="fab" title=${this._t("reset_view")} @click=${() => this._map?.resetView()}>${icon(mdiCrosshairsGps)}</button>
         </div>
-        <div class="controls">
-          <nav class="tabs">
-            ${SECTIONS.map(
+        ${this.variant === "map"
+          ? nothing
+          : this.variant === "compact"
+            ? vac
+              ? this._renderCompact(vac)
+              : nothing
+            : html`<div class="controls">
+          ${this._sections.length > 1
+            ? html`<nav class="tabs">
+            ${this._sections.map(
               (s) => html`<button class=${this._section === s.id ? "on" : ""} @click=${() => (this._section = s.id)}>
                 ${icon(s.icon, 18)}<span>${this._t(s.label)}</span>
               </button>`,
             )}
-          </nav>
+          </nav>`
+            : nothing}
           ${vac ? this._renderSection() : nothing}
-        </div>
+        </div>`}
       </div>
     `;
   }
@@ -372,6 +409,32 @@ export class DcVacuumView extends LitElement {
       max-height: 55%;
       overflow-y: auto;
       box-sizing: border-box;
+    }
+    .compact {
+      display: flex;
+      gap: 8px;
+      padding: 10px 12px;
+      border-top: 1px solid var(--divider-color);
+    }
+    .cbtn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-width: 44px;
+      height: 40px;
+      border-radius: 20px;
+      border: none;
+      font: inherit;
+      font-weight: 500;
+      cursor: pointer;
+      background: color-mix(in srgb, var(--primary-text-color) 9%, transparent);
+      color: var(--primary-text-color);
+    }
+    .cbtn.main {
+      flex: 1;
+      background: var(--primary-color);
+      color: var(--text-primary-color, #fff);
     }
     .tabs {
       display: flex;

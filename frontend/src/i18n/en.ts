@@ -177,4 +177,13 @@ export const en = {
   cond_wait: "waits until home is empty",
   cond_not_today: "not twice a day",
   more_options_in_ha: "More triggers and conditions: save, then open the automation in the Home Assistant editor.",
+  variant_full: "Full: map and every tab",
+  variant_compact: "Compact: map and main buttons",
+  variant_map: "Map only",
+  editor_device: "Robot",
+  editor_variant: "Layout",
+  editor_tabs: "Tabs",
+  editor_tabs_help: "Empty = every tab.",
+  editor_height: "Height",
+  editor_height_help: "For example 600px (empty = automatic).",
 };
