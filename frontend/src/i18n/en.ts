@@ -186,4 +186,9 @@ export const en = {
   editor_tabs_help: "Empty = every tab.",
   editor_height: "Height",
   editor_height_help: "For example 600px (empty = automatic).",
+  mode_point: "Point",
+  point_hint: "Tap the map where the robot should go.",
+  point_ready: "Move the marker if needed, then choose.",
+  go_here: "Go here",
+  clean_spot: "Clean around",
 };

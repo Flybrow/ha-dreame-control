@@ -188,4 +188,9 @@ export const fr: Strings = {
   editor_tabs_help: "Vide = tous les onglets.",
   editor_height: "Hauteur",
   editor_height_help: "Par exemple 600px (vide = automatique).",
+  mode_point: "Point",
+  point_hint: "Touchez la carte là où le robot doit aller.",
+  point_ready: "Déplacez le repère si besoin, puis choisissez.",
+  go_here: "Aller ici",
+  clean_spot: "Nettoyer autour",
 };

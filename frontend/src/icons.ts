@@ -32,6 +32,8 @@ export {
   mdiChevronDown,
   mdiChevronUp,
   mdiOpenInNew,
+  mdiMapMarker,
+  mdiBullseye,
 } from "@mdi/js";
 
 export const icon = (path: string, size = 20) =>

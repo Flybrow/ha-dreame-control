@@ -2,8 +2,8 @@
 // interdites, zones sans serpillière et murs dans l'éditeur).
 // Coordonnées en mm (repère robot).
 
-export type ShapeKind = "rect" | "line";
-export type ShapeStyle = "zone" | "no-go" | "no-mop" | "wall" | "split" | "carpet" | "threshold";
+export type ShapeKind = "rect" | "line" | "point";
+export type ShapeStyle = "zone" | "no-go" | "no-mop" | "wall" | "split" | "carpet" | "threshold" | "target";
 
 export interface Shape {
   id: string;
@@ -67,3 +67,11 @@ export const moveHandle = (s: Shape, index: 0 | 1, x: number, y: number): Shape 
   }
   return { ...s, points: p };
 };
+
+/** Repère ponctuel (aller ici, nettoyage localisé) : seuls x0, y0 comptent. */
+export const pointAt = (x: number, y: number): Shape => ({
+  id: newShapeId(),
+  kind: "point",
+  style: "target",
+  points: [Math.round(x), Math.round(y), Math.round(x), Math.round(y)],
+});

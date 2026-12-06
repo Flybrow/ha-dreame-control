@@ -3,16 +3,16 @@
 import { html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { callDreame, callVacuum } from "../api";
-import { icon, mdiFan, mdiGamepad, mdiHomeImportOutline, mdiPause, mdiPlay, mdiPlus, mdiRepeat, mdiStop } from "../icons";
+import { icon, mdiBullseye, mdiFan, mdiGamepad, mdiMapMarker, mdiHomeImportOutline, mdiPause, mdiPlay, mdiPlus, mdiRepeat, mdiStop } from "../icons";
 import type { MapTapDetail } from "../map/map-view";
-import { normalized, rectAround, type Shape } from "../map/shapes";
+import { normalized, pointAt, rectAround, type Shape } from "../map/shapes";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
 import { sectionStyles } from "./styles";
 import { renderChoice, renderRepeats } from "./widgets";
 import { entityLabel, isUsable } from "./entity-controls";
 import "./remote-control";
 
-type Mode = "all" | "rooms" | "zone";
+type Mode = "all" | "rooms" | "zone" | "point";
 
 /** Nombre maximal de zones d'un nettoyage, comme dans l'appli. */
 export const MAX_ZONES = 5;
@@ -26,11 +26,18 @@ export class DcCleanSection extends SectionBase {
   @state() private _repeats = 1;
   @state() private _remote = false;
 
+  @state() private _target?: Shape;
+
   mapState(): MapState {
-    return { shapes: this._zones, selected: this._selected, hideRestrictions: false };
+    const shapes = this._mode === "point" ? (this._target ? [this._target] : []) : this._zones;
+    return { shapes, selected: this._selected, hideRestrictions: false };
   }
 
   onMapTap(detail: MapTapDetail): void {
+    if (this._mode === "point") {
+      this._target = pointAt(detail.mm[0], detail.mm[1]);
+      return;
+    }
     if (this._mode !== "rooms" || !detail.room) return;
     const next = new Set(this._selected);
     next.has(detail.room) ? next.delete(detail.room) : next.add(detail.room);
@@ -38,6 +45,10 @@ export class DcCleanSection extends SectionBase {
   }
 
   onShapeChange(shape: Shape): void {
+    if (shape.kind === "point") {
+      this._target = shape;
+      return;
+    }
     this._zones = this._zones.map((z) => (z.id === shape.id ? shape : z));
   }
 
@@ -49,6 +60,7 @@ export class DcCleanSection extends SectionBase {
     this._mode = mode;
     if (mode !== "rooms") this._selected = EMPTY_SELECTION;
     if (mode !== "zone") this._zones = [];
+    if (mode !== "point") this._target = undefined;
     if (mode === "zone" && !this._zones.length) this._addZone();
   }
 
@@ -79,9 +91,36 @@ export class DcCleanSection extends SectionBase {
     }
   }
 
+  /** Aller à un point ou nettoyer autour (nettoyage localisé). */
+  private _point(spot: boolean): void {
+    const vac = this.vacuum;
+    const t = this._target;
+    if (!vac || !t || !this.hass) return;
+    const [x, y] = t.points;
+    if (spot) callDreame(this.hass, "vacuum_clean_spot", vac.entity_id, { points: [[x, y]], repeats: this._repeats });
+    else callDreame(this.hass, "vacuum_goto", vac.entity_id, { x, y });
+  }
+
   private _call(service: string): void {
     const vac = this.vacuum;
     if (vac && this.hass) callVacuum(this.hass, service, vac.entity_id);
+  }
+
+  /** Modes rapides proposés par le robot (n'apparaissent que s'il les gère). */
+  private _renderModes() {
+    const keys = ["cleangenius", "cleaning_mode", "water_volume", "wetness_level", "mop_pad_humidity", "cleaning_route", "mopping_mode"];
+    return keys.map((key) => {
+      const sel = this.entity("select", key);
+      if (!isUsable(sel)) return nothing;
+      const options: string[] = sel.attributes.options;
+      return renderChoice(
+        nothing,
+        entityLabel(sel, this.device?.name),
+        options.map((o) => ({ value: o, label: this.format(sel, o) })),
+        sel.state,
+        (option) => this.hass?.callService("select", "select_option", { entity_id: sel.entity_id, option }),
+      );
+    });
   }
 
   private _renderSuction() {
@@ -135,7 +174,7 @@ export class DcCleanSection extends SectionBase {
     const cleaning = vac.state === "cleaning";
     const paused = vac.state === "paused";
     const count = this._mode === "zone" ? this._zones.length : this._selected.size;
-    const ready = paused || this._mode === "all" || count > 0;
+    const ready = paused || this._mode === "all" || (this._mode !== "point" && count > 0);
     const startLabel = paused
       ? this.t("resume")
       : this._mode === "rooms" && count
@@ -147,6 +186,7 @@ export class DcCleanSection extends SectionBase {
       ["all", this.t("mode_all")],
       ["rooms", this.t("mode_rooms")],
       ["zone", this.t("mode_zone")],
+      ["point", this.t("mode_point")],
     ];
     return html`
       <div class="segmented">
@@ -161,6 +201,13 @@ export class DcCleanSection extends SectionBase {
             </button>
           </div>`
         : nothing}
+      ${this._mode === "point"
+        ? html`<div class="hint center">${this._target ? this.t("point_ready") : this.t("point_hint")}</div>
+            <div class="actions" style="flex-wrap:nowrap">
+              <button class="btn primary big" ?disabled=${!this._target} @click=${() => this._point(false)}>${icon(mdiMapMarker, 18)} ${this.t("go_here")}</button>
+              <button class="btn primary big" ?disabled=${!this._target} @click=${() => this._point(true)}>${icon(mdiBullseye, 18)} ${this.t("clean_spot")}</button>
+            </div>`
+        : nothing}
       ${this._mode !== "all" ? renderRepeats(icon(mdiRepeat, 18), this.t("passes"), this._repeats, (n) => (this._repeats = n)) : nothing}
       <div class="actions" style="flex-wrap:nowrap">
         ${cleaning
@@ -169,7 +216,7 @@ export class DcCleanSection extends SectionBase {
         <button class="btn icon-only" title=${this.t("stop")} @click=${() => this._call("stop")}>${icon(mdiStop)}</button>
         <button class="btn icon-only" title=${this.t("dock")} @click=${() => this._call("return_to_base")}>${icon(mdiHomeImportOutline)}</button>
       </div>
-      ${this._renderSuction()} ${this._renderShortcuts()} ${this._renderRemote()}
+      ${this._renderSuction()} ${this._renderModes()} ${this._renderShortcuts()} ${this._renderRemote()}
     `;
   }
 

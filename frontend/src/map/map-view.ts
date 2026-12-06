@@ -258,6 +258,12 @@ export class DcMapView extends LitElement {
         const handle = (p: [number, number], mode: 0 | 1) => svg`
           <circle class="handle" cx=${p[0]} cy=${p[1]} r="11"
             @pointerdown=${down(mode)} @pointermove=${move} @pointerup=${up} @pointercancel=${up} />`;
+        if (shape.kind === "point") {
+          return svg`<g class="target" transform="translate(${a[0]} ${a[1]})"
+            @pointerdown=${down("move")} @pointermove=${move} @pointerup=${up} @pointercancel=${up}>
+            <circle class="target-halo" r="22" /><circle class="target-dot" r="9" />
+          </g>`;
+        }
         let body;
         let del: [number, number];
         if (shape.kind === "rect") {
@@ -707,6 +713,21 @@ export class DcMapView extends LitElement {
     }
     .shapes .delete {
       cursor: pointer;
+    }
+    .shapes .target {
+      pointer-events: auto;
+      cursor: move;
+    }
+    .target-halo {
+      fill: rgba(var(--rgb-primary-color, 3, 169, 244), 0.22);
+      stroke: var(--primary-color);
+      stroke-width: 2;
+      stroke-dasharray: 4 3;
+    }
+    .target-dot {
+      fill: var(--primary-color);
+      stroke: var(--card-background-color, #fff);
+      stroke-width: 3;
     }
     .shapes .delete circle {
       fill: var(--error-color, #db4437);
