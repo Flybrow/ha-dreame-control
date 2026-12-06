@@ -6,7 +6,7 @@
 
 import { LitElement, css, html, nothing, svg } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
-import { MapModel, type Polygon } from "./model";
+import { MapModel, type Polygon, type Pose } from "./model";
 import type { Palette } from "./palette";
 import { RENDER_SCALE, renderMap } from "./renderer";
 import { robotIcon, chargerIcon } from "./markers";
@@ -53,6 +53,16 @@ export class DcMapView extends LitElement {
   private _resize?: ResizeObserver;
   private _drawnKey = "";
 
+  // Animation du robot entre deux positions reçues (le cloud n'en envoie
+  // qu'une toutes les ~2,5 s) : interpolation à la vitesse mesurée.
+  private _pose?: Pose;
+  private _anim?: { from: Pose; to: Pose; t0: number; dur: number };
+  private _interval = 2500;
+  private _lastPoseAt = 0;
+  private _raf = 0;
+  /** Points de trajet affichés pendant l'animation (ceux de l'image précédente). */
+  private _pathShown = Infinity;
+
   connectedCallback(): void {
     super.connectedCallback();
     this._resize = new ResizeObserver(() => this._refit(!this._userMoved));
@@ -62,6 +72,7 @@ export class DcMapView extends LitElement {
   disconnectedCallback(): void {
     super.disconnectedCallback();
     this._resize?.disconnect();
+    cancelAnimationFrame(this._raf);
   }
 
   /** Recentre et adapte la carte à la place disponible. */
@@ -278,7 +289,83 @@ export class DcMapView extends LitElement {
       const prev = changed.get("model") as MapModel | undefined;
       const sameMap = prev && prev.mapId === this.model.mapId && prev.bounds.w === this.model.bounds.w && prev.bounds.h === this.model.bounds.h;
       if (!sameMap) this._refit(!this._userMoved || !prev);
+      this._onRobot(this.model, sameMap ? prev : undefined);
     }
+  }
+
+  private _onRobot(model: MapModel, prev?: MapModel): void {
+    const to = model.robot;
+    const now = performance.now();
+    if (!to || !this._pose || !prev) {
+      this._pose = to ?? undefined;
+      this._anim = undefined;
+      this._pathShown = Infinity;
+      return;
+    }
+    if (to.x === this._anim?.to.x && to.y === this._anim?.to.y && to.angle === this._anim?.to.angle) return;
+    if (to.x === this._pose.x && to.y === this._pose.y && to.angle === this._pose.angle) return;
+    const gap = now - this._lastPoseAt;
+    if (this._lastPoseAt && gap < 10000) this._interval = this._interval * 0.6 + gap * 0.4;
+    this._lastPoseAt = now;
+    // Rotation par le plus court chemin.
+    const delta = ((((to.angle - this._pose.angle) % 360) + 540) % 360) - 180;
+    const dist = Math.hypot(to.x - this._pose.x, to.y - this._pose.y);
+    // Saut (relocalisation, nouvelle carte) : pas d'animation.
+    if (dist > 3000) {
+      this._pose = to;
+      this._anim = undefined;
+      this._pathShown = Infinity;
+      return;
+    }
+    this._anim = {
+      from: { ...this._pose },
+      to: { x: to.x, y: to.y, angle: this._pose.angle + delta },
+      t0: now,
+      dur: Math.min(6000, Math.max(800, this._interval)),
+    };
+    this._pathShown = prev.path.reduce((n, l) => n + l.points.length / 2, 0);
+    cancelAnimationFrame(this._raf);
+    this._raf = requestAnimationFrame(() => this._tick());
+  }
+
+  private _tick(): void {
+    const anim = this._anim;
+    if (!anim) return;
+    const k = Math.min(1, (performance.now() - anim.t0) / anim.dur);
+    this._pose = {
+      x: anim.from.x + (anim.to.x - anim.from.x) * k,
+      y: anim.from.y + (anim.to.y - anim.from.y) * k,
+      angle: anim.from.angle + (anim.to.angle - anim.from.angle) * k,
+    };
+    if (k >= 1) {
+      this._anim = undefined;
+      this._pathShown = Infinity;
+      this.requestUpdate();
+      return;
+    }
+    this._applyRobot();
+    this._raf = requestAnimationFrame(() => this._tick());
+  }
+
+  /** Place le robot et la fin du tracé sans redessiner tout le composant. */
+  private _applyRobot(): void {
+    const pose = this._pose;
+    const model = this.model;
+    if (!pose || !model) return;
+    const robot = this.renderRoot.querySelector<HTMLElement>(".robot");
+    if (robot) robot.style.transform = this._robotTransform(pose);
+    const tail = this.renderRoot.querySelector<SVGLineElement>(".tail");
+    if (tail) {
+      const [sx, sy] = model.toScreen(pose.x, pose.y);
+      tail.setAttribute("x2", String(sx - model.bounds.x));
+      tail.setAttribute("y2", String(sy - model.bounds.y));
+    }
+  }
+
+  private _robotTransform(pose: Pose): string {
+    const model = this.model!;
+    const [x, y] = this._project(this._matrix(), pose.x, pose.y);
+    return `translate(${x}px, ${y}px) rotate(${model.screenAngle(pose.angle) + model.rotation}deg)`;
   }
 
   protected updated(): void {
@@ -310,13 +397,7 @@ export class DcMapView extends LitElement {
     };
     return svg`
       <svg class="overlay" viewBox="0 0 ${b.w} ${b.h}" preserveAspectRatio="none">
-        ${model.path.map((line) => {
-          const pts: string[] = [];
-          for (let i = 0; i + 1 < line.points.length; i += 2) pts.push(pt(line.points[i], line.points[i + 1]));
-          return svg`<polyline points=${pts.join(" ")} fill="none" stroke=${pal.path}
-            stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"
-            stroke-dasharray=${line.type === 1 ? "none" : "4 3"} />`;
-        })}
+        ${this._renderPath(pt, pal.path)}
         ${model.noGo.map((p) => svg`<polygon points=${this._polygon(p)} class="no-go" />`)}
         ${model.noMop.map((p) => svg`<polygon points=${this._polygon(p)} class="no-mop" />`)}
         ${model.activeAreas.map((p) => svg`<polygon points=${this._polygon(p)} class="active" />`)}
@@ -327,10 +408,39 @@ export class DcMapView extends LitElement {
       </svg>`;
   }
 
+  /** Tracé du robot ; pendant l'animation, il s'arrête au robot affiché. */
+  private _renderPath(pt: (x: number, y: number) => string, color: string) {
+    const model = this.model!;
+    let budget = this._pathShown;
+    let last: string | undefined;
+    const lines = model.path.map((line) => {
+      const pts: string[] = [];
+      for (let i = 0; i + 1 < line.points.length && budget > 0; i += 2, budget--) {
+        pts.push(pt(line.points[i], line.points[i + 1]));
+      }
+      if (pts.length) last = pts[pts.length - 1];
+      return pts.length < 2
+        ? nothing
+        : svg`<polyline points=${pts.join(" ")} fill="none" stroke=${color}
+            stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"
+            stroke-dasharray=${line.type === 1 ? "none" : "4 3"} />`;
+    });
+    const pose = this._pose;
+    const tail =
+      this._anim && last && pose
+        ? (() => {
+            const [x1, y1] = last.split(",");
+            const [x2, y2] = pt(pose.x, pose.y).split(",");
+            return svg`<line class="tail" x1=${x1} y1=${y1} x2=${x2} y2=${y2} stroke=${color}
+              stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linecap="round" />`;
+          })()
+        : nothing;
+    return svg`${lines}${tail}`;
+  }
+
   private _markers() {
     const model = this.model!;
     const m = this._matrix();
-    const rot = model.rotation;
     const labels = model.rooms
       .filter((r) => !r.hidden)
       .map((room) => {
@@ -344,13 +454,8 @@ export class DcMapView extends LitElement {
           return html`<div class="marker charger" style="transform:translate(${x}px, ${y}px)">${chargerIcon}</div>`;
         })()
       : nothing;
-    const robot = model.robot
-      ? (() => {
-          const [x, y] = this._project(m, model.robot.x, model.robot.y);
-          const angle = model.screenAngle(model.robot.angle) + rot;
-          return html`<div class="marker robot" style="transform:translate(${x}px, ${y}px) rotate(${angle}deg)">${robotIcon}</div>`;
-        })()
-      : nothing;
+    const pose = this._pose ?? model.robot;
+    const robot = pose ? html`<div class="marker robot" style="transform:${this._robotTransform(pose)}">${robotIcon}</div>` : nothing;
     return html`${labels}${charger}${robot}`;
   }
 
@@ -522,11 +627,7 @@ export class DcMapView extends LitElement {
       transform: translate(-50%, -50%);
     }
     .robot {
-      transition: transform 0.9s linear;
       z-index: 2;
-    }
-    .gesture .robot {
-      transition: none;
     }
   `;
 }
