@@ -1,0 +1,205 @@
+"""Synchronise le backend Tasshack/dreame-vacuum (MIT) dans custom_components/dreame_control.
+
+Usage : python scripts/sync_upstream.py [tag]   (défaut : contenu de upstream/VERSION)
+
+Copie l'intégration amont, retire la Dreame Vacuum Card (sous licence séparée),
+renomme le domaine et branche notre paquet `control`. Chaque transformation
+vérifie que son motif existe : si l'amont change, le script échoue au lieu de
+produire une intégration cassée.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DEST = ROOT / "custom_components" / "dreame_control"
+OVERLAY = ROOT / "overlay"
+VERSION_FILE = ROOT / "upstream" / "VERSION"
+UPSTREAM_REPO = "https://github.com/Tasshack/dreame-vacuum.git"
+UPSTREAM_DOMAIN = "dreame_vacuum"
+DOMAIN = "dreame_control"
+
+# Fichiers et dossiers qui nous appartiennent : jamais écrasés par la synchro.
+OWN = {"control", "config_flow.py", "manifest.json", "brand"}
+
+
+def fail(msg: str) -> None:
+    sys.exit(f"[sync] ERREUR : {msg}")
+
+
+def replace_once(text: str, old: str, new: str, where: str) -> str:
+    if text.count(old) != 1:
+        fail(f"motif introuvable ou ambigu dans {where} : {old[:60]!r}")
+    return text.replace(old, new)
+
+
+def regex_sub(text: str, pattern: str, repl: str, where: str, min_count: int = 1) -> str:
+    new, count = re.subn(pattern, repl, text, flags=re.S)
+    if count < min_count:
+        fail(f"motif {pattern!r} absent de {where}")
+    return new
+
+
+def edit(path: Path, fn) -> None:
+    text = path.read_text(encoding="utf-8")
+    path.write_text(fn(text), encoding="utf-8", newline="\n")
+
+
+def clone(tag: str, into: Path) -> Path:
+    subprocess.run(
+        ["git", "clone", "--depth", "1", "--branch", tag, UPSTREAM_REPO, str(into)],
+        check=True,
+        capture_output=True,
+    )
+    return into / "custom_components" / UPSTREAM_DOMAIN
+
+
+def copy_upstream(src: Path) -> dict:
+    for item in DEST.iterdir():
+        if item.name in OWN:
+            continue
+        shutil.rmtree(item) if item.is_dir() else item.unlink()
+    for item in src.iterdir():
+        if item.name in OWN and item.name != "manifest.json":
+            continue
+        if item.name in ("frontend.py", "manifest.json", "strings.json", "__pycache__"):
+            continue
+        target = DEST / item.name
+        shutil.copytree(item, target) if item.is_dir() else shutil.copy2(item, target)
+    return json.loads((src / "manifest.json").read_text(encoding="utf-8"))
+
+
+def patch_const() -> None:
+    def fn(t: str) -> str:
+        t = replace_once(t, f'DOMAIN = "{UPSTREAM_DOMAIN}"', f'DOMAIN = "{DOMAIN}"', "const.py")
+        # Ressources de la Dreame Vacuum Card (licence séparée) : vidées.
+        t = regex_sub(t, r"\nFRONTEND: Final = \(\n.*?\n\)\n", '\nFRONTEND: Final = ""\n', "const.py")
+        t = regex_sub(t, r"\nDVC: Final = \(\n.*?\n\)\n?", '\nDVC: Final = ""\n', "const.py")
+        return t
+
+    edit(DEST / "const.py", fn)
+
+
+def patch_camera() -> None:
+    def fn(t: str) -> str:
+        # Vues HTTP sous un préfixe propre : coexistence avec dreame_vacuum.
+        t = regex_sub(t, r'"/api/camera_(?!proxy/)', f'"/api/{DOMAIN}/camera_', "camera.py", 11)
+        t = regex_sub(t, r'"api:camera:', f'"api:{DOMAIN}:', "camera.py", 7)
+        # Une seule inscription des vues, même avec plusieurs appareils.
+        t = replace_once(
+            t,
+            '        camera = hass.data["camera"]\n        hass.http.register_view(CameraDataView(camera))',
+            '        camera = hass.data["camera"]\n'
+            '        if hass.data.setdefault(DOMAIN + "_views", False):\n'
+            "            return\n"
+            '        hass.data[DOMAIN + "_views"] = True\n'
+            "        hass.http.register_view(CameraDataView(camera))",
+            "camera.py",
+        )
+        return t
+
+    edit(DEST / "camera.py", fn)
+
+
+def patch_init() -> None:
+    def fn(t: str) -> str:
+        t = replace_once(
+            t,
+            '    """Set up the Dreame Vacuum integration."""\n',
+            '    """Set up the Dreame Vacuum integration."""\n'
+            "    from .control import async_setup_control\n\n"
+            "    await async_setup_control(hass)\n",
+            "__init__.py",
+        )
+        return t
+
+    edit(DEST / "__init__.py", fn)
+
+
+def write_flow_base(upstream_src: Path) -> None:
+    # Le flux amont devient une base ; notre config_flow.py l'étend (import Tasshack).
+    shutil.copy2(upstream_src / "config_flow.py", DEST / "flow_base.py")
+
+
+def strip_dvc_strings(node, path=""):
+    """Retire les chaînes propres à la Dreame Vacuum Card."""
+    if not isinstance(node, dict):
+        return node
+    out = {}
+    for key, value in node.items():
+        sub = f"{path}.{key}"
+        if key in ("dvc", "dvc_key") or sub.startswith(".entity_component.frontend_"):
+            if key != "frontend_title":
+                continue
+        out[key] = strip_dvc_strings(value, sub)
+    return out
+
+
+def deep_merge(base: dict, extra: dict) -> dict:
+    for key, value in extra.items():
+        if isinstance(value, dict) and isinstance(base.get(key), dict):
+            deep_merge(base[key], value)
+        else:
+            base[key] = value
+    return base
+
+
+def patch_translations() -> None:
+    for path in (DEST / "translations").glob("*.json"):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data = strip_dvc_strings(data)
+        text = json.dumps(data, ensure_ascii=False, indent=2).replace("Dreame Vacuum", "Dreame Control")
+        data = json.loads(text)
+        overlay = OVERLAY / "translations" / path.name
+        if not overlay.exists():
+            overlay = OVERLAY / "translations" / "en.json"
+        deep_merge(data, json.loads(overlay.read_text(encoding="utf-8")))
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+
+def write_manifest(upstream: dict, tag: str) -> None:
+    path = DEST / "manifest.json"
+    current = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    manifest = {
+        "domain": DOMAIN,
+        "name": "Dreame Control",
+        "after_dependencies": upstream.get("after_dependencies", []),
+        "codeowners": ["@Flybrow"],
+        "config_flow": True,
+        "dependencies": sorted(set(upstream.get("dependencies", [])) | {"frontend", "http", "panel_custom", "websocket_api"}),
+        "documentation": "https://github.com/Flybrow/ha-dreame-control",
+        "iot_class": upstream.get("iot_class", "cloud_polling"),
+        "issue_tracker": "https://github.com/Flybrow/ha-dreame-control/issues",
+        "requirements": upstream.get("requirements", []),
+        "version": current.get("version", "0.1.0"),
+    }
+    path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
+    print(f"[sync] manifest : backend amont {tag}, version {manifest['version']}")
+
+
+def main() -> None:
+    tag = sys.argv[1] if len(sys.argv) > 1 else VERSION_FILE.read_text(encoding="utf-8").strip()
+    DEST.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        src = clone(tag, Path(tmp) / "upstream")
+        upstream_manifest = copy_upstream(src)
+        write_flow_base(src)
+        shutil.copy2(Path(tmp) / "upstream" / "LICENSE", ROOT / "upstream" / "LICENSE")
+    patch_const()
+    patch_camera()
+    patch_init()
+    patch_translations()
+    write_manifest(upstream_manifest, tag)
+    VERSION_FILE.write_text(tag + "\n", encoding="utf-8")
+    print(f"[sync] OK : backend {tag} synchronisé")
+
+
+if __name__ == "__main__":
+    main()

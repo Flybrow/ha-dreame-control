@@ -1,0 +1,47 @@
+"""Accès aux appareils configurés (coordinateurs) et à leurs entités."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
+
+from ..const import DOMAIN
+
+
+class DeviceNotFound(Exception):
+    """Aucun appareil Dreame Control pour cet identifiant."""
+
+
+def get_coordinator(hass: HomeAssistant, entry_id: str):
+    coordinator = hass.data.get(DOMAIN, {}).get(entry_id)
+    if coordinator is None or coordinator.device is None:
+        raise DeviceNotFound(entry_id)
+    return coordinator
+
+
+def describe_devices(hass: HomeAssistant) -> list[dict[str, Any]]:
+    """Liste des appareils avec leurs entités, classées par clé (suffixe de unique_id)."""
+    registry = er.async_get(hass)
+    result = []
+    for entry_id, coordinator in hass.data.get(DOMAIN, {}).items():
+        device = coordinator.device
+        if device is None:
+            continue
+        prefix = f"{device.mac}_"
+        entities: dict[str, dict[str, str]] = {}
+        for item in er.async_entries_for_config_entry(registry, entry_id):
+            key = item.unique_id[len(prefix):] if item.unique_id.startswith(prefix) else item.unique_id
+            entities.setdefault(item.domain, {})[key] = item.entity_id
+        entry = hass.config_entries.async_get_entry(entry_id)
+        result.append(
+            {
+                "entry_id": entry_id,
+                "name": entry.title if entry else device.name,
+                "model": getattr(device.info, "model", None) if device.info else None,
+                "firmware": getattr(device.info, "firmware_version", None) if device.info else None,
+                "entities": entities,
+            }
+        )
+    return result

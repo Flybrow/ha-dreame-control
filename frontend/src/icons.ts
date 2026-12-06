@@ -1,0 +1,18 @@
+// Icônes Material Design (chemins @mdi/js) rendues sans dépendre de ha-svg-icon.
+
+import { svg } from "lit";
+
+export {
+  mdiPlay,
+  mdiPause,
+  mdiStop,
+  mdiHomeImportOutline,
+  mdiCrosshairsGps,
+  mdiBattery,
+  mdiTimerOutline,
+  mdiFloorPlan,
+  mdiFan,
+} from "@mdi/js";
+
+export const icon = (path: string, size = 20) =>
+  svg`<svg class="icon" width=${size} height=${size} viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d=${path}></path></svg>`;

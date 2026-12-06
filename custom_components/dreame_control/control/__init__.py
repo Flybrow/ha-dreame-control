@@ -1,0 +1,22 @@
+"""Couche Dreame Control : panneau, carte Lovelace et API WebSocket.
+
+Ce paquet est propre au projet : la synchronisation avec le backend amont
+(scripts/sync_upstream.py) ne le touche jamais.
+"""
+
+from __future__ import annotations
+
+from homeassistant.core import HomeAssistant
+
+from .const import DATA_CONTROL
+from .panel import async_setup_panel
+from .websocket_api import async_setup_websocket
+
+
+async def async_setup_control(hass: HomeAssistant) -> None:
+    """Inscrit le panneau et les commandes WebSocket (une seule fois)."""
+    if hass.data.get(DATA_CONTROL):
+        return
+    hass.data[DATA_CONTROL] = True
+    async_setup_websocket(hass)
+    await async_setup_panel(hass)

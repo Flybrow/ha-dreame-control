@@ -1,0 +1,28 @@
+{
+  "domain": "dreame_control",
+  "name": "Dreame Control",
+  "after_dependencies": [
+    "lovelace"
+  ],
+  "codeowners": [
+    "@Flybrow"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "frontend",
+    "http",
+    "panel_custom",
+    "websocket_api"
+  ],
+  "documentation": "https://github.com/Flybrow/ha-dreame-control",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/Flybrow/ha-dreame-control/issues",
+  "requirements": [
+    "numpy",
+    "pycryptodome",
+    "python-miio",
+    "mini-racer",
+    "paho-mqtt"
+  ],
+  "version": "0.1.0"
+}

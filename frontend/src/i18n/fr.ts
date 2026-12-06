@@ -1,0 +1,26 @@
+import type { Strings } from "./index";
+
+export const fr: Strings = {
+  title: "Dreame Control",
+  no_device: "Aucun appareil Dreame Control configuré.",
+  loading_map: "Chargement de la carte…",
+  empty_map: "Aucune carte disponible pour l'instant.",
+  map_error: "Impossible de charger la carte.",
+  mode_all: "Nettoyage complet",
+  mode_rooms: "Pièces",
+  start: "Démarrer",
+  resume: "Reprendre",
+  pause: "Pause",
+  stop: "Arrêter",
+  dock: "Base",
+  clean_rooms: "Nettoyer {count} pièce(s)",
+  select_rooms: "Touchez les pièces sur la carte",
+  suction: "Aspiration",
+  battery: "Batterie",
+  area: "Surface",
+  duration: "Durée",
+  device: "Appareil",
+  reset_view: "Recentrer",
+  card_name: "Dreame Control",
+  card_description: "Carte en direct et contrôle complet d'un aspirateur robot Dreame.",
+};

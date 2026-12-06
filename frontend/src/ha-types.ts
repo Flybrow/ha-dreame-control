@@ -1,0 +1,33 @@
+// Sous-ensemble des types Home Assistant utilisés par l'interface.
+
+export interface HassEntity {
+  entity_id: string;
+  state: string;
+  attributes: Record<string, any>;
+  last_changed: string;
+  last_updated: string;
+}
+
+export interface HassConnection {
+  subscribeMessage<T>(
+    callback: (msg: T) => void,
+    msg: Record<string, unknown>,
+  ): Promise<() => Promise<void>>;
+}
+
+export interface HomeAssistant {
+  states: Record<string, HassEntity>;
+  language: string;
+  locale?: { language: string };
+  themes?: { darkMode?: boolean };
+  connection: HassConnection;
+  callWS<T>(msg: Record<string, unknown>): Promise<T>;
+  callService(
+    domain: string,
+    service: string,
+    data?: Record<string, unknown>,
+    target?: Record<string, unknown>,
+  ): Promise<unknown>;
+  formatEntityState?(stateObj: HassEntity, state?: string): string;
+  formatEntityAttributeValue?(stateObj: HassEntity, attribute: string, value?: unknown): string;
+}

@@ -1,0 +1,189 @@
+// Décodage des données de carte du backend (format compact de get_data).
+//
+// Repère « écran » : unités = cases de la grille, origine en haut à gauche,
+// y vers le bas. Le robot utilise des millimètres avec y vers le haut.
+
+/** Données brutes envoyées par dreame_control/map/subscribe. */
+export interface RawMap {
+  /** [left, top, origLeft, origTop, width, height, grid, rotation, crop, visibleCrop] */
+  size?: [number, number, number, number, number, number, number, number, number[], number[] | null];
+  data?: Record<string, number[]> | null;
+  empty_map?: boolean;
+  map_id?: number;
+  frame_id?: number;
+  robot_position?: number[] | null;
+  charger_position?: number[] | null;
+  docked?: boolean;
+  robot_status?: number;
+  segments?: unknown[][] | null;
+  active_segments?: number[] | null;
+  active_areas?: number[][] | null;
+  active_points?: number[][] | null;
+  virtual_walls?: number[][] | null;
+  no_go?: number[][] | null;
+  no_mop?: number[][] | null;
+  carpets?: number[][] | null;
+  path?: number[][] | null;
+  completed_segments?: number[] | null;
+}
+
+export interface Room {
+  id: number;
+  name: string;
+  /** Centre en mm (position de l'étiquette). */
+  x: number;
+  y: number;
+  colorIndex: number;
+  order: number;
+  hidden: boolean;
+}
+
+export interface Pose {
+  x: number;
+  y: number;
+  angle: number;
+}
+
+/** Polyligne de trajet : type (1 aspiration, 2 lavage, 3 mixte) + points en mm. */
+export interface PathLine {
+  type: number;
+  points: number[];
+}
+
+export type Polygon = number[][];
+
+export const PX_WALL = 255;
+export const PX_FLOOR = 254;
+export const PX_NEW_SEGMENT = 253;
+export const PX_UNKNOWN = 252;
+export const PX_OBSTACLE_WALL = 251;
+export const PX_CARPET = 512;
+
+/** Numéro de pièce porté par un type de case, sinon 0. */
+export const roomOfPixel = (type: number): number => {
+  if (type >= 1 && type < 100) return type;
+  if (type > 100 && type < 200) return type - 100;
+  return 0;
+};
+
+/** Rectangle (4 valeurs) ou quadrilatère (8 valeurs) en liste de points mm. */
+const toPolygon = (values: number[]): Polygon => {
+  if (values.length >= 8) {
+    return [
+      [values[0], values[1]],
+      [values[2], values[3]],
+      [values[4], values[5]],
+      [values[6], values[7]],
+    ];
+  }
+  const [x0, y0, x1, y1] = values;
+  return [
+    [x0, y0],
+    [x1, y0],
+    [x1, y1],
+    [x0, y1],
+  ];
+};
+
+export class MapModel {
+  readonly empty: boolean;
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+  readonly grid: number;
+  readonly rotation: number;
+  /** Zone utile en cases écran : x, y, largeur, hauteur. */
+  readonly bounds: { x: number; y: number; w: number; h: number };
+  readonly layers: Map<number, number[]>;
+  readonly rooms: Room[];
+  readonly robot: Pose | null;
+  readonly charger: Pose | null;
+  readonly walls: number[][];
+  readonly noGo: Polygon[];
+  readonly noMop: Polygon[];
+  readonly activeAreas: Polygon[];
+  readonly activeSegments: number[];
+  readonly path: PathLine[];
+  readonly mapId: number;
+  readonly frameId: number;
+  readonly docked: boolean;
+  private readonly roomGrid: Uint8Array;
+
+  constructor(raw: RawMap, names: Record<string, string>) {
+    const size = raw.size;
+    this.empty = !!raw.empty_map || !size || !raw.data;
+    const [left, top, , , width, height, grid, rotation, crop] = size ?? [0, 0, 0, 0, 1, 1, 50, 0, [0, 0, 0, 0]];
+    this.left = left;
+    this.top = top;
+    this.width = width;
+    this.height = height;
+    this.grid = grid || 50;
+    this.rotation = rotation || 0;
+    const [cl, ct, cr, cb] = crop?.length === 4 ? crop : [0, 0, 0, 0];
+    this.bounds = { x: cl, y: ct, w: Math.max(1, width - cl - cr), h: Math.max(1, height - ct - cb) };
+    this.mapId = raw.map_id ?? 0;
+    this.frameId = raw.frame_id ?? 0;
+    this.docked = !!raw.docked;
+
+    this.layers = new Map();
+    this.roomGrid = new Uint8Array(width * height);
+    for (const [key, runs] of Object.entries(raw.data ?? {})) {
+      const type = Number(key);
+      this.layers.set(type, runs);
+      const room = roomOfPixel(type);
+      if (!room) continue;
+      for (let i = 0; i + 2 < runs.length; i += 3) {
+        const sy = height - 1 - runs[i + 1];
+        const start = sy * width + runs[i];
+        this.roomGrid.fill(room, start, start + runs[i + 2]);
+      }
+    }
+
+    this.rooms = (raw.segments ?? []).map((seg) => {
+      const id = Number(seg[0]);
+      return {
+        id,
+        name: names[String(id)] ?? `#${id}`,
+        x: Number(seg[1]),
+        y: Number(seg[2]),
+        colorIndex: Number(seg[6] ?? id),
+        order: Number(seg[12] ?? 0),
+        hidden: seg[10] === false,
+      };
+    });
+
+    const pose = (p?: number[] | null): Pose | null => (p && p.length >= 2 ? { x: p[0], y: p[1], angle: p[2] ?? 0 } : null);
+    this.robot = pose(raw.robot_position);
+    this.charger = pose(raw.charger_position);
+    this.walls = raw.virtual_walls ?? [];
+    this.noGo = (raw.no_go ?? []).map(toPolygon);
+    this.noMop = (raw.no_mop ?? []).map(toPolygon);
+    this.activeAreas = (raw.active_areas ?? []).map(toPolygon);
+    this.activeSegments = raw.active_segments ?? [];
+    this.path = (raw.path ?? []).map((line) => ({ type: line[0], points: line.slice(1) }));
+  }
+
+  /** mm → cases écran. */
+  toScreen(x: number, y: number): [number, number] {
+    return [(x - this.left) / this.grid, this.height - (y - this.top) / this.grid];
+  }
+
+  /** Cases écran → mm (arrondi). */
+  toMm(sx: number, sy: number): [number, number] {
+    return [Math.round(this.left + sx * this.grid), Math.round(this.top + (this.height - sy) * this.grid)];
+  }
+
+  /** Pièce sous un point écran, 0 sinon. */
+  roomAt(sx: number, sy: number): number {
+    const x = Math.floor(sx);
+    const y = Math.floor(sy);
+    if (x < 0 || y < 0 || x >= this.width || y >= this.height) return 0;
+    return this.roomGrid[y * this.width + x];
+  }
+
+  /** Angle écran (degrés, sens horaire) d'un cap robot. */
+  screenAngle(angle: number): number {
+    return -angle;
+  }
+}

@@ -1,0 +1,391 @@
+// <dc-map-view> : carte interactive (zoom, déplacement, pincement, toucher).
+//
+// Le « plateau » (canvas des cases + SVG des tracés) est transformé par une
+// matrice unique ; les marqueurs (robot, base, étiquettes) restent à taille
+// fixe et sont placés avec la même matrice pour rester nets.
+
+import { LitElement, css, html, nothing, svg } from "lit";
+import { customElement, property, query, state } from "lit/decorators.js";
+import { MapModel, type Polygon } from "./model";
+import type { Palette } from "./palette";
+import { RENDER_SCALE, renderMap } from "./renderer";
+import { robotIcon, chargerIcon } from "./markers";
+
+export interface MapTapDetail {
+  room: number;
+  mm: [number, number];
+}
+
+const TAP_TOLERANCE = 8;
+const MIN_ZOOM = 0.6;
+const MAX_ZOOM = 14;
+
+@customElement("dc-map-view")
+export class DcMapView extends LitElement {
+  @property({ attribute: false }) model?: MapModel;
+  @property({ attribute: false }) palette?: Palette;
+  @property({ attribute: false }) selected: ReadonlySet<number> = new Set();
+
+  @state() private _scale = 1;
+  @state() private _tx = 0;
+  @state() private _ty = 0;
+  @state() private _gesture = false;
+
+  @query("canvas") private _canvas?: HTMLCanvasElement;
+
+  private _fit = 1;
+  private _userMoved = false;
+  private _pointers = new Map<number, { x: number; y: number }>();
+  private _tapStart?: { x: number; y: number; t: number };
+  private _pinchDist = 0;
+  private _resize?: ResizeObserver;
+  private _drawnKey = "";
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    this._resize = new ResizeObserver(() => this._refit(!this._userMoved));
+    this._resize.observe(this);
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this._resize?.disconnect();
+  }
+
+  /** Recentre et adapte la carte à la place disponible. */
+  resetView(): void {
+    this._userMoved = false;
+    this._refit(true);
+  }
+
+  private get _stageSize(): [number, number] {
+    const b = this.model?.bounds;
+    return b ? [b.w * RENDER_SCALE, b.h * RENDER_SCALE] : [1, 1];
+  }
+
+  private _refit(reset: boolean): void {
+    if (!this.model) return;
+    const [w, h] = this._stageSize;
+    const quarter = Math.round(this.model.rotation / 90) % 2 !== 0;
+    const [rw, rh] = quarter ? [h, w] : [w, h];
+    const vw = this.clientWidth || 1;
+    const vh = this.clientHeight || 1;
+    const fit = Math.min(vw / rw, vh / rh) * 0.92;
+    if (reset) {
+      this._scale = fit;
+      this._tx = vw / 2;
+      this._ty = vh / 2;
+    } else {
+      this._scale *= fit / this._fit;
+    }
+    this._fit = fit;
+  }
+
+  private _matrix(): DOMMatrix {
+    const [w, h] = this._stageSize;
+    return new DOMMatrix()
+      .translate(this._tx, this._ty)
+      .scale(this._scale)
+      .rotate(this.model?.rotation ?? 0)
+      .translate(-w / 2, -h / 2);
+  }
+
+  /** mm → coordonnées écran (px dans le composant). */
+  private _project(m: DOMMatrix, x: number, y: number): [number, number] {
+    const model = this.model!;
+    const [sx, sy] = model.toScreen(x, y);
+    const p = m.transformPoint(
+      new DOMPoint((sx - model.bounds.x) * RENDER_SCALE, (sy - model.bounds.y) * RENDER_SCALE),
+    );
+    return [p.x, p.y];
+  }
+
+  /** px dans le composant → cases écran de la carte. */
+  private _unproject(px: number, py: number): [number, number] {
+    const model = this.model!;
+    const p = this._matrix().inverse().transformPoint(new DOMPoint(px, py));
+    return [p.x / RENDER_SCALE + model.bounds.x, p.y / RENDER_SCALE + model.bounds.y];
+  }
+
+  // --- Gestes -------------------------------------------------------------
+
+  private _local(ev: PointerEvent | WheelEvent | MouseEvent): { x: number; y: number } {
+    const rect = this.getBoundingClientRect();
+    return { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
+  }
+
+  private _zoomAt(factor: number, cx: number, cy: number): void {
+    const next = Math.min(this._fit * MAX_ZOOM, Math.max(this._fit * MIN_ZOOM, this._scale * factor));
+    const k = next / this._scale;
+    this._tx = cx - (cx - this._tx) * k;
+    this._ty = cy - (cy - this._ty) * k;
+    this._scale = next;
+    this._userMoved = true;
+  }
+
+  private _onPointerDown(ev: PointerEvent): void {
+    (ev.currentTarget as Element).setPointerCapture(ev.pointerId);
+    const p = this._local(ev);
+    this._pointers.set(ev.pointerId, p);
+    if (this._pointers.size === 1) {
+      this._tapStart = { ...p, t: Date.now() };
+    } else if (this._pointers.size === 2) {
+      this._tapStart = undefined;
+      const [a, b] = [...this._pointers.values()];
+      this._pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+    }
+  }
+
+  private _onPointerMove(ev: PointerEvent): void {
+    const prev = this._pointers.get(ev.pointerId);
+    if (!prev) return;
+    const p = this._local(ev);
+    if (this._tapStart && Math.hypot(p.x - this._tapStart.x, p.y - this._tapStart.y) > TAP_TOLERANCE) {
+      this._tapStart = undefined;
+    }
+    this._gesture = true;
+    if (this._pointers.size === 1) {
+      this._tx += p.x - prev.x;
+      this._ty += p.y - prev.y;
+      this._userMoved = true;
+    } else if (this._pointers.size === 2) {
+      this._pointers.set(ev.pointerId, p);
+      const [a, b] = [...this._pointers.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      if (this._pinchDist > 0) this._zoomAt(dist / this._pinchDist, (a.x + b.x) / 2, (a.y + b.y) / 2);
+      this._pinchDist = dist;
+      return;
+    }
+    this._pointers.set(ev.pointerId, p);
+  }
+
+  private _onPointerUp(ev: PointerEvent): void {
+    this._pointers.delete(ev.pointerId);
+    if (this._pointers.size === 0) this._gesture = false;
+    const start = this._tapStart;
+    this._tapStart = undefined;
+    if (!start || !this.model || Date.now() - start.t > 600) return;
+    const [sx, sy] = this._unproject(start.x, start.y);
+    const detail: MapTapDetail = { room: this.model.roomAt(sx, sy), mm: this.model.toMm(sx, sy) };
+    this.dispatchEvent(new CustomEvent("map-tap", { detail, bubbles: true, composed: true }));
+  }
+
+  private _onWheel(ev: WheelEvent): void {
+    ev.preventDefault();
+    const p = this._local(ev);
+    this._zoomAt(Math.exp(-ev.deltaY * 0.0015), p.x, p.y);
+  }
+
+  // --- Rendu --------------------------------------------------------------
+
+  protected willUpdate(changed: Map<string, unknown>): void {
+    if (changed.has("model") && this.model) {
+      const prev = changed.get("model") as MapModel | undefined;
+      const sameMap = prev && prev.mapId === this.model.mapId && prev.bounds.w === this.model.bounds.w && prev.bounds.h === this.model.bounds.h;
+      if (!sameMap) this._refit(!this._userMoved || !prev);
+    }
+  }
+
+  protected updated(): void {
+    if (!this.model || !this.palette || !this._canvas) return;
+    // Le canvas n'est redessiné que si les cases, la sélection ou le thème changent.
+    const key = `${this.model.mapId}:${this.model.frameId}:${[...this.selected].join(",")}:${this.palette.primary}:${this.palette.text}`;
+    if (key === this._drawnKey && this._canvas.width > 1) return;
+    this._drawnKey = key;
+    renderMap(this._canvas, this.model, this.palette, this.selected);
+  }
+
+  private _polygon(points: Polygon): string {
+    const model = this.model!;
+    return points
+      .map(([x, y]) => {
+        const [sx, sy] = model.toScreen(x, y);
+        return `${sx - model.bounds.x},${sy - model.bounds.y}`;
+      })
+      .join(" ");
+  }
+
+  private _overlay() {
+    const model = this.model!;
+    const pal = this.palette!;
+    const { bounds: b } = model;
+    const pt = (x: number, y: number) => {
+      const [sx, sy] = model.toScreen(x, y);
+      return `${sx - b.x},${sy - b.y}`;
+    };
+    return svg`
+      <svg class="overlay" viewBox="0 0 ${b.w} ${b.h}" preserveAspectRatio="none">
+        ${model.path.map((line) => {
+          const pts: string[] = [];
+          for (let i = 0; i + 1 < line.points.length; i += 2) pts.push(pt(line.points[i], line.points[i + 1]));
+          return svg`<polyline points=${pts.join(" ")} fill="none" stroke=${pal.path}
+            stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"
+            stroke-dasharray=${line.type === 1 ? "none" : "4 3"} />`;
+        })}
+        ${model.noGo.map((p) => svg`<polygon points=${this._polygon(p)} class="no-go" />`)}
+        ${model.noMop.map((p) => svg`<polygon points=${this._polygon(p)} class="no-mop" />`)}
+        ${model.activeAreas.map((p) => svg`<polygon points=${this._polygon(p)} class="active" />`)}
+        ${model.walls.map(([x0, y0, x1, y1]) => {
+          const [a, c] = [pt(x0, y0).split(","), pt(x1, y1).split(",")];
+          return svg`<line x1=${a[0]} y1=${a[1]} x2=${c[0]} y2=${c[1]} class="wall" />`;
+        })}
+      </svg>`;
+  }
+
+  private _markers() {
+    const model = this.model!;
+    const m = this._matrix();
+    const rot = model.rotation;
+    const labels = model.rooms
+      .filter((r) => !r.hidden)
+      .map((room) => {
+        const [x, y] = this._project(m, room.x, room.y);
+        const sel = this.selected.has(room.id);
+        return html`<div class="label ${sel ? "selected" : ""}" style="transform:translate(${x}px, ${y}px) translate(-50%, -50%)">${room.name}</div>`;
+      });
+    const charger = model.charger
+      ? (() => {
+          const [x, y] = this._project(m, model.charger.x, model.charger.y);
+          return html`<div class="marker charger" style="transform:translate(${x}px, ${y}px)">${chargerIcon}</div>`;
+        })()
+      : nothing;
+    const robot = model.robot
+      ? (() => {
+          const [x, y] = this._project(m, model.robot.x, model.robot.y);
+          const angle = model.screenAngle(model.robot.angle) + rot;
+          return html`<div class="marker robot" style="transform:translate(${x}px, ${y}px) rotate(${angle}deg)">${robotIcon}</div>`;
+        })()
+      : nothing;
+    return html`${labels}${charger}${robot}`;
+  }
+
+  render() {
+    if (!this.model || !this.palette) return nothing;
+    const [w, h] = this._stageSize;
+    return html`
+      <div
+        class="viewport ${this._gesture ? "gesture" : ""}"
+        @pointerdown=${this._onPointerDown}
+        @pointermove=${this._onPointerMove}
+        @pointerup=${this._onPointerUp}
+        @pointercancel=${this._onPointerUp}
+        @wheel=${this._onWheel}
+        @dblclick=${() => this.resetView()}
+      >
+        <div class="stage" style="width:${w}px;height:${h}px;transform:${this._matrix().toString()}">
+          <canvas></canvas>
+          ${this._overlay()}
+        </div>
+        <div class="markers">${this._markers()}</div>
+      </div>
+    `;
+  }
+
+  static styles = css`
+    :host {
+      display: block;
+      position: relative;
+      overflow: hidden;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .viewport {
+      position: absolute;
+      inset: 0;
+      cursor: grab;
+    }
+    .viewport.gesture {
+      cursor: grabbing;
+    }
+    .stage {
+      position: absolute;
+      left: 0;
+      top: 0;
+      transform-origin: 0 0;
+    }
+    canvas,
+    .overlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    .overlay {
+      overflow: visible;
+      pointer-events: none;
+    }
+    .no-go {
+      fill: rgba(var(--rgb-error-color, 219, 68, 55), 0.18);
+      stroke: var(--error-color, #db4437);
+      stroke-width: 1.5;
+      vector-effect: non-scaling-stroke;
+    }
+    .no-mop {
+      fill: rgba(var(--rgb-info-color, 3, 155, 229), 0.18);
+      stroke: var(--info-color, #039be5);
+      stroke-width: 1.5;
+      vector-effect: non-scaling-stroke;
+    }
+    .active {
+      fill: rgba(var(--rgb-primary-color, 3, 169, 244), 0.15);
+      stroke: var(--primary-color);
+      stroke-width: 1.5;
+      stroke-dasharray: 5 4;
+      vector-effect: non-scaling-stroke;
+    }
+    .wall {
+      stroke: var(--error-color, #db4437);
+      stroke-width: 3;
+      stroke-linecap: round;
+      vector-effect: non-scaling-stroke;
+    }
+    .markers {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+    .label,
+    .marker {
+      position: absolute;
+      left: 0;
+      top: 0;
+      will-change: transform;
+    }
+    .label {
+      padding: 2px 8px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 500;
+      white-space: nowrap;
+      color: var(--primary-text-color);
+      background: color-mix(in srgb, var(--card-background-color, #fff) 80%, transparent);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+    }
+    .label.selected {
+      color: var(--text-primary-color, #fff);
+      background: var(--primary-color);
+    }
+    .marker {
+      width: 0;
+      height: 0;
+    }
+    .marker svg {
+      position: absolute;
+      transform: translate(-50%, -50%);
+    }
+    .robot {
+      transition: transform 0.9s linear;
+      z-index: 2;
+    }
+    .gesture .robot {
+      transition: none;
+    }
+  `;
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "dc-map-view": DcMapView;
+  }
+}
