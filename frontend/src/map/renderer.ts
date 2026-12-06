@@ -13,6 +13,11 @@ const colorForType = (
   selected: ReadonlySet<number>,
   roomColors: Map<number, number>,
 ): string | null => {
+  // Carte Wi-Fi : 10 non couvert → 14 excellent ; le code 2 y désigne les murs.
+  if ([10, 11, 12, 13, 14].some((k) => model.layers.has(k))) {
+    const wifi: Record<number, string> = { 2: palette.wall, 10: "#9e9e9e", 11: "#e53935", 12: "#fb8c00", 13: "#c0ca33", 14: "#43a047" };
+    return wifi[type] ?? null;
+  }
   const room = roomOfPixel(type);
   if (room) {
     if (selected.has(room)) return palette.selected;

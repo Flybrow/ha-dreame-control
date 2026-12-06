@@ -20,7 +20,7 @@ from .map_stream import build_payload
 
 
 def register(hass: HomeAssistant) -> None:
-    for handler in (ws_maps_list, ws_recovery_map, ws_maps_action):
+    for handler in (ws_maps_list, ws_recovery_map, ws_maps_action, ws_wifi_map):
         websocket_api.async_register_command(hass, handler)
 
 
@@ -128,3 +128,25 @@ async def ws_maps_action(hass, connection, msg) -> None:
         connection.send_error(msg["id"], "failed", str(err) or type(err).__name__)
         return
     connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): "dreame_control/map/wifi", vol.Required("entry_id"): str})
+@websocket_api.async_response
+async def ws_wifi_map(hass, connection, msg) -> None:
+    """Couverture Wi-Fi mesurée par le robot sur la carte active (modèles compatibles)."""
+    device = _device(hass, connection, msg)
+    if device is None:
+        return
+    entry = hass.config_entries.async_get_entry(msg["entry_id"])
+    icon_set = entry.options.get(CONF_ICON_SET, 0) if entry else 0
+
+    def build() -> str | None:
+        selected = device.status.selected_map
+        wifi = getattr(selected, "wifi_map_data", None) if selected else None
+        return build_payload(device, device.get_map_for_render(wifi), icon_set) if wifi else None
+
+    payload = await hass.async_add_executor_job(build)
+    if payload is None:
+        connection.send_error(msg["id"], "not_found", "No Wi-Fi map")
+        return
+    connection.send_message('{"id":%d,"type":"result","success":true,"result":%s}' % (msg["id"], payload))

@@ -9,9 +9,16 @@ from __future__ import annotations
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 
+from ..const import DOMAIN
+from . import settings as settings_api
+from .assist import async_setup_assist
 from .const import DATA_CONTROL
+from .notifier import Notifier
 from .panel import async_setup_panel
+from .settings import async_load_settings
 from .websocket_api import async_setup_websocket
+
+DATA_NOTIFIERS = f"{DOMAIN}_notifiers"
 
 
 async def async_setup_control(hass: HomeAssistant) -> None:
@@ -20,13 +27,21 @@ async def async_setup_control(hass: HomeAssistant) -> None:
         return
     hass.data[DATA_CONTROL] = True
     async_setup_websocket(hass)
+    settings_api.register(hass)
     await async_setup_panel(hass)
+    async_setup_assist(hass)
 
 
 async def async_setup_entry_control(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Accroche par appareil, appelée à chaque mise en route (notifications à venir)."""
+    """Par appareil : réglages Dreame Control et notifications."""
+    settings = await async_load_settings(hass, entry.entry_id)
+    notifier = Notifier(hass, entry.entry_id, settings)
+    notifier.start(hass.data[DOMAIN][entry.entry_id])
+    hass.data.setdefault(DATA_NOTIFIERS, {})[entry.entry_id] = notifier
 
 
 @callback
 def async_unload_entry_control(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Accroche par appareil, appelée à chaque arrêt."""
+    notifier = hass.data.get(DATA_NOTIFIERS, {}).pop(entry.entry_id, None)
+    if notifier:
+        notifier.stop()

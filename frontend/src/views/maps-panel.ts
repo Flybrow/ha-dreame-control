@@ -19,7 +19,7 @@ import {
 } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
-import { MapModel } from "../map/model";
+import { MapModel, type RawMap } from "../map/model";
 import { sectionStyles } from "./styles";
 
 export interface PreviewDetail {
@@ -112,6 +112,24 @@ export class DcMapsPanel extends LitElement {
     }
   }
 
+  private async _wifi(): Promise<void> {
+    if (this._preview?.index === -1) {
+      this.clearPreview();
+      return;
+    }
+    this._preview = { mapId: -1, index: -1 };
+    this._busy = true;
+    try {
+      const ev = await this.hass!.callWS<{ map: RawMap; names: Record<string, string> }>({ type: "dreame_control/map/wifi", entry_id: this.device!.entry_id });
+      this._emitPreview({ model: new MapModel(ev.map, ev.names), label: this._t("wifi_map") });
+    } catch (err) {
+      this._preview = undefined;
+      this._message = { text: this._t("error_prefix", { error: errorText(err) }), error: true };
+    } finally {
+      this._busy = false;
+    }
+  }
+
   private async _do(action: MapAction, confirmText?: string, success?: string): Promise<void> {
     if (confirmText && !confirm(confirmText)) return;
     this._busy = true;
@@ -187,6 +205,10 @@ export class DcMapsPanel extends LitElement {
     return html`
       <div class="list">${info.maps.map((m) => this._renderMap(m, info))}</div>
       ${info.running ? html`<div class="hint">${this._t("maps_running")}</div>` : nothing}
+      ${this.device?.capabilities?.wifi_map
+        ? html`<button class="btn ${this._preview?.index === -1 ? "primary" : ""}" ?disabled=${this._busy} @click=${this._wifi}>${this._t("wifi_map")}</button>
+            ${this._preview?.index === -1 ? html`<div class="hint">${this._t("wifi_legend")}</div>` : nothing}`
+        : nothing}
       <button
         class="btn outline"
         ?disabled=${this._busy || info.running}

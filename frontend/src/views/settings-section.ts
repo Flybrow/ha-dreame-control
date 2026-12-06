@@ -10,6 +10,7 @@ import { SectionBase } from "./section";
 import { sectionStyles } from "./styles";
 import "./migration-card";
 import "./backup-card";
+import "./notifications-card";
 
 interface Group {
   title: StringKey;
@@ -68,6 +69,7 @@ export class DcSettingsSection extends SectionBase {
           </div>
         `,
       )}
+      <dc-notifications-card .hass=${hass} .device=${device}></dc-notifications-card>
       <dc-backup-card .hass=${hass} .device=${device} .model=${this.model}></dc-backup-card>
     `;
   }

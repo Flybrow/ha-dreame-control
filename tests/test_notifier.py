@@ -1,0 +1,56 @@
+"""Notifications : fin de nettoyage et consommables vers la liste « À faire »."""
+
+from types import SimpleNamespace
+
+from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
+
+from custom_components.dreame_control.const import DOMAIN
+from custom_components.dreame_control.control.notifier import Notifier
+from custom_components.dreame_control.control.settings import Settings
+
+MAC = "AA:BB:CC:DD:EE:01"
+
+
+async def _setup(hass):
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=MAC.lower())
+    entry.add_to_hass(hass)
+    reg = er.async_get(hass)
+    reg.async_get_or_create("vacuum", DOMAIN, f"{MAC}_{DOMAIN}", config_entry=entry, suggested_object_id="robot")
+    reg.async_get_or_create("sensor", DOMAIN, f"{MAC}_cleaned_area", config_entry=entry, suggested_object_id="robot_area")
+    reg.async_get_or_create("sensor", DOMAIN, f"{MAC}_filter_left", config_entry=entry, suggested_object_id="robot_filter")
+    settings = Settings(hass, entry.entry_id)
+    settings.data.update({"notify_targets": ["mobile_app_phone"], "todo_entity": "todo.courses"})
+    listeners = []
+    coordinator = SimpleNamespace(async_add_listener=lambda cb: listeners.append(cb) or (lambda: None))
+    notifier = Notifier(hass, entry.entry_id, settings)
+    notifier.start(coordinator)
+    return notifier, listeners
+
+
+async def test_finished_notification(hass):
+    notify = async_mock_service(hass, "notify", "mobile_app_phone")
+    notifier, listeners = await _setup(hass)
+    hass.states.async_set("sensor.robot_area", "42")
+    hass.states.async_set("vacuum.robot", "cleaning")
+    listeners[0]()
+    hass.states.async_set("vacuum.robot", "docked")
+    listeners[0]()
+    await hass.async_block_till_done()
+    assert len(notify) == 1
+    assert "42" in notify[0].data["message"]
+    notifier.stop()
+
+
+async def test_consumable_added_once_to_todo(hass):
+    async_mock_service(hass, "notify", "mobile_app_phone")
+    todo = async_mock_service(hass, "todo", "add_item")
+    notifier, listeners = await _setup(hass)
+    hass.states.async_set("vacuum.robot", "docked")
+    hass.states.async_set("sensor.robot_filter", "8", {"friendly_name": "Filtre"})
+    listeners[0]()
+    listeners[0]()
+    await hass.async_block_till_done()
+    assert len(todo) == 1
+    assert "Filtre" in todo[0].data["item"]
+    notifier.stop()
