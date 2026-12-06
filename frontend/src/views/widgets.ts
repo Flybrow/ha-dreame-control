@@ -17,9 +17,12 @@ export const renderChoice = <T,>(
 ) => html`
   <div class="row">
     <span class="row-label">${iconTpl} ${label}</span>
-    <div class="segmented">
+    <div class="segmented" role="group" aria-label=${label}>
       ${options.map(
-        (o) => html`<button class=${o.value === current ? "on" : ""} @click=${() => onPick(o.value)}>${o.label}</button>`,
+        (o) =>
+          html`<button class=${o.value === current ? "on" : ""} aria-pressed=${o.value === current ? "true" : "false"} @click=${() => onPick(o.value)}>
+            ${o.label}
+          </button>`,
       )}
     </div>
   </div>
@@ -35,4 +38,15 @@ export const renderRepeats = (iconTpl: unknown, label: string, current: number, 
   );
 
 export const renderSwitch = (on: boolean, onToggle: () => unknown, label?: string) =>
-  html`<button class="switch ${on ? "on" : ""}" role="switch" aria-checked=${on} aria-label=${label ?? ""} @click=${onToggle}></button>`;
+  html`<button class="switch ${on ? "on" : ""}" role="switch" aria-checked=${on ? "true" : "false"} aria-label=${label ?? ""} @click=${onToggle}></button>`;
+
+/**
+ * Ligne cliquable (div) au clavier : à poser avec role="button" tabindex="0"
+ * et @keydown=${onActivateKey(action)} (Entrée ou Espace = clic).
+ */
+export const onActivateKey = (action: () => unknown) => (e: KeyboardEvent) => {
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    action();
+  }
+};

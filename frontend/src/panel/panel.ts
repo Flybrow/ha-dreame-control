@@ -48,7 +48,11 @@ export class DreameControlPanel extends LitElement {
           : nothing}
       </div>
       <div class="content">
-        ${this._devices ? html`<dc-console-view .hass=${this.hass} .device=${device}></dc-console-view>` : nothing}
+        ${!this._devices
+          ? html`<div class="message">${localize(this.hass, "loading")}</div>`
+          : device
+            ? html`<dc-console-view .hass=${this.hass} .device=${device}></dc-console-view>`
+            : html`<div class="message">${localize(this.hass, "no_device")}</div>`}
       </div>
     `;
   }
@@ -96,6 +100,11 @@ export class DreameControlPanel extends LitElement {
       flex: 1;
       min-height: 0;
       display: flex;
+    }
+    .message {
+      margin: auto;
+      padding: 24px;
+      color: var(--secondary-text-color);
     }
     dc-console-view {
       flex: 1;

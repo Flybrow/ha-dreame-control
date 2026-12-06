@@ -71,12 +71,16 @@ export class DcStatsChart extends LitElement {
         statistic_ids: [id],
         period: this._period,
         types: ["change"],
+        // Durées converties en minutes, quelle que soit l'unité d'affichage du capteur.
+        units: { duration: "min" },
       })
       .then((res) => {
+        // Réponse d'un ancien choix (métrique ou période changée entre-temps) : ignorée.
+        if (this._key !== key) return;
         const data = (res[id] ?? []).map((p) => ({ start: new Date(p.start).getTime(), change: Math.max(0, p.change ?? 0) }));
         this._points = this._buckets(data);
       })
-      .catch(() => (this._points = []));
+      .catch(() => this._key === key && (this._points = []));
   }
 
   /** 12 périodes consécutives jusqu'à aujourd'hui, vides s'il n'y a pas de données. */
@@ -114,7 +118,7 @@ export class DcStatsChart extends LitElement {
     const fmt = (v: number) => (metric.key === "total_cleaning_time" ? v.toFixed(1) : String(Math.round(v)));
     return html`
       <div class="total">${fmt(total)} ${metric.unit} · ${this._t(this._period === "week" ? "last_12_weeks" : "last_12_months")}</div>
-      <svg viewBox="0 0 ${w} ${h + 18}" class="chart">
+      <svg viewBox="0 0 ${w} ${h + 18}" class="chart" role="img" aria-label="${this._t(metric.label)} · ${fmt(total)} ${metric.unit}">
         ${values.map((v, i) => {
           const bh = (v / max) * h;
           return svg`<g>
@@ -132,11 +136,20 @@ export class DcStatsChart extends LitElement {
       <div class="row-label group">${this._t("activity")}</div>
       <div class="controls">
         <div class="segmented">
-          ${METRICS.map((m) => html`<button class=${this._metric === m.key ? "on" : ""} @click=${() => (this._metric = m.key)}>${this._t(m.label)}</button>`)}
+          ${METRICS.map(
+            (m) =>
+              html`<button class=${this._metric === m.key ? "on" : ""} aria-pressed=${this._metric === m.key ? "true" : "false"} @click=${() => (this._metric = m.key)}>
+                ${this._t(m.label)}
+              </button>`,
+          )}
         </div>
         <div class="segmented">
-          <button class=${this._period === "week" ? "on" : ""} @click=${() => (this._period = "week")}>${this._t("per_week")}</button>
-          <button class=${this._period === "month" ? "on" : ""} @click=${() => (this._period = "month")}>${this._t("per_month")}</button>
+          <button class=${this._period === "week" ? "on" : ""} aria-pressed=${this._period === "week" ? "true" : "false"} @click=${() => (this._period = "week")}>
+            ${this._t("per_week")}
+          </button>
+          <button class=${this._period === "month" ? "on" : ""} aria-pressed=${this._period === "month" ? "true" : "false"} @click=${() => (this._period = "month")}>
+            ${this._t("per_month")}
+          </button>
         </div>
       </div>
       ${points === undefined

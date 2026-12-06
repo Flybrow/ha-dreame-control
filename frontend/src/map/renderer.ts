@@ -111,35 +111,91 @@ const drawSmooth = (target: CanvasRenderingContext2D, layers: number[][], model:
   target.drawImage(big, x0 * s, y0 * s);
 };
 
+const NO_SELECTION: ReadonlySet<number> = new Set();
+
 /**
- * Dessine les couches dans l'ordre : sols et pièces, tapis, puis murs par-dessus.
- * @param relief hauteur des murs en cases (vue 3D) ; 0 = vue de dessus.
+ * Marge (px) autour de la carte en vue 3D : le relief des murs dépasse vers le
+ * haut et l'épaisseur du plancher vers le bas ; sans elle, ils seraient coupés.
  */
-export const renderMap = (
+export const canvasPadding = (model: MapModel, relief: number): number =>
+  relief > 0 ? Math.ceil(relief * model.scale) + 3 * model.scale : 0;
+
+const prepare = (canvas: HTMLCanvasElement, model: MapModel, relief: number): CanvasRenderingContext2D | null => {
+  const { w, h } = model.bounds;
+  const pad = canvasPadding(model, relief);
+  canvas.width = w * model.scale + 2 * pad;
+  canvas.height = h * model.scale + 2 * pad;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.translate(pad, pad);
+  return ctx;
+};
+
+/** Libère la mémoire des canvas de travail (ils gardaient la plus grande image). */
+const releaseWorkCanvases = () => {
+  for (const c of [maskCanvas, bigCanvas]) if (c) c.width = c.height = 0;
+};
+
+/** Murs triés (structure / petites taches) : calcul coûteux, gardé par carte. */
+const wallsCache = new WeakMap<MapModel, { structure: number[]; specks: number[] }>();
+
+const wallsOf = (model: MapModel) => {
+  let walls = wallsCache.get(model);
+  if (!walls) {
+    const layers = [PX_WALL, PX_OBSTACLE_WALL].map((t) => model.layers.get(t)).filter((r): r is number[] => !!r);
+    walls = splitWalls(layers, model);
+    wallsCache.set(model, walls);
+  }
+  return walls;
+};
+
+/** Murs par-dessus le reste : petites taches discrètes, structure à plat ou en relief. */
+const drawWalls = (ctx: CanvasRenderingContext2D, model: MapModel, palette: Palette, relief: number) => {
+  const { structure, specks } = wallsOf(model);
+  if (specks.length) drawSmooth(ctx, [specks], model, palette.speck);
+  if (structure.length && relief > 0) drawRelief(ctx, [structure], model, palette, relief);
+  else if (structure.length) drawSmooth(ctx, [structure], model, palette.wall);
+};
+
+/**
+ * Calque de sélection, posé sur la carte : pièces choisies, puis les mêmes murs
+ * par-dessus (identiques à ceux de la carte, donc le relief 3D reste devant).
+ * Changer la sélection ne redessine plus toute la carte.
+ */
+export const renderSelection = (
   canvas: HTMLCanvasElement,
   model: MapModel,
   palette: Palette,
   selected: ReadonlySet<number>,
   relief = 0,
 ): void => {
-  const { w, h } = model.bounds;
-  const s = model.scale;
-  canvas.width = w * s;
-  canvas.height = h * s;
-  const ctx = canvas.getContext("2d");
+  if (!selected.size || model.wifi) {
+    canvas.width = canvas.height = 0;
+    return;
+  }
+  const ctx = prepare(canvas, model, relief);
   if (!ctx) return;
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const runs = [...model.layers].filter(([type]) => selected.has(roomOfPixel(type))).map(([, r]) => r);
+  if (runs.length) drawSmooth(ctx, runs, model, palette.selected);
+  drawWalls(ctx, model, palette, relief);
+  releaseWorkCanvases();
+};
+
+/**
+ * Dessine les couches dans l'ordre : sols et pièces, tapis, puis murs par-dessus.
+ * @param relief hauteur des murs en cases (vue 3D) ; 0 = vue de dessus.
+ */
+export const renderMap = (canvas: HTMLCanvasElement, model: MapModel, palette: Palette, relief = 0): void => {
+  const ctx = prepare(canvas, model, relief);
+  if (!ctx) return;
+  const selected = NO_SELECTION;
 
   const roomColors = new Map(model.rooms.map((r) => [r.id, r.colorIndex]));
   // Regroupement par couleur : une passe de lissage par couleur.
   const floors = new Map<string, number[][]>();
-  const walls: number[][] = [];
   for (const [type, runs] of model.layers) {
-    if (type === PX_CARPET) continue;
-    if (type === PX_WALL || type === PX_OBSTACLE_WALL) {
-      walls.push(runs);
-      continue;
-    }
+    if (type === PX_CARPET || type === PX_WALL || type === PX_OBSTACLE_WALL) continue;
     const color = colorForType(type, model, palette, selected, roomColors);
     if (!color) continue;
     if (!floors.has(color)) floors.set(color, []);
@@ -150,12 +206,8 @@ export const renderMap = (
   const carpet = model.layers.get(PX_CARPET);
   if (carpet) drawCarpet(ctx, carpet, model, palette.carpet);
   // Murs : la structure d'un côté, les petites taches isolées (pieds de meubles) de l'autre.
-  const { structure, specks } = splitWalls(walls, model);
-  if (specks.length) drawSmooth(ctx, [specks], model, palette.speck);
-  if (structure.length && relief > 0) drawRelief(ctx, [structure], model, palette, relief);
-  else if (structure.length) drawSmooth(ctx, [structure], model, palette.wall);
-  // Libère la mémoire des canvas de travail (ils gardaient la plus grande image).
-  for (const c of [maskCanvas, bigCanvas]) if (c) c.width = c.height = 0;
+  drawWalls(ctx, model, palette, relief);
+  releaseWorkCanvases();
 };
 
 /** Taille (cases) sous laquelle un morceau de mur isolé est un obstacle (pied de chaise, de table…). */
@@ -242,6 +294,8 @@ const drawSlab = (ctx: CanvasRenderingContext2D, model: MapModel, palette: Palet
   fctx.fillRect(0, 0, floor.width, floor.height);
   const depth = Math.max(2, Math.round(model.scale * 1.5));
   ctx.save();
+  // La copie contient déjà la marge du canvas : pas de décalage en plus.
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalCompositeOperation = "destination-over";
   for (let i = 1; i <= depth; i++) ctx.drawImage(floor, 0, i);
   ctx.restore();

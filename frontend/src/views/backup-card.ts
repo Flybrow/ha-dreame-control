@@ -3,11 +3,22 @@
 
 import { LitElement, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { errorText, listHistory, saveRestrictions, type DeviceInfo, type Restrictions, type Snapshot } from "../api";
+import { errorText, listHistory, saveRestrictions, vacuumEntityOf, type DeviceInfo, type Restrictions, type Snapshot } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import type { MapModel, Polygon } from "../map/model";
-import { listRobotAutomations, saveAutomation } from "./automations";
+import {
+  buildConfig,
+  isSafeId,
+  listRobotAutomations,
+  newAutomationId,
+  notifySchedulesChanged,
+  parseConfig,
+  saveAutomation,
+  targetsOf,
+  type SimpleSchedule,
+} from "./automations";
+import { formatDateTime } from "./format";
 import { sectionStyles } from "./styles";
 
 const FORMAT = "dreame-control-backup";
@@ -17,6 +28,9 @@ interface Backup {
   version: 1;
   created: string;
   device: string;
+  /** Robot et carte d'origine (absents des anciennes sauvegardes). */
+  entry_id?: string;
+  map_id?: number | null;
   restrictions: Restrictions | null;
   history: Snapshot[];
   automations: Array<Record<string, unknown>>;
@@ -28,9 +42,23 @@ const validBackup = (d: Partial<Backup> | null): d is Backup =>
   !!d &&
   d.format === FORMAT &&
   isList(d.automations) &&
-  d.automations.every((a) => !!a && typeof a === "object" && typeof a.id === "string") &&
   isList(d.history ?? []) &&
   (d.restrictions == null || (isList(d.restrictions.walls) && isList(d.restrictions.zones) && isList(d.restrictions.no_mops)));
+
+/** Programmation importable : identifiant sûr et modèle de l'éditeur simple reconnu. */
+interface Importable {
+  id: string;
+  schedule: SimpleSchedule;
+}
+
+/** Programmations du fichier qu'on sait relire ; les autres sont ignorées (et comptées). */
+const importablesOf = (automations: unknown[]): Importable[] =>
+  automations.flatMap((a) => {
+    if (!a || typeof a !== "object") return [];
+    const config = a as Record<string, unknown>;
+    const schedule = isSafeId(config.id) ? parseConfig(config) : undefined;
+    return schedule ? [{ id: config.id as string, schedule }] : [];
+  });
 
 const bbox = (p: Polygon) => {
   const xs = p.map((q) => q[0]);
@@ -63,6 +91,8 @@ export class DcBackupCard extends LitElement {
         version: 1,
         created: new Date().toISOString(),
         device: this.device.name,
+        entry_id: this.device.entry_id,
+        map_id: m?.mapId ?? null,
         restrictions: m ? { walls: m.walls.map((w) => w.slice(0, 4)), zones: m.noGo.map(bbox), no_mops: m.noMop.map(bbox) } : null,
         history: await listHistory(this.hass, this.device.entry_id),
         automations,
@@ -94,13 +124,24 @@ export class DcBackupCard extends LitElement {
     }
   }
 
-  private async _restore(part: "restrictions" | "automations"): Promise<void> {
+  /** Sauvegarde d'un autre robot (identifiant connu et différent). */
+  private _otherRobot(p: Backup): boolean {
+    return p.entry_id ? p.entry_id !== this.device?.entry_id : p.device !== this.device?.name;
+  }
+
+  /** Zones dessinées sur une autre carte, ou sur un autre robot : pas d'import. */
+  private _zonesBlocked(p: Backup): StringKey | undefined {
+    if (p.entry_id && p.entry_id !== this.device?.entry_id) return "import_zones_other_robot";
+    if (p.map_id != null && this.model && this.model.mapId !== p.map_id) return "import_zones_other_map";
+    return undefined;
+  }
+
+  private async _restoreZones(): Promise<void> {
     const data = this._pending;
-    if (!data || !this.hass || !this.device || !confirm(this._t(part === "restrictions" ? "import_zones_confirm" : "import_automations_confirm"))) return;
+    if (!data?.restrictions || !this.hass || !this.device || this._zonesBlocked(data) || !confirm(this._t("import_zones_confirm"))) return;
     this._busy = true;
     try {
-      if (part === "restrictions" && data.restrictions) await saveRestrictions(this.hass, this.device.entry_id, data.restrictions);
-      if (part === "automations") for (const config of data.automations) await saveAutomation(this.hass, config);
+      await saveRestrictions(this.hass, this.device.entry_id, data.restrictions, data.map_id ?? undefined);
       this._message = { text: this._t("import_done") };
     } catch (err) {
       this._message = { text: this._t("error_prefix", { error: errorText(err, this.hass) }), error: true };
@@ -109,8 +150,45 @@ export class DcBackupCard extends LitElement {
     }
   }
 
+  /**
+   * Programmations reconstruites pour le robot actuel (cibles, puissance, historique) :
+   * le contenu du fichier n'est jamais envoyé tel quel. Même robot : mêmes identifiants
+   * (mise à jour) ; autre robot : nouvelles automatisations.
+   */
+  private async _restoreAutomations(): Promise<void> {
+    const data = this._pending;
+    const vacuum = this.device && vacuumEntityOf(this.device);
+    if (!data || !this.hass || !this.device || !vacuum || !confirm(this._t("import_automations_confirm"))) return;
+    const items = importablesOf(data.automations);
+    const sameRobot = !this._otherRobot(data);
+    const targets = targetsOf(this.device, vacuum);
+    this._busy = true;
+    let done = 0;
+    const warnings: string[] = [];
+    try {
+      for (const { id, schedule } of items) {
+        const config = buildConfig(schedule, targets, sameRobot ? id : newAutomationId(), `${this._t("robot_name")} ${schedule.time}`);
+        const warning = await saveAutomation(this.hass, config, () => this.hass);
+        if (warning) warnings.push(warning);
+        done++;
+      }
+      this._message = warnings.length
+        ? { text: this._t("category_not_applied", { error: warnings[0] }), error: true }
+        : { text: this._t("import_done") };
+    } catch (err) {
+      // Import interrompu : on dit ce qui a déjà été créé.
+      this._message = { text: this._t("import_partial", { done, total: items.length, error: errorText(err, this.hass) }), error: true };
+    } finally {
+      this._busy = false;
+      if (done) notifySchedulesChanged();
+    }
+  }
+
   render() {
     const p = this._pending;
+    const importables = p ? importablesOf(p.automations) : [];
+    const skipped = p ? p.automations.length - importables.length : 0;
+    const blocked = p ? this._zonesBlocked(p) : undefined;
     return html`
       <h3 class="block-title">${this._t("backup_title")}</h3>
       <div class="hint">${this._t("backup_hint")}</div>
@@ -120,17 +198,26 @@ export class DcBackupCard extends LitElement {
       </div>
       ${p
         ? html`<div class="item" style="flex-direction:column;align-items:stretch;gap:8px">
-            <div class="sub">${this._t("import_summary", { date: new Date(p.created).toLocaleString(), device: p.device })}</div>
-            ${p.device !== this.device?.name ? html`<div class="message error">${this._t("import_other_device")}</div>` : nothing}
+            <div class="sub">${this._t("import_summary", { date: formatDateTime(this.hass, new Date(p.created), { dateStyle: "medium", timeStyle: "short" }), device: p.device })}</div>
+            ${this._otherRobot(p) ? html`<div class="message error">${this._t("import_other_device")}</div>` : nothing}
+            ${importables.length
+              ? html`<div class="list">
+                  ${importables.map(
+                    ({ schedule }) => html`<div class="item"><div class="grow title">${schedule.time} · ${schedule.name || this._t("robot_name")}</div></div>`,
+                  )}
+                </div>`
+              : nothing}
+            ${skipped ? html`<div class="hint">${this._t("import_skipped", { count: skipped })}</div>` : nothing}
+            ${p.restrictions && blocked ? html`<div class="hint">${this._t(blocked)}</div>` : nothing}
             <div class="actions">
               ${p.restrictions
-                ? html`<button class="btn" ?disabled=${this._busy} @click=${() => this._restore("restrictions")}>
+                ? html`<button class="btn" ?disabled=${this._busy || !!blocked} @click=${this._restoreZones}>
                     ${this._t("import_zones", { count: p.restrictions.zones.length + p.restrictions.no_mops.length + p.restrictions.walls.length })}
                   </button>`
                 : nothing}
-              ${p.automations.length
-                ? html`<button class="btn" ?disabled=${this._busy} @click=${() => this._restore("automations")}>
-                    ${this._t("import_automations", { count: p.automations.length })}
+              ${importables.length
+                ? html`<button class="btn" ?disabled=${this._busy} @click=${this._restoreAutomations}>
+                    ${this._t("import_automations", { count: importables.length })}
                   </button>`
                 : nothing}
             </div>

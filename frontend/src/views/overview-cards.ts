@@ -8,14 +8,13 @@ import { vacuumEntityOf, type DeviceInfo } from "../api";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import { icon, mdiAlertCircle, mdiCalendarClock, mdiCheckCircle, mdiChevronRight, mdiHistoryTab, mdiWrench } from "../icons";
-import { listRobotAutomations, nextOccurrence } from "./automations";
+import { listRobotAutomations, nextOccurrence, SCHEDULES_CHANGED } from "./automations";
+import { formatDateTime, WEAR_THRESHOLD } from "./format";
 import { historyEntries } from "./history-data";
 import type { CleaningProgress } from "./progress";
 import "./robot-ring";
 import type { Section } from "./sections";
 
-/** Seuil d'usure à partir duquel un consommable est signalé (%). */
-const WEAR_ALERT = 20;
 /** Rafraîchissement de la prochaine programmation (ms). */
 const NEXT_REFRESH = 5 * 60 * 1000;
 
@@ -253,6 +252,22 @@ export class DcAgendaCard extends LitElement {
   private _nextFor?: string;
   private _nextAt = 0;
 
+  /** Programmation enregistrée ou supprimée : relue tout de suite (pas d'attente du cache). */
+  private _invalidate = () => {
+    this._nextAt = 0;
+    this.requestUpdate();
+  };
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    window.addEventListener(SCHEDULES_CHANGED, this._invalidate);
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    window.removeEventListener(SCHEDULES_CHANGED, this._invalidate);
+  }
+
   protected willUpdate(): void {
     const id = this.device?.entry_id;
     if (!this.hass || !this.device || (id === this._nextFor && Date.now() - this._nextAt < NEXT_REFRESH)) return;
@@ -270,14 +285,8 @@ export class DcAgendaCard extends LitElement {
       .catch(() => (this._next = undefined));
   }
 
-  /** Fuseau d'affichage : celui de HA si l'utilisateur l'a choisi dans son profil. */
-  private get _timeZone(): string | undefined {
-    return this.hass?.locale?.time_zone === "server" ? this.hass.config?.time_zone : undefined;
-  }
-
   render() {
     const t = (k: StringKey) => localize(this.hass, k);
-    const lang = this.hass?.locale?.language ?? this.hass?.language;
     const last = historyEntries(this.hass, this.device)[0];
     return html`
       <h3>${t("agenda")}</h3>
@@ -287,7 +296,7 @@ export class DcAgendaCard extends LitElement {
           <div class="label">${t("next_clean")}</div>
           <div class="value">
             ${this._next
-              ? `${this._next.date.toLocaleString(lang, { weekday: "long", hour: "2-digit", minute: "2-digit", timeZone: this._timeZone })} · ${this._next.name}`
+              ? `${formatDateTime(this.hass, this._next.date, { weekday: "long", hour: "2-digit", minute: "2-digit" })} · ${this._next.name}`
               : t("none")}
           </div>
         </div>
@@ -299,7 +308,7 @@ export class DcAgendaCard extends LitElement {
           <div class="label">${t("last_clean")}</div>
           <div class="value">
             ${last
-              ? `${new Date(last.timestamp * 1000).toLocaleString(lang, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · ${last.area} · ${last.duration}`
+              ? `${formatDateTime(this.hass, last.timestamp, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} · ${last.area} · ${last.duration}`
               : t("none")}
           </div>
         </div>
@@ -329,7 +338,7 @@ export class DcCareCard extends LitElement {
       if (!key.endsWith("_left") || key.endsWith("_time_left")) continue;
       const s = this.hass?.states[id];
       const value = Number(s?.state);
-      if (s?.attributes.unit_of_measurement === "%" && !Number.isNaN(value) && value <= WEAR_ALERT) {
+      if (s?.attributes.unit_of_measurement === "%" && !Number.isNaN(value) && value <= WEAR_THRESHOLD) {
         alerts.push({ text: `${String(s.attributes.friendly_name ?? key).replace(`${this.device?.name} `, "")} · ${value} %`, error: false });
       }
     }

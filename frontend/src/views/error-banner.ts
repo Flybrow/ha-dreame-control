@@ -50,10 +50,13 @@ export class DcErrorBanner extends LitElement {
     }
     if (code !== this._loadedCode && this.hass && this.device) {
       this._loadedCode = code;
+      const entry = this.device.entry_id;
+      // Réponse ignorée si l'erreur ou le robot ont changé entre-temps.
+      const current = () => this._loadedCode === code && this.device?.entry_id === entry;
       this.hass
-        .callWS<ErrorInfo>({ type: `${DOMAIN}/error`, entry_id: this.device.entry_id })
-        .then((info) => (this._info = info))
-        .catch(() => (this._info = undefined));
+        .callWS<ErrorInfo>({ type: `${DOMAIN}/error`, entry_id: entry })
+        .then((info) => current() && (this._info = info))
+        .catch(() => current() && (this._info = undefined));
     }
   }
 
@@ -68,10 +71,13 @@ export class DcErrorBanner extends LitElement {
     let description: string | undefined = error.attributes.description;
     if (description?.startsWith(title)) description = description.slice(title.length).replace(/^[\s.:]+/, "");
     const vacuum = this.device && vacuumEntityOf(this.device);
+    // « Reprendre » seulement pour une tâche interrompue : sinon « start » lancerait un nettoyage complet.
+    const resumable = !!vacuum && ["paused", "error"].includes(hass.states[vacuum]?.state ?? "");
+    const call = (service: string) => vacuum && callVacuum(hass, service, vacuum).catch(() => undefined);
     const clear = this._entity("button", "clear_warning");
     return html`
       <div class="banner ${warning ? "warning" : "error"}">
-        <button class="head" @click=${() => (this._open = !this._open)}>
+        <button class="head" aria-expanded=${this._open ? "true" : "false"} @click=${() => (this._open = !this._open)}>
           ${icon(mdiAlertCircle, 20)}
           <span class="title">${title}</span>
           <span class="more">${this._t("how_to_fix")} ${icon(this._open ? mdiChevronUp : mdiChevronDown, 18)}</span>
@@ -81,14 +87,14 @@ export class DcErrorBanner extends LitElement {
               ${description ? html`<p>${description}</p>` : nothing}
               ${this._info?.image ? html`<img src="data:image/png;base64,${this._info.image}" alt="" />` : nothing}
               <div class="actions">
-                ${vacuum
-                  ? html`<button class="btn primary" @click=${() => callVacuum(hass, "start", vacuum)}>${this._t("resume")}</button>
-                      ${hass.states[vacuum]?.state !== "docked"
-                        ? html`<button class="btn" @click=${() => callVacuum(hass, "return_to_base", vacuum)}>${this._t("dock")}</button>`
-                        : nothing}`
+                ${resumable ? html`<button class="btn primary" @click=${() => call("start")}>${this._t("resume")}</button>` : nothing}
+                ${vacuum && hass.states[vacuum]?.state !== "docked"
+                  ? html`<button class="btn" @click=${() => call("return_to_base")}>${this._t("dock")}</button>`
                   : nothing}
                 ${clear && clear.state !== "unavailable"
-                  ? html`<button class="btn" @click=${() => hass.callService("button", "press", { entity_id: clear.entity_id })}>${this._t("clear_warning")}</button>`
+                  ? html`<button class="btn" @click=${() => hass.callService("button", "press", { entity_id: clear.entity_id }).catch(() => undefined)}>
+                      ${this._t("clear_warning")}
+                    </button>`
                   : nothing}
               </div>
             </div>`

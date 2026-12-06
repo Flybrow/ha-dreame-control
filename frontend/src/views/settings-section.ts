@@ -4,6 +4,7 @@
 
 import { html, nothing } from "lit";
 import { customElement } from "lit/decorators.js";
+import { isAdmin } from "../api";
 import type { StringKey } from "../i18n";
 import { entityLabel, isUsable, renderEntityControl } from "./entity-controls";
 import { SectionBase } from "./section";
@@ -32,7 +33,8 @@ const GROUPS: Group[] = [
 /** Clés gérées ailleurs (onglets Nettoyage, Carte, Entretien) ou internes. */
 const EXCLUDED = /^(room_\d+_|selected_map$|reset_|clear_warning$|customized_cleaning$|cleaning_sequence$|start_mapping$|start_fast_mapping$|shortcut_\d+$)/;
 const SETTING_PLATFORMS = ["switch", "select", "number", "time", "button"];
-const DANGEROUS = /(mapping|reset)/;
+/** Actions à confirmer : vidange, vidage du réservoir, auto-réparation de la base, sauvegarde de carte. */
+const DANGEROUS = /^(water_tank_draining|empty_water_tank|base_station_self_repair|backup_saved_map)$/;
 
 @customElement("dc-settings-section")
 export class DcSettingsSection extends SectionBase {
@@ -71,8 +73,10 @@ export class DcSettingsSection extends SectionBase {
           </div>
         `,
       )}
-      <div class="block"><dc-notifications-card ?console=${this.hasAttribute("console")} .hass=${hass} .device=${device}></dc-notifications-card></div>
-      <div class="block"><dc-backup-card ?console=${this.hasAttribute("console")} .hass=${hass} .device=${device} .model=${this.model}></dc-backup-card></div>
+      ${isAdmin(hass)
+        ? html`<div class="block"><dc-notifications-card ?console=${this.hasAttribute("console")} .hass=${hass} .device=${device}></dc-notifications-card></div>
+            <div class="block"><dc-backup-card ?console=${this.hasAttribute("console")} .hass=${hass} .device=${device} .model=${this.model}></dc-backup-card></div>`
+        : html`<div class="block"><div class="hint">${this.t("admin_only_settings")}</div></div>`}
     `;
   }
 

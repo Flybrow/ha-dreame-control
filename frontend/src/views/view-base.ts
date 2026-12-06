@@ -143,9 +143,20 @@ export abstract class ViewBase extends LitElement {
     return true;
   }
 
+  /**
+   * Change d'onglet ; si la section affichée a des modifications non enregistrées,
+   * l'utilisateur confirme d'abord. Renvoie faux si le changement est abandonné.
+   */
+  protected _goSection(section: Section): boolean {
+    if (section === this._currentSection) return true;
+    if (this._sectionEl?.isDirty() && !confirm(this._t("unsaved_confirm"))) return false;
+    this._section = section;
+    return true;
+  }
+
   /** Ouvre un onglet puis agit sur sa section (une fois affichée). */
   private async _withSection(section: Section, action: (el: SectionBase) => void): Promise<void> {
-    this._section = section;
+    if (!this._goSection(section)) return;
     this.dispatchEvent(new CustomEvent("open-section", { detail: section, bubbles: true, composed: true }));
     await this.updateComplete;
     if (this._sectionEl) action(this._sectionEl);
@@ -272,10 +283,15 @@ export abstract class ViewBase extends LitElement {
     return { console: false, wide: false };
   }
 
-  protected _renderSection() {
+  /** Onglet réellement affiché (le premier autorisé si l'onglet mémorisé est exclu). */
+  protected get _currentSection(): Section {
     const sections = this._sections;
-    if (!sections.some((s) => s.id === this._section)) this._section = sections[0].id;
-    const { tag } = sections.find((s) => s.id === this._section)!;
+    return sections.some((s) => s.id === this._section) ? this._section : sections[0].id;
+  }
+
+  protected _renderSection() {
+    const current = this._currentSection;
+    const { tag } = this._sections.find((s) => s.id === current)!;
     // Un autre robot : nouvelle section, pour ne rien garder (sélections, brouillons) de l'ancien.
     const key = `${tag}:${this.device?.entry_id}`;
     if (this._sectionCache?.key !== key) {
@@ -348,6 +364,8 @@ export abstract class ViewBase extends LitElement {
             .tilted=${this._tilted}
             .hintTouch=${this._t("hint_two_fingers")}
             .hintWheel=${this._t("hint_ctrl_wheel")}
+            .deleteLabel=${this._t("delete")}
+            .obstacleLabel=${this._t("obstacle_label")}
             @map-tap=${(e: CustomEvent<MapTapDetail>) => this._sectionEl?.onMapTap(e.detail)}
             @shape-change=${(e: CustomEvent<Shape>) => this._sectionEl?.onShapeChange(e.detail)}
             @shape-delete=${(e: CustomEvent<Shape>) => this._sectionEl?.onShapeDelete(e.detail)}
@@ -391,8 +409,11 @@ export abstract class ViewBase extends LitElement {
         ${room
           ? html`<div class="hold-title">${room.name}</div>
               ${item("clean", mdiBroom, this._t("clean_this_room"))}
-              ${this._hasSections()
-                ? html`${item("select", mdiPlus, this._t("add_to_selection"))} ${item("settings", mdiCog, this._t("room_menu_settings"))}`
+              ${this._hasSections() && this._sections.some((s) => s.id === "clean")
+                ? item("select", mdiPlus, this._t("add_to_selection"))
+                : nothing}
+              ${this._hasSections() && this._sections.some((s) => s.id === "edit")
+                ? item("settings", mdiCog, this._t("room_menu_settings"))
                 : nothing}
               <div class="hold-sep"></div>`
           : nothing}
@@ -405,10 +426,10 @@ export abstract class ViewBase extends LitElement {
   protected _renderMapButtons(cls: string) {
     return html`
       <button class=${cls} title=${this._t("locate_robot")} @click=${() => this._map?.locate()}>${icon(mdiCrosshairsGps)}</button>
-      <button class="${cls} lock ${this._locked ? "on" : ""}" title=${this._t(this._locked ? "unlock_map" : "lock_map")} @click=${this._toggleLock}>
+      <button class="${cls} lock ${this._locked ? "on" : ""}" title=${this._t("lock_map")} aria-pressed=${this._locked ? "true" : "false"} @click=${this._toggleLock}>
         ${icon(this._locked ? mdiLock : mdiLockOpenVariant)}
       </button>
-      <button class="${cls} tilt ${this._tilted ? "on" : ""}" title=${this._t(this._tilted ? "view_2d" : "view_3d")} @click=${this._toggleTilt}>
+      <button class="${cls} tilt ${this._tilted ? "on" : ""}" title=${this._t("view_3d")} aria-pressed=${this._tilted ? "true" : "false"} @click=${this._toggleTilt}>
         <span class="tilt-text">${this._tilted ? "2D" : "3D"}</span>
       </button>
     `;

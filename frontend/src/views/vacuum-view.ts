@@ -23,17 +23,21 @@ export class DcVacuumView extends ViewBase {
     return this.variant === "full";
   }
 
+  /** Commande de l'aspirateur ; un refus est déjà signalé par Home Assistant (pas de rejet non géré). */
+  private _call(service: string, vac: HassEntity): void {
+    if (this.hass) callVacuum(this.hass, service, vac.entity_id).catch(() => undefined);
+  }
+
   /** Barre compacte : démarrer / pause, arrêt, base. */
   private _renderCompact(vac: HassEntity) {
-    const hass = this.hass!;
     const a = vacuumActions(vac);
     return html`<div class="compact">
-      <button class="cbtn main" ?disabled=${!a.main.enabled} @click=${() => callVacuum(hass, a.main.service, vac.entity_id)}>
+      <button class="cbtn main" ?disabled=${!a.main.enabled} @click=${() => this._call(a.main.service, vac)}>
         ${icon(a.main.icon)} ${this._t(a.main.label)}
       </button>
-      <button class="cbtn" title=${this._t("stop")} ?disabled=${!a.stop.enabled} @click=${() => callVacuum(hass, "stop", vac.entity_id)}>${icon(mdiStop)}</button>
+      <button class="cbtn" title=${this._t("stop")} aria-label=${this._t("stop")} ?disabled=${!a.stop.enabled} @click=${() => this._call("stop", vac)}>${icon(mdiStop)}</button>
       ${a.dock.visible
-        ? html`<button class="cbtn" title=${this._t("dock")} ?disabled=${!a.dock.enabled} @click=${() => callVacuum(hass, "return_to_base", vac.entity_id)}>
+        ? html`<button class="cbtn" title=${this._t("dock")} aria-label=${this._t("dock")} ?disabled=${!a.dock.enabled} @click=${() => this._call("return_to_base", vac)}>
             ${icon(mdiHomeImportOutline)}
           </button>`
         : nothing}
@@ -44,12 +48,13 @@ export class DcVacuumView extends ViewBase {
     const vac = this._vacuum;
     return html`<div class="controls">
       ${this._sections.length > 1
-        ? html`<nav class="tabs">
-            ${this._sections.map(
-              (s) => html`<button class=${this._section === s.id ? "on" : ""} @click=${() => (this._section = s.id)}>
+        ? html`<nav class="tabs" role="tablist">
+            ${this._sections.map((s) => {
+              const on = this._currentSection === s.id;
+              return html`<button role="tab" aria-selected=${on ? "true" : "false"} class=${on ? "on" : ""} @click=${() => this._goSection(s.id)}>
                 ${icon(s.icon, 18)}<span>${this._t(s.label)}</span>
-              </button>`,
-            )}
+              </button>`;
+            })}
           </nav>`
         : nothing}
       <div class="scroll">${vac ? this._renderSection() : nothing}</div>
@@ -57,10 +62,14 @@ export class DcVacuumView extends ViewBase {
   }
 
   render() {
-    if (!this.device) return html`<div class="message">${this._t("no_device")}</div>`;
+    // Sans appareil : la liste n'est pas encore arrivée (le cas « aucun robot » est traité par la carte).
+    if (!this.device) return html`<div class="message">${this._t("loading")}</div>`;
     const vac = this._vacuum;
     const model = this._mapState.override?.model ?? this._model;
-    const ratio = this.autoHeight && model && !model.empty ? `aspect-ratio:${model.bounds.w} / ${model.bounds.h + 12}` : "";
+    // Carte tournée d'un quart de tour : largeur et hauteur échangées.
+    const quarter = model ? Math.round(model.rotation / 90) % 2 !== 0 : false;
+    const [rw, rh] = model ? (quarter ? [model.bounds.h, model.bounds.w] : [model.bounds.w, model.bounds.h]) : [1, 1];
+    const ratio = this.autoHeight && model && !model.empty ? `aspect-ratio:${rw} / ${rh + 12}` : "";
     return html`
       <div class="layout" @map-state-changed=${() => this.requestUpdate()}>
         <div class="map-area" style=${ratio}>${this._renderMapLayer(true)}</div>

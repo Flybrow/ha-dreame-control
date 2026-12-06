@@ -45,7 +45,7 @@ export class DcConsoleView extends ViewBase {
   }
 
   private _open(section: Section): void {
-    this._section = section;
+    if (!this._goSection(section)) return;
     this.renderRoot.querySelector(".content")?.scrollTo({ top: 0 });
   }
 
@@ -55,18 +55,20 @@ export class DcConsoleView extends ViewBase {
   }
 
   render() {
-    if (!this.device) return html`<div class="message">${this._t("no_device")}</div>`;
+    if (!this.device) return html`<div class="message">${this._t("loading")}</div>`;
     const vac = this._vacuum;
-    const withMap = !NO_MAP.includes(this._section);
-    const control = this._section === "clean";
+    const current = this._currentSection;
+    const withMap = !NO_MAP.includes(current);
+    const control = current === "clean";
     return html`
       <div class="console" @map-state-changed=${() => this.requestUpdate()} @open-section=${(e: CustomEvent<Section>) => this._open(e.detail)}>
-        <nav class="page-tabs">
-          ${this._sections.map(
-            (s) => html`<button class=${this._section === s.id ? "on" : ""} @click=${() => this._open(s.id)}>
+        <nav class="page-tabs" role="tablist">
+          ${this._sections.map((s) => {
+            const on = current === s.id;
+            return html`<button role="tab" aria-selected=${on ? "true" : "false"} class=${on ? "on" : ""} @click=${() => this._open(s.id)}>
               ${icon(s.icon, 18)}<span>${this._t(s.label)}</span>
-            </button>`,
-          )}
+            </button>`;
+          })}
         </nav>
         <div class="content ${withMap ? "with-map" : "no-map"}">
           ${withMap

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Second audit, fixes:
+  - Editor and maps: admins only (a message replaces the tools otherwise); edit dropped if the map changes, zones sent with the expected map; backup before restore (supported models); confirmation before draining, emptying the tank, base self-repair and map backup; warning before leaving a tab with unsaved changes.
+  - Map: hidden rooms neither drawn nor clickable, framing without them; mopping paths recognised as cleaning; selection drawn on its own layer and path cached (smoother gestures); the view no longer drifts when the map grows and resets on a floor change; 3D walls no longer cut at the edges; gesture fixes (double click, stylus, three fingers, interrupted shape drag, shape deleted on click).
+  - Cleaning: "Resume" only when paused or in error, and really resumes in error; no percentage for spot cleaning or "go here".
+  - Schedules: enabled state kept up to date, Agenda card refreshed after saving, faster loading; backup import checked (list shown before confirming, schedules rebuilt for the robot, zones from another robot or map refused).
+  - Assist: rooms of the selected map only; clear answers (no robot, several vacuums, failure).
+  - Notifications: no alert for an error already present at startup or after being unavailable.
+  - Misc: switching from Dreame Vacuum can resume if HA stops halfway; robots not loaded yet are left out, map reloaded after a device reload; "Loading" instead of "No device"; dates in the HA profile time zone; duration units respected; popup released on close, iPhone notch aware, Escape ignored under an HA dialog; accessibility (keyboard on the tile, roles, labels).
 - Safer map changes: clear refusal when the robot is offline, one change at a time (double click, two tabs), a command refused by the robot is reported instead of shown as successful, backup before merge / split awaited until it really succeeds.
 - Live cleaning progress: progress bar and remaining area (status card), finished rooms ticked, current room highlighted on the map, rooms outside the task dimmed.
 - Long press (or right click) on the map: clean this room, add it to the selection, open its settings, go to this point, clean around it.

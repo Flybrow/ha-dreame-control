@@ -2,6 +2,14 @@
 
 ## Non publié
 
+- Deuxième audit, corrections :
+  - Éditeur et cartes : réservés aux administrateurs (message à la place des outils sinon) ; édition abandonnée si la carte change, zones envoyées avec la carte attendue ; sauvegarde avant restauration (modèles compatibles) ; confirmation avant vidange, vidage du réservoir, auto-réparation de la base et sauvegarde de carte ; avertissement avant de quitter un onglet avec des modifications non enregistrées.
+  - Carte : pièces masquées ni dessinées ni cliquables, cadrage sans elles ; trajets avec serpillière reconnus comme nettoyage ; sélection dans un calque séparé et trajet mémorisé (gestes plus fluides) ; la vue ne dérive plus quand la carte s'agrandit, et revient à l'ensemble au changement d'étage ; murs 3D plus coupés aux bords ; gestes corrigés (double-clic, stylet, trois doigts, geste interrompu sur une forme, suppression d'une forme au clic).
+  - Nettoyage : « Reprendre » seulement en pause ou en erreur, et reprend vraiment en erreur ; progression sans pourcentage pour un nettoyage localisé ou un « aller ici ».
+  - Planning : état activé à jour, carte Agenda rafraîchie après un enregistrement, chargement plus rapide ; import de sauvegarde vérifié (liste affichée avant confirmation, programmations reconstruites pour le robot, zones d'un autre robot ou d'une autre carte refusées).
+  - Assist : pièces de la carte sélectionnée seulement ; réponses claires (aucun robot, plusieurs aspirateurs, échec).
+  - Notifications : pas d'alerte pour une erreur déjà présente au démarrage ni au retour d'une indisponibilité.
+  - Divers : bascule depuis Dreame Vacuum reprenable si HA s'arrête au milieu ; robots pas encore chargés écartés, carte rechargée après un rechargement de l'appareil ; « Chargement » au lieu de « Aucun appareil » ; dates dans le fuseau du profil HA ; unités des durées respectées ; pop-up libéré à la fermeture, adapté à l'encoche de l'iPhone, Échap sans effet sous une boîte de dialogue HA ; accessibilité (clavier sur la tuile, rôles, libellés).
 - Modifications de carte plus sûres : refus clair si le robot est hors ligne, une seule modification à la fois (double clic, deux onglets), commande refusée par le robot signalée au lieu d'être annoncée réussie, sauvegarde avant fusion / division attendue jusqu'à son vrai succès.
 - Progression du nettoyage en cours : barre d'avancement et surface restante (carte d'état), pièces terminées cochées, pièce en cours mise en avant sur la carte, pièces hors de la tâche atténuées.
 - Appui long (ou clic droit) sur la carte : nettoyer cette pièce, l'ajouter à la sélection, ouvrir ses réglages, aller à ce point, nettoyer autour.

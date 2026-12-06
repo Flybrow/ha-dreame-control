@@ -42,18 +42,24 @@ export class DcNotificationsCard extends LitElement {
     this.hass
       .callWS<Payload>({ type: `${DOMAIN}/settings/get`, entry_id: this.device.entry_id })
       .then((d) => (this._data = d))
-      .catch((err) => (this._error = errorText(err)));
+      .catch((err) => (this._error = errorText(err, this.hass)));
   }
 
   private async _set(patch: Partial<NotifySettings>): Promise<void> {
     if (!this._data || !this.hass || !this.device) return;
-    const settings = { ...this._data.settings, ...patch };
-    this._data = { ...this._data, settings };
+    const previous = this._data;
+    const settings = { ...previous.settings, ...patch };
+    this._data = { ...previous, settings };
     try {
-      await this.hass.callWS({ type: `${DOMAIN}/settings/set`, entry_id: this.device.entry_id, settings });
+      const saved = await this.hass.callWS<NotifySettings>({ type: `${DOMAIN}/settings/set`, entry_id: this.device.entry_id, settings });
+      // Valeurs réellement enregistrées par le serveur.
+      if (saved && this._data) this._data = { ...this._data, settings: { ...this._data.settings, ...saved } };
       this._error = undefined;
     } catch (err) {
-      this._error = errorText(err);
+      // Refusé : l'affichage revient à l'état enregistré.
+      this._data = previous;
+      this._error = errorText(err, this.hass);
+      this.requestUpdate();
     }
   }
 
@@ -71,7 +77,7 @@ export class DcNotificationsCard extends LitElement {
     if (!d) return this._error ? html`<div class="message error">${this._error}</div>` : nothing;
     const s = d.settings;
     const toggle = (key: "notify_finished" | "notify_error" | "notify_consumable", label: StringKey) =>
-      html`<div class="item"><div class="grow title">${this._t(label)}</div>${renderSwitch(s[key], () => this._set({ [key]: !s[key] }))}</div>`;
+      html`<div class="item"><div class="grow title">${this._t(label)}</div>${renderSwitch(s[key], () => this._set({ [key]: !s[key] }), this._t(label))}</div>`;
     return html`
       <h3 class="block-title">${this._t("notifications_title")}</h3>
       ${d.notify_services.length
@@ -80,7 +86,7 @@ export class DcNotificationsCard extends LitElement {
               ${d.notify_services.map(
                 (n) => html`<div class="item">
                   <div class="grow title">${n.replace(/^mobile_app_/, "").replace(/_/g, " ")}</div>
-                  ${renderSwitch(s.notify_targets.includes(n), () => this._toggleTarget(n))}
+                  ${renderSwitch(s.notify_targets.includes(n), () => this._toggleTarget(n), n.replace(/^mobile_app_/, "").replace(/_/g, " "))}
                 </div>`,
               )}
             </div>`
@@ -93,15 +99,25 @@ export class DcNotificationsCard extends LitElement {
         : nothing}
       <div class="item">
         <div class="grow title">${this._t("todo_list")}</div>
-        <select @change=${(e: Event) => this._set({ todo_entity: (e.target as HTMLSelectElement).value || null })}>
+        <select
+          aria-label=${this._t("todo_list")}
+          .value=${s.todo_entity ?? ""}
+          @change=${(e: Event) => this._set({ todo_entity: (e.target as HTMLSelectElement).value || null })}
+        >
           <option value="" ?selected=${!s.todo_entity}>${this._t("todo_none")}</option>
           ${d.todo_entities.map((id) => html`<option value=${id} ?selected=${s.todo_entity === id}>${this._friendly(id)}</option>`)}
         </select>
       </div>
       <div class="item">
         <div class="grow title">${this._t("wear_threshold")}</div>
-        <select @change=${(e: Event) => this._set({ consumable_threshold: Number((e.target as HTMLSelectElement).value) })}>
-          ${[5, 10, 15, 20, 30].map((v) => html`<option value=${v} ?selected=${s.consumable_threshold === v}>${v} %</option>`)}
+        <select
+          aria-label=${this._t("wear_threshold")}
+          .value=${String(s.consumable_threshold)}
+          @change=${(e: Event) => this._set({ consumable_threshold: Number((e.target as HTMLSelectElement).value) })}
+        >
+          ${[...new Set([5, 10, 15, 20, 30, s.consumable_threshold])]
+            .sort((a, b) => a - b)
+            .map((v) => html`<option value=${v} ?selected=${s.consumable_threshold === v}>${v} %</option>`)}
         </select>
       </div>
       ${this._error ? html`<div class="message error">${this._error}</div>` : nothing}

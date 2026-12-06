@@ -9,6 +9,13 @@ import type { DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 
 export const LABEL_NAME = "Dreame Control";
+
+/** Programmations enregistrées ou supprimées : les vues qui les affichent se rafraîchissent. */
+export const SCHEDULES_CHANGED = "dc-schedules-changed";
+export const notifySchedulesChanged = () => window.dispatchEvent(new Event(SCHEDULES_CHANGED));
+
+/** Identifiant d'automatisation sûr (inséré dans une URL de l'API). */
+export const isSafeId = (id: unknown): id is string => typeof id === "string" && /^[a-z0-9_]+$/.test(id);
 const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
 export type Presence = "any" | "skip" | "wait";
@@ -214,21 +221,25 @@ export const parseConfig = (config: Record<string, any>): SimpleSchedule | undef
 
 /** Toutes les automatisations liées au robot (appareils Dreame Control et Dreame Vacuum). */
 export const listRobotAutomations = async (hass: HomeAssistant, device: DeviceInfo): Promise<RobotAutomation[]> => {
-  const ids = new Set<string>();
-  for (const deviceId of device.device_ids ?? []) {
-    const related = await hass.callWS<Record<string, string[]>>({ type: "search/related", item_type: "device", item_id: deviceId });
-    for (const id of related.automation ?? []) ids.add(id);
-  }
-  const result: RobotAutomation[] = [];
-  for (const entityId of ids) {
+  // Requêtes lancées en parallèle (une par appareil, puis une par automatisation).
+  const related = await Promise.all(
+    (device.device_ids ?? []).map((deviceId) =>
+      hass.callWS<Record<string, string[]>>({ type: "search/related", item_type: "device", item_id: deviceId }),
+    ),
+  );
+  const ids = [...new Set(related.flatMap((r) => r.automation ?? []))];
+  const configs = await Promise.all(
+    ids.map((entityId) =>
+      hass
+        .callWS<{ config: Record<string, any> }>({ type: "automation/config", entity_id: entityId })
+        .then((r) => r.config)
+        .catch(() => undefined),
+    ),
+  );
+  const result: RobotAutomation[] = ids.map((entityId, i) => {
     const state = hass.states[entityId];
-    let config: Record<string, any> | undefined;
-    try {
-      config = (await hass.callWS<{ config: Record<string, any> }>({ type: "automation/config", entity_id: entityId })).config;
-    } catch {
-      config = undefined;
-    }
-    result.push({
+    const config = configs[i];
+    return {
       entityId,
       id: config?.id ?? state?.attributes.id,
       name: state?.attributes.friendly_name ?? config?.alias ?? entityId,
@@ -237,8 +248,8 @@ export const listRobotAutomations = async (hass: HomeAssistant, device: DeviceIn
       config,
       // Sans id (automatisation YAML), l'éditeur simple créerait un doublon : modifiable dans HA seulement.
       simple: config?.id ? parseConfig(config) : undefined,
-    });
-  }
+    };
+  });
   return result.sort((a, b) => (a.simple?.time ?? "99").localeCompare(b.simple?.time ?? "99") || a.name.localeCompare(b.name));
 };
 
@@ -263,13 +274,22 @@ interface RegistryEntry {
   categories?: Record<string, string | null>;
 }
 
-/** Attend l'entrée de registre d'une automatisation qui vient d'être enregistrée. */
-const waitForEntry = async (hass: HomeAssistant, id: string): Promise<RegistryEntry | undefined> => {
+/**
+ * Attend l'entrée de registre d'une automatisation qui vient d'être enregistrée.
+ * L'entité est repérée dans les états à jour (`current`, l'objet hass reçu à l'appel
+ * ne change plus), puis lue seule avec entity_registry/get. Relecture complète du
+ * registre seulement en dernier recours.
+ */
+const waitForEntry = async (hass: HomeAssistant, id: string, current?: () => HomeAssistant | undefined): Promise<RegistryEntry | undefined> => {
   for (let i = 0; i < 20; i++) {
-    // Le registre, pas hass.states : l'objet hass reçu ici n'est jamais mis à jour.
-    const entries = await hass.callWS<RegistryEntry[]>({ type: "config/entity_registry/list" });
-    const found = entries.find((e) => e.platform === "automation" && e.unique_id === id);
-    if (found) return found;
+    const states = (current?.() ?? hass).states;
+    const entityId = Object.keys(states).find((e) => e.startsWith("automation.") && states[e].attributes.id === id);
+    if (entityId) return hass.callWS<RegistryEntry>({ type: "config/entity_registry/get", entity_id: entityId });
+    if (i === 10 || i === 19) {
+      const entries = await hass.callWS<RegistryEntry[]>({ type: "config/entity_registry/list" });
+      const found = entries.find((e) => e.platform === "automation" && e.unique_id === id);
+      if (found) return found;
+    }
     await new Promise((r) => setTimeout(r, 500));
   }
   return undefined;
@@ -280,10 +300,10 @@ const waitForEntry = async (hass: HomeAssistant, id: string): Promise<RegistryEn
  * gardées) et catégorie « Dreame Control » si elle n'en a pas déjà une.
  * @returns message d'erreur si le rangement a échoué (l'automatisation, elle, est enregistrée).
  */
-const organise = async (hass: HomeAssistant, id: string): Promise<string | undefined> => {
+const organise = async (hass: HomeAssistant, id: string, current?: () => HomeAssistant | undefined): Promise<string | undefined> => {
   try {
     const { label, category } = await ensureOrganisation(hass);
-    const entry = await waitForEntry(hass, id);
+    const entry = await waitForEntry(hass, id, current);
     if (!entry) return "automation entity not found";
     const labels = entry.labels ?? [];
     const update: Record<string, unknown> = {};
@@ -304,12 +324,17 @@ const organise = async (hass: HomeAssistant, id: string): Promise<string | undef
  * @returns message si le rangement a échoué ; l'automatisation est enregistrée quand même
  *   (pas d'exception : un nouvel essai créerait un doublon).
  */
-export const saveAutomation = async (hass: HomeAssistant, config: Record<string, unknown>): Promise<string | undefined> => {
-  await hass.callApi("POST", `config/automation/config/${config.id}`, config);
-  return organise(hass, String(config.id));
+export const saveAutomation = async (
+  hass: HomeAssistant,
+  config: Record<string, unknown>,
+  current?: () => HomeAssistant | undefined,
+): Promise<string | undefined> => {
+  await hass.callApi("POST", `config/automation/config/${encodeURIComponent(String(config.id))}`, config);
+  return organise(hass, String(config.id), current);
 };
 
-export const deleteAutomation = (hass: HomeAssistant, id: string) => hass.callApi("DELETE", `config/automation/config/${id}`);
+export const deleteAutomation = (hass: HomeAssistant, id: string) =>
+  hass.callApi("DELETE", `config/automation/config/${encodeURIComponent(id)}`);
 
 export const newAutomationId = () => `dreame_control_${Date.now().toString(36)}`;
 

@@ -10,6 +10,8 @@ import { sectionStyles } from "./styles";
 
 interface Plan {
   available: boolean;
+  /** Bascule interrompue (Home Assistant arrêté au milieu) : à terminer. */
+  resume?: boolean;
   source_title?: string;
   renames?: Array<{ key: string; from: string; to: string }>;
   unmatched?: string[];
@@ -53,7 +55,7 @@ export class DcMigrationCard extends LitElement {
       // Entités renommées : la page recharge la liste des robots.
       this.dispatchEvent(new CustomEvent(DEVICES_CHANGED, { bubbles: true, composed: true }));
     } catch (err) {
-      this._message = { text: this._t("error_prefix", { error: errorText(err) }), error: true };
+      this._message = { text: this._t("error_prefix", { error: errorText(err, this.hass) }), error: true };
     } finally {
       this._busy = false;
     }
@@ -72,7 +74,11 @@ export class DcMigrationCard extends LitElement {
     return html`
       <h3 class="block-title">${this._t("migration_title")}</h3>
       <div class="item" style="flex-direction:column;align-items:stretch">
-        <div class="hint">${this._t("migration_text", { source: plan.source_title ?? "Dreame Vacuum", count: renames.length })}</div>
+        <div class="hint">
+          ${plan.resume
+            ? this._t("migration_resume", { count: renames.length })
+            : this._t("migration_text", { source: plan.source_title ?? "Dreame Vacuum", count: renames.length })}
+        </div>
         <button class="btn" style="align-self:flex-start;margin-top:8px" @click=${() => (this._details = !this._details)}>
           ${this._t(this._details ? "migration_hide" : "migration_show")}
         </button>

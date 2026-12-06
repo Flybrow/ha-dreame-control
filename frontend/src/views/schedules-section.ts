@@ -15,6 +15,7 @@ import {
   mergeConfig,
   newAutomationId,
   newSchedule,
+  notifySchedulesChanged,
   openInHa,
   saveAutomation,
   targetsOf,
@@ -43,8 +44,20 @@ export class DcSchedulesSection extends SectionBase {
   @state() private _rooms: ReadonlySet<number> = EMPTY_SELECTION;
   @state() private _message?: { text: string; error?: boolean };
   @state() private _busy = false;
+  /** Le brouillon ouvert a été modifié (avertissement avant de changer d'onglet). */
+  private _changed = false;
 
   private _loadedFor?: string;
+
+  isDirty(): boolean {
+    return !!this._draft && this._changed;
+  }
+
+  /** État réel de l'automatisation (basculée ailleurs dans HA aussi). */
+  private _enabled(item: RobotAutomation): boolean {
+    const state = this.hass?.states[item.entityId];
+    return state ? state.state === "on" : item.enabled;
+  }
 
   protected willUpdate(): void {
     if (this.hass && this.device && this._loadedFor !== this.device.entry_id) {
@@ -58,7 +71,7 @@ export class DcSchedulesSection extends SectionBase {
       this._items = await listRobotAutomations(this.hass!, this.device!);
     } catch (err) {
       this._items = [];
-      this._message = { text: this.t("error_prefix", { error: errorText(err) }), error: true };
+      this._message = { text: this.t("error_prefix", { error: errorText(err, this.hass) }), error: true };
     }
   }
 
@@ -74,14 +87,17 @@ export class DcSchedulesSection extends SectionBase {
     const next = new Set(this._rooms);
     next.has(detail.room) ? next.delete(detail.room) : next.add(detail.room);
     this._rooms = next;
+    this._changed = true;
   }
 
   onShapeChange(shape: Shape): void {
     this._zones = this._zones.map((z) => (z.id === shape.id ? shape : z));
+    this._changed = true;
   }
 
   onShapeDelete(shape: Shape): void {
     this._zones = this._zones.filter((z) => z.id !== shape.id);
+    this._changed = true;
   }
 
   // --- Édition ------------------------------------------------------------
@@ -90,6 +106,7 @@ export class DcSchedulesSection extends SectionBase {
     this._message = undefined;
     const schedule = item?.simple ? { ...item.simple, days: [...item.simple.days] } : newSchedule();
     this._draft = { schedule, source: item };
+    this._changed = false;
     this._rooms = new Set(schedule.rooms);
     this._zones = schedule.zones.map(
       (p): Shape => ({ id: newShapeId(), kind: "rect", style: "zone", points: p.slice(0, 4) as Shape["points"] }),
@@ -98,12 +115,15 @@ export class DcSchedulesSection extends SectionBase {
 
   private _close(): void {
     this._draft = undefined;
+    this._changed = false;
     this._zones = EMPTY_SHAPES;
     this._rooms = EMPTY_SELECTION;
   }
 
   private _patch(patch: Partial<SimpleSchedule>): void {
-    if (this._draft) this._draft = { ...this._draft, schedule: { ...this._draft.schedule, ...patch } };
+    if (!this._draft) return;
+    this._draft = { ...this._draft, schedule: { ...this._draft.schedule, ...patch } };
+    this._changed = true;
   }
 
   private _toggleDay(day: number): void {
@@ -116,6 +136,7 @@ export class DcSchedulesSection extends SectionBase {
     const [x, y] = this.mapView.centerMm();
     const shift = this._zones.length * 300;
     this._zones = [...this._zones, rectAround(x + shift, y - shift, DEFAULT_ZONE_SIZE, "zone")];
+    this._changed = true;
   }
 
   private async _act(action: () => Promise<unknown>, success?: string): Promise<boolean> {
@@ -126,7 +147,7 @@ export class DcSchedulesSection extends SectionBase {
       if (success) this._message = { text: success };
       return true;
     } catch (err) {
-      this._message = { text: this.t("error_prefix", { error: errorText(err) }), error: true };
+      this._message = { text: this.t("error_prefix", { error: errorText(err, this.hass) }), error: true };
       return false;
     } finally {
       this._busy = false;
@@ -148,9 +169,10 @@ export class DcSchedulesSection extends SectionBase {
     const config = mergeConfig(draft.source?.config, built);
     let warning: string | undefined;
     const ok = await this._act(async () => {
-      warning = await saveAutomation(this.hass!, config);
+      warning = await saveAutomation(this.hass!, config, () => this.hass);
     }, this.t("saved_automation"));
     if (ok) {
+      notifySchedulesChanged();
       this._close();
       await this._reload();
       if (warning) this._message = { text: this.t("category_not_applied", { error: warning }), error: true };
@@ -158,16 +180,18 @@ export class DcSchedulesSection extends SectionBase {
   }
 
   private async _toggle(item: RobotAutomation): Promise<void> {
-    await this._act(() => this.hass!.callService("automation", item.enabled ? "turn_off" : "turn_on", { entity_id: item.entityId }));
+    await this._act(() => this.hass!.callService("automation", this._enabled(item) ? "turn_off" : "turn_on", { entity_id: item.entityId }));
+    notifySchedulesChanged();
     await this._reload();
   }
 
   /** @returns vrai si l'automatisation a été supprimée. */
   private async _delete(item: RobotAutomation): Promise<boolean> {
     if (!item.id || !confirm(this.t("delete_schedule_confirm"))) return false;
-    await this._act(() => deleteAutomation(this.hass!, item.id!));
+    const ok = await this._act(() => deleteAutomation(this.hass!, item.id!));
+    if (ok) notifySchedulesChanged();
     await this._reload();
-    return true;
+    return ok;
   }
 
   private async _run(item: RobotAutomation): Promise<void> {
@@ -203,7 +227,7 @@ export class DcSchedulesSection extends SectionBase {
   private _renderItem(item: RobotAutomation) {
     const s = item.simple;
     return html`<div class="item">
-      ${renderSwitch(item.enabled, () => this._toggle(item), item.name)}
+      ${renderSwitch(this._enabled(item), () => this._toggle(item), item.name)}
       <div class="grow">
         <div class="title">${s ? `${s.time} · ` : ""}${item.name}</div>
         <div class="sub">${s ? this._summary(s) : this.t("advanced_automation")}</div>
@@ -293,7 +317,9 @@ export class DcSchedulesSection extends SectionBase {
             </select>
           </label>`
         : nothing}
-      <label class="check">${renderSwitch(d.notToday, () => this._patch({ notToday: !d.notToday }))} ${this.t("not_today")}</label>
+      ${this.device?.entities.sensor?.cleaning_history
+        ? html`<label class="check">${renderSwitch(d.notToday, () => this._patch({ notToday: !d.notToday }), this.t("not_today"))} ${this.t("not_today")}</label>`
+        : nothing}
       <div class="actions">
         <button
           class="btn primary big"

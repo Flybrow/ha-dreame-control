@@ -7,9 +7,9 @@
 import { guard } from "lit/directives/guard.js";
 import { LitElement, css, html, nothing, svg } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
-import { MapModel, type Polygon, type Pose } from "./model";
+import { isCleaningPath, MapModel, type Polygon, type Pose } from "./model";
 import type { Palette } from "./palette";
-import { renderMap } from "./renderer";
+import { canvasPadding, renderMap, renderSelection } from "./renderer";
 import { robotIcon, chargerIcon } from "./markers";
 import { moveHandle, translate, type Shape } from "./shapes";
 
@@ -103,7 +103,8 @@ export class DcMapView extends LitElement {
   @state() private _gesture = false;
   @state() private _drag?: ShapeDrag & { current: Shape };
 
-  @query("canvas") private _canvas?: HTMLCanvasElement;
+  @query("canvas.base") private _canvas?: HTMLCanvasElement;
+  @query("canvas.selection") private _selectionCanvas?: HTMLCanvasElement;
 
   private _fit = 1;
   private _userMoved = false;
@@ -112,6 +113,10 @@ export class DcMapView extends LitElement {
   private _pinchDist = 0;
   private _resize?: ResizeObserver;
   private _drawnKey = "";
+  private _selectionKey = "";
+  /** Numéro de la palette dessinée : un thème change toutes ses couleurs, pas seulement deux. */
+  private _paletteRef?: Palette;
+  private _paletteSerial = 0;
 
   // Animation du robot entre deux positions reçues (le cloud n'en envoie
   // qu'une toutes les ~2,5 s) : interpolation à la vitesse mesurée.
@@ -137,6 +142,9 @@ export class DcMapView extends LitElement {
     window.clearTimeout(this._holdTimer);
     this._pointers.clear();
     this._touch = undefined;
+    // Mémoire des canvas rendue tout de suite (iOS limite la mémoire totale des canvas).
+    for (const canvas of [this._canvas, this._selectionCanvas]) if (canvas) canvas.width = canvas.height = 0;
+    this._drawnKey = this._selectionKey = "";
   }
 
   /** 1er appui : centre et zoome sur le robot ; 2e appui : vue d'ensemble. */
@@ -174,16 +182,35 @@ export class DcMapView extends LitElement {
     return b ? [b.w * this.model!.scale, b.h * this.model!.scale] : [1, 1];
   }
 
-  private _refit(reset: boolean): void {
-    if (!this.model) return;
+  /** Échelle qui fait tenir toute la carte dans la place disponible. */
+  private _computeFit(): { fit: number; vw: number; vh: number; top: number } {
     const [w, h] = this._stageSize;
-    const quarter = Math.round(this.model.rotation / 90) % 2 !== 0;
+    const quarter = Math.round((this.model?.rotation ?? 0) / 90) % 2 !== 0;
     const [rw, rh] = quarter ? [h, w] : [w, h];
     // Place réservée en haut pour les puces d'état et le bouton de recentrage.
     const top = TOP_RESERVED;
     const vw = this.clientWidth || 1;
     const vh = Math.max(1, (this.clientHeight || 1) - top - this.insetBottom);
-    const fit = Math.min(vw / rw, vh / rh) * 0.92;
+    return { fit: Math.min(vw / rw, vh / rh) * 0.92, vw, vh, top };
+  }
+
+  /**
+   * Cadrage de la carte modifié (elle s'agrandit pendant le nettoyage) alors que
+   * l'utilisateur a zoomé ou déplacé la vue : ce qu'il regarde reste à sa place.
+   */
+  private _keepView(prev: MapModel, model: MapModel): void {
+    const [mx, my] = prev.toMm(prev.bounds.x, prev.bounds.y);
+    const before = this._projectWith(prev, this._matrixFor(prev), mx, my);
+    this._scale *= prev.scale / model.scale;
+    this._fit = this._computeFit().fit;
+    const after = this._projectWith(model, this._matrixFor(model), mx, my);
+    this._tx += before[0] - after[0];
+    this._ty += before[1] - after[1];
+  }
+
+  private _refit(reset: boolean): void {
+    if (!this.model) return;
+    const { fit, vw, vh, top } = this._computeFit();
     if (reset) {
       this._scale = fit;
       this._tx = vw / 2;
@@ -195,17 +222,24 @@ export class DcMapView extends LitElement {
   }
 
   private _matrix(): DOMMatrix {
-    const [w, h] = this._stageSize;
+    return this._matrixFor(this.model);
+  }
+
+  private _matrixFor(model?: MapModel): DOMMatrix {
+    const [w, h] = model ? [model.bounds.w * model.scale, model.bounds.h * model.scale] : [1, 1];
     return new DOMMatrix()
       .translate(this._tx, this._ty)
       .scale(this._scale)
-      .rotate(this.model?.rotation ?? 0)
+      .rotate(model?.rotation ?? 0)
       .translate(-w / 2, -h / 2);
   }
 
   /** mm → coordonnées écran (px dans le composant). */
   private _project(m: DOMMatrix, x: number, y: number): [number, number] {
-    const model = this.model!;
+    return this._projectWith(this.model!, m, x, y);
+  }
+
+  private _projectWith(model: MapModel, m: DOMMatrix, x: number, y: number): [number, number] {
     const [sx, sy] = model.toScreen(x, y);
     const p = m.transformPoint(
       new DOMPoint((sx - model.bounds.x) * model.scale, (sy - model.bounds.y) * model.scale),
@@ -268,7 +302,8 @@ export class DcMapView extends LitElement {
 
   /** Le doigt (ou le verrou) ne déplace pas la carte : seuls les appuis comptent. */
   private _tapOnly(ev: PointerEvent): boolean {
-    return this.locked || (this.cooperative && ev.pointerType === "touch");
+    // Stylet comme doigt : avec touch-action pan-x pan-y, il fait aussi défiler la page.
+    return this.locked || (this.cooperative && (ev.pointerType === "touch" || ev.pointerType === "pen"));
   }
 
   private _showHint(text: string): void {
@@ -342,15 +377,25 @@ export class DcMapView extends LitElement {
   /** Clic droit (souris) : même menu que l'appui long ; le menu du navigateur est évité. */
   private _onContextMenu(ev: MouseEvent): void {
     ev.preventDefault();
+    // Android envoie contextmenu avant la fin du minuteur d'appui long : un seul menu.
+    window.clearTimeout(this._holdTimer);
+    this._tapStart = undefined;
     if (Date.now() - this._held < 1000) return; // appui long tactile déjà traité
+    this._held = Date.now();
     const rect = this.getBoundingClientRect();
     this._hold(this._local(ev), { x: ev.clientX - rect.left, y: ev.clientY - rect.top });
   }
 
   private _onPointerUp(ev: PointerEvent): void {
+    if (!this._pointers.has(ev.pointerId)) return; // déjà relâché (lostpointercapture après pointerup)
     window.clearTimeout(this._holdTimer);
     this._pointers.delete(ev.pointerId);
     if (this._pointers.size === 0) this._gesture = false;
+    // Trois doigts puis deux : écart de référence recalculé, sinon le zoom saute.
+    if (this._pointers.size === 2) {
+      const [a, b] = [...this._pointers.values()];
+      this._pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+    }
     const start = this._tapStart;
     this._tapStart = undefined;
     // Défilement de la page (pointercancel) ou deuxième doigt : pas un appui.
@@ -397,6 +442,10 @@ export class DcMapView extends LitElement {
   /** Textes d'aide (fournis par la vue, traduits). */
   @property({ attribute: false }) hintTouch = "Use two fingers to move the map";
   @property({ attribute: false }) hintWheel = "Ctrl + scroll to zoom the map";
+  /** Libellé accessible des obstacles détectés. */
+  @property({ attribute: false }) obstacleLabel = "Obstacle";
+  /** Libellé accessible de la croix de suppression d'une forme. */
+  @property({ attribute: false }) deleteLabel = "Delete";
 
   // --- Formes éditables ----------------------------------------------------
 
@@ -429,6 +478,8 @@ export class DcMapView extends LitElement {
     if (!drag || drag.pointerId !== ev.pointerId) return;
     ev.stopPropagation();
     this._drag = undefined;
+    // Geste interrompu (défilement, appel entrant…) : la forme reprend sa place.
+    if (ev.type === "pointercancel") return;
     this.dispatchEvent(new CustomEvent("shape-change", { detail: drag.current, bubbles: true, composed: true }));
   }
 
@@ -473,7 +524,8 @@ export class DcMapView extends LitElement {
         }
         return svg`<g>
           ${body}${handle(a, 0)}${handle(b, 1)}
-          <g class="delete" transform="translate(${del[0]} ${del[1]})" @pointerdown=${(ev: PointerEvent) => this._deleteShape(ev, shape)}>
+          <g class="delete" transform="translate(${del[0]} ${del[1]})" role="button" aria-label=${this.deleteLabel}
+            @pointerdown=${(ev: PointerEvent) => ev.stopPropagation()} @click=${(ev: Event) => this._deleteShape(ev, shape)}>
             <circle r="11" /><path d="M-4 -4 L4 4 M4 -4 L-4 4" />
           </g>
         </g>`;
@@ -500,9 +552,23 @@ export class DcMapView extends LitElement {
     if (changed.has("insetBottom") && changed.get("insetBottom") !== undefined && !this._userMoved) this._refit(true);
     if (changed.has("model") && this.model) {
       const prev = changed.get("model") as MapModel | undefined;
-      const sameMap = prev && prev.mapId === this.model.mapId && prev.bounds.w === this.model.bounds.w && prev.bounds.h === this.model.bounds.h;
-      if (!sameMap) this._refit(!this._userMoved || !prev);
-      this._onRobot(this.model, sameMap ? prev : undefined);
+      const model = this.model;
+      const sameMap = !!prev && prev.mapId === model.mapId && prev.rotation === model.rotation;
+      const b = prev?.bounds;
+      const moved =
+        !!prev &&
+        (b!.x !== model.bounds.x || b!.y !== model.bounds.y || b!.w !== model.bounds.w || b!.h !== model.bounds.h ||
+          prev.left !== model.left || prev.top !== model.top || prev.height !== model.height || prev.scale !== model.scale);
+      if (!sameMap) {
+        // Autre carte (autre étage, autre robot) : vue d'ensemble.
+        this._userMoved = false;
+        this._located = false;
+        this._refit(true);
+      } else if (moved) {
+        if (this._userMoved) this._keepView(prev!, model);
+        else this._refit(true);
+      }
+      this._onRobot(model, sameMap ? prev : undefined);
     }
   }
 
@@ -583,11 +649,24 @@ export class DcMapView extends LitElement {
 
   protected updated(): void {
     if (!this.model || !this.palette || !this._canvas) return;
-    // Le canvas n'est redessiné que si les cases, la sélection ou le thème changent.
-    const key = `${this.model.layersKey}:${this.model.rooms.map((r) => r.colorIndex).join(",")}:${[...this.selected].join(",")}:${this.palette.primary}:${this.palette.text}:${this.tilted}`;
-    if (key === this._drawnKey && this._canvas.width > 1) return;
-    this._drawnKey = key;
-    renderMap(this._canvas, this.model, this.palette, this.selected, this.tilted ? WALL_RELIEF_MM / this.model.grid : 0);
+    const relief = this.tilted ? WALL_RELIEF_MM / this.model.grid : 0;
+    // La carte n'est redessinée que si les cases, les couleurs, le thème ou la vue changent ;
+    // la sélection a son propre calque.
+    if (this.palette !== this._paletteRef) {
+      this._paletteRef = this.palette;
+      this._paletteSerial++;
+    }
+    const base = `${this.model.layersKey}:${this._paletteSerial}:${this.tilted}`;
+    const key = `${base}:${this.model.rooms.map((r) => r.colorIndex).join(",")}`;
+    if (key !== this._drawnKey || this._canvas.width <= 1) {
+      this._drawnKey = key;
+      renderMap(this._canvas, this.model, this.palette, relief);
+    }
+    const selectionKey = `${base}:${[...this.selected].join(",")}`;
+    if (this._selectionCanvas && selectionKey !== this._selectionKey) {
+      this._selectionKey = selectionKey;
+      renderSelection(this._selectionCanvas, this.model, this.palette, this.selected, relief);
+    }
   }
 
   private _polygon(points: Polygon): string {
@@ -650,8 +729,15 @@ export class DcMapView extends LitElement {
    * et surface nettoyée en clair dessous. Pendant l'animation, il s'arrête au robot affiché.
    */
   private _renderPath(pt: (x: number, y: number) => string, color: string) {
-    const model = this.model!;
     const pal = this.palette!;
+    // Tracé recalculé seulement si la carte, la partie affichée ou les couleurs changent (pas au zoom).
+    const body = guard([this.model, this._pathShown, color, pal.cleaned, pal.cleanedOpacity], () => this._pathBody(pt, color));
+    return svg`${body}${this._pathTail(pt, color)}`;
+  }
+
+  /** Points du tracé déjà affichés (s'arrête au robot affiché pendant l'animation). */
+  private _pathLines(pt: (x: number, y: number) => string): Array<{ cleaning: boolean; pts: number[][] }> {
+    const model = this.model!;
     let budget = this._pathShown;
     const lines: Array<{ cleaning: boolean; pts: number[][] }> = [];
     for (const line of model.path) {
@@ -659,11 +745,29 @@ export class DcMapView extends LitElement {
       for (let i = 0; i + 1 < line.points.length && budget > 0; i += 2, budget--) {
         pts.push(pt(line.points[i], line.points[i + 1]).split(",").map(Number));
       }
-      if (pts.length) lines.push({ cleaning: line.type === 1, pts });
+      if (pts.length) lines.push({ cleaning: isCleaningPath(line.type), pts });
     }
-    const total = lines.reduce((n, l) => n + l.pts.length, 0);
+    return lines;
+  }
+
+  /** Segment qui relie la fin du tracé au robot pendant son animation. */
+  private _pathTail(pt: (x: number, y: number) => string, color: string) {
+    const pose = this._pose;
+    if (!this._anim || !pose) return nothing;
+    const lines = this._pathLines(pt);
     const lastLine = lines[lines.length - 1];
     const last = lastLine?.pts[lastLine.pts.length - 1];
+    if (!last) return nothing;
+    const [x2, y2] = pt(pose.x, pose.y).split(",");
+    return svg`<line class="tail" x1=${last[0]} y1=${last[1]} x2=${x2} y2=${y2} stroke=${color}
+      stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linecap="round" />`;
+  }
+
+  private _pathBody(pt: (x: number, y: number) => string, color: string) {
+    const model = this.model!;
+    const pal = this.palette!;
+    const lines = this._pathLines(pt);
+    const total = lines.reduce((n, l) => n + l.pts.length, 0);
 
     // Surface nettoyée : traits larges opaques dans un groupe translucide (pas de cumul aux croisements).
     const width = CLEAN_WIDTH_MM / model.grid;
@@ -689,16 +793,7 @@ export class DcMapView extends LitElement {
       index += l.pts.length;
       return out;
     });
-    const pose = this._pose;
-    const tail =
-      this._anim && last && pose
-        ? (() => {
-            const [x2, y2] = pt(pose.x, pose.y).split(",");
-            return svg`<line class="tail" x1=${last[0]} y1=${last[1]} x2=${x2} y2=${y2} stroke=${color}
-              stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linecap="round" />`;
-          })()
-        : nothing;
-    return svg`${cleaned}${strokes}${tail}`;
+    return svg`${cleaned}${strokes}`;
   }
 
   /**
@@ -742,6 +837,7 @@ export class DcMapView extends LitElement {
       const [x, y] = this._project(m, o.x, o.y);
       return html`<button
         class="obstacle ${o.hasPicture ? "photo" : ""}"
+        aria-label=${this.obstacleLabel}
         style="transform:translate(${x}px, ${y}px) translate(-50%, -50%)"
         @pointerdown=${(e: Event) => e.stopPropagation()}
         @click=${() => this.dispatchEvent(new CustomEvent("obstacle-tap", { detail: o, bubbles: true, composed: true }))}
@@ -753,6 +849,9 @@ export class DcMapView extends LitElement {
   render() {
     if (!this.model || !this.palette) return nothing;
     const [w, h] = this._stageSize;
+    // Vue 3D : canvas agrandi d'une marge (relief des murs, épaisseur du plancher).
+    const pad = canvasPadding(this.model, this.tilted ? WALL_RELIEF_MM / this.model.grid : 0);
+    const padStyle = pad ? `inset:-${pad}px;width:calc(100% + ${2 * pad}px);height:calc(100% + ${2 * pad}px)` : "";
     return html`
       <div
         class="viewport ${this._gesture ? "gesture" : ""}"
@@ -760,24 +859,25 @@ export class DcMapView extends LitElement {
         @pointermove=${this._onPointerMove}
         @pointerup=${this._onPointerUp}
         @pointercancel=${this._onPointerUp}
+        @lostpointercapture=${this._onPointerUp}
         @wheel=${this._onWheel}
         @touchstart=${this._touchHandler}
         @touchmove=${this._touchHandler}
         @touchend=${this._touchHandler}
         @touchcancel=${this._touchHandler}
-        @dblclick=${() => !this.locked && this.resetView()}
         @contextmenu=${this._onContextMenu}
       >
         <div class="world" style="transform:${this._tiltMatrix()?.toString() ?? "none"}">
           <div class="stage" style="width:${w}px;height:${h}px;transform:${this._matrix().toString()}">
-            <canvas></canvas>
+            <canvas class="base" style=${padStyle}></canvas>
+            <canvas class="selection" style=${padStyle}></canvas>
             ${this._overlay()}
           </div>
           <div class="markers">${this._markers()}</div>
           ${this._renderShapes()}
         </div>
         <div class="markers labels">${this._labels()}</div>
-        ${this._hint ? html`<div class="hint">${this._hint}</div>` : nothing}
+        <div class="hint-live" aria-live="polite">${this._hint ? html`<div class="hint">${this._hint}</div>` : nothing}</div>
       </div>
     `;
   }
@@ -904,6 +1004,9 @@ export class DcMapView extends LitElement {
     .threshold.impassable {
       stroke: var(--error-color, #db4437);
       stroke-dasharray: none;
+    }
+    .hint-live {
+      display: contents;
     }
     .obstacle {
       position: absolute;

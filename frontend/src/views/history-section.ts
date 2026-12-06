@@ -6,9 +6,11 @@ import { customElement, state } from "lit/decorators.js";
 import { errorText, fetchHistoryMap, roomNamesOf } from "../api";
 import type { StringKey } from "../i18n";
 import { MapModel } from "../map/model";
+import { formatDateTime } from "./format";
 import { historyEntries, type HistoryEntry } from "./history-data";
 import { DEFAULT_MAP_STATE, SectionBase, type MapState } from "./section";
 import { sectionStyles } from "./styles";
+import { onActivateKey } from "./widgets";
 
 type Entry = HistoryEntry;
 
@@ -19,6 +21,10 @@ const STATUS_KEYS: Record<string, StringKey> = {
   spot_cleaning: "hist_spot_cleaning",
   fast_mapping: "hist_fast_mapping",
   cruising: "hist_cruising",
+  cruising_path: "hist_cruising",
+  cruising_point: "hist_cruising",
+  shortcut: "hist_shortcut",
+  summon_clean: "hist_summon_clean",
 };
 
 @customElement("dc-history-section")
@@ -47,8 +53,7 @@ export class DcHistorySection extends SectionBase {
   }
 
   private _date(ts: number): string {
-    const lang = this.hass?.locale?.language ?? this.hass?.language;
-    return new Date(ts * 1000).toLocaleString(lang, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    return formatDateTime(this.hass, ts, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   }
 
   private async _open(entry: Entry): Promise<void> {
@@ -80,7 +85,14 @@ export class DcHistorySection extends SectionBase {
       ${this._error ? html`<div class="message error">${this._error}</div>` : nothing}
       <div class="list">
         ${entries.map(
-          (e) => html`<div class="item clickable ${this._selected === e.index ? "active" : ""}" @click=${() => this._open(e)}>
+          (e) => html`<div
+            class="item clickable ${this._selected === e.index ? "active" : ""}"
+            role="button"
+            tabindex="0"
+            aria-pressed=${this._selected === e.index ? "true" : "false"}
+            @click=${() => this._open(e)}
+            @keydown=${onActivateKey(() => this._open(e))}
+          >
             <div class="grow">
               <div class="title">${this._date(e.timestamp)}</div>
               <div class="sub">${this._status(e.status)} · ${e.duration} · ${e.area}</div>

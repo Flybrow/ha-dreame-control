@@ -7,7 +7,7 @@ import { icon, mdiBroom, mdiBullseye, mdiFan, mdiGamepad, mdiMapMarker, mdiHomeI
 import type { MapTapDetail } from "../map/map-view";
 import { normalized, pointAt, rectAround, type Shape } from "../map/shapes";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
-import { vacuumActions } from "./vacuum-actions";
+import { isAvailable, vacuumActions } from "./vacuum-actions";
 import { sectionStyles } from "./styles";
 import { renderChoice, renderRepeats } from "./widgets";
 import { entityLabel, isUsable } from "./entity-controls";
@@ -82,7 +82,8 @@ export class DcCleanSection extends SectionBase {
   private async _start(): Promise<void> {
     const vac = this.vacuum;
     if (!vac || !this.hass) return;
-    if (vac.state === "paused" || this._mode === "all") {
+    // Même condition que le libellé « Reprendre » : une tâche en pause ou en erreur reprend.
+    if (vac.state === "paused" || vac.state === "error" || this._mode === "all") {
       await callVacuum(this.hass, "start", vac.entity_id);
     } else if (this._mode === "zone" && this._zones.length) {
       await callDreame(this.hass, "vacuum_clean_zone", vac.entity_id, {
@@ -99,18 +100,28 @@ export class DcCleanSection extends SectionBase {
   }
 
   /** Aller à un point ou nettoyer autour (nettoyage localisé). */
-  private _point(spot: boolean): void {
+  @state() private _sending = false;
+
+  private async _point(spot: boolean): Promise<void> {
     const vac = this.vacuum;
     const t = this._target;
-    if (!vac || !t || !this.hass) return;
+    if (!vac || !t || !this.hass || this._sending) return;
     const [x, y] = t.points;
-    if (spot) callDreame(this.hass, "vacuum_clean_spot", vac.entity_id, { points: [[x, y]], repeats: this._repeats });
-    else callDreame(this.hass, "vacuum_goto", vac.entity_id, { x, y });
+    // Pas de double envoi : bouton bloqué jusqu'à la réponse.
+    this._sending = true;
+    try {
+      if (spot) await callDreame(this.hass, "vacuum_clean_spot", vac.entity_id, { points: [[x, y]], repeats: this._repeats });
+      else await callDreame(this.hass, "vacuum_goto", vac.entity_id, { x, y });
+    } catch {
+      // Refus déjà signalé par Home Assistant.
+    } finally {
+      this._sending = false;
+    }
   }
 
   private _call(service: string): void {
     const vac = this.vacuum;
-    if (vac && this.hass) callVacuum(this.hass, service, vac.entity_id);
+    if (vac && this.hass) callVacuum(this.hass, service, vac.entity_id).catch(() => undefined);
   }
 
   /** Modes rapides proposés par le robot (n'apparaissent que s'il les gère). */
@@ -214,15 +225,15 @@ export class DcCleanSection extends SectionBase {
       ${this._mode === "point"
         ? html`<div class="hint center">${this._target ? this.t("point_ready") : this.t("point_hint")}</div>
             <div class="actions" style="flex-wrap:nowrap">
-              <button class="btn primary big" ?disabled=${!this._target} @click=${() => this._point(false)}>${icon(mdiMapMarker, 18)} ${this.t("go_here")}</button>
-              <button class="btn primary big" ?disabled=${!this._target} @click=${() => this._point(true)}>${icon(mdiBullseye, 18)} ${this.t("clean_spot")}</button>
+              <button class="btn primary big" ?disabled=${!this._target || this._sending || !isAvailable(vac)} @click=${() => this._point(false)}>${icon(mdiMapMarker, 18)} ${this.t("go_here")}</button>
+              <button class="btn primary big" ?disabled=${!this._target || this._sending || !isAvailable(vac)} @click=${() => this._point(true)}>${icon(mdiBullseye, 18)} ${this.t("clean_spot")}</button>
             </div>`
         : nothing}
       ${this._mode !== "all" ? renderRepeats(icon(mdiRepeat, 18), this.t("passes"), this._repeats, (n) => (this._repeats = n)) : nothing}
       <div class="actions" style="flex-wrap:nowrap">
         ${actions.main.service === "pause"
           ? html`<button class="btn primary big" ?disabled=${!actions.main.enabled} @click=${() => this._call("pause")}>${icon(mdiPause)} ${this.t("pause")}</button>`
-          : html`<button class="btn primary big" ?disabled=${!ready || !actions.main.enabled} @click=${this._start}>${icon(mdiPlay)} ${startLabel}</button>`}
+          : html`<button class="btn primary big" ?disabled=${!ready || !actions.main.enabled} @click=${() => this._start().catch(() => undefined)}>${icon(mdiPlay)} ${startLabel}</button>`}
         <button class="btn icon-only" title=${this.t("stop")} ?disabled=${!actions.stop.enabled} @click=${() => this._call("stop")}>${icon(mdiStop)}</button>
         ${actions.dock.visible
           ? html`<button class="btn icon-only" title=${this.t("dock")} ?disabled=${!actions.dock.enabled} @click=${() => this._call("return_to_base")}>

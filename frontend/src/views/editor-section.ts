@@ -9,6 +9,7 @@ import {
   callDreame,
   editRooms,
   errorText,
+  isAdmin,
   listHistory,
   restoreSnapshot,
   saveRestrictions,
@@ -23,6 +24,7 @@ import { lineAround, newShapeId, normalized, rectAround, type Shape, type ShapeS
 import { entityLabel, isUsable, renderEntityControl } from "./entity-controls";
 import type { DcMapsPanel, PreviewDetail } from "./maps-panel";
 import "./maps-panel";
+import { formatDateTime } from "./format";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
 import { renderChoice, renderSwitch } from "./widgets";
 import type { StringKey } from "../i18n";
@@ -126,8 +128,24 @@ export class DcEditorSection extends SectionBase {
 
   /** Dernier état envoyé, en attente d'apparaître sur la carte. */
   private _pending?: { data: Restrictions; until: number };
+  /** Carte sur laquelle portent les formes affichées. */
+  private _mapId?: number;
+
+  isDirty(): boolean {
+    return this._dirty;
+  }
 
   protected willUpdate(changed: Map<string, unknown>): void {
+    if (changed.has("model") && this.model && this._mapId !== undefined && this.model.mapId !== this._mapId) {
+      // Autre carte (étage changé, carte choisie) : les modifications en cours portaient
+      // sur l'ancienne, elles ne doivent pas être écrites sur celle-ci.
+      if (this._dirty) this._message = { text: this.t("edit_map_changed"), error: true };
+      this._dirty = false;
+      this._pending = undefined;
+      this._history = undefined;
+      this._shapes = [];
+    }
+    if (changed.has("model") && this.model) this._mapId = this.model.mapId;
     if (changed.has("model") && this.model && !this._dirty) {
       const fromModel = toRestrictions(shapesFromModel(this.model));
       if (this._pending && Date.now() < this._pending.until && !sameRestrictions(fromModel, this._pending.data)) return;
@@ -255,6 +273,7 @@ export class DcEditorSection extends SectionBase {
 
   private async _save(): Promise<void> {
     if (!this.hass || !this.device) return;
+    if (this.model && this._mapId !== this.model.mapId) return;
     const data = toRestrictions(this._shapes);
     const before = this.model ? extrasOf(shapesFromModel(this.model)) : undefined;
     const extras = extrasOf(this._shapes);
@@ -263,7 +282,7 @@ export class DcEditorSection extends SectionBase {
     // Meubles et rideaux : fonction non testée sur un vrai robot, confirmation explicite.
     if ((changed("furnitures") || changed("curtains")) && !confirm(this.t("experimental_confirm"))) return;
     const ok = await this._run(async () => {
-      await saveRestrictions(this.hass!, this.device!.entry_id, data);
+      await saveRestrictions(this.hass!, this.device!.entry_id, data, this._mapId);
       if (vac && changed("furnitures")) await callDreame(this.hass!, "vacuum_set_furniture", vac, { furnitures: extras.furnitures });
       if (vac && changed("curtains")) await callDreame(this.hass!, "vacuum_set_curtain", vac, { curtains: extras.curtains });
       if (vac && before && JSON.stringify(before.carpets) !== JSON.stringify(extras.carpets)) {
@@ -428,7 +447,7 @@ export class DcEditorSection extends SectionBase {
         ${this._cap("segment_visibility")
           ? html`<div class="item">
               <div class="grow title">${this.t("hide_room")}</div>
-              ${renderSwitch(r.hidden, () => this._toggleHidden(room))}
+              ${renderSwitch(r.hidden, () => this._toggleHidden(room), this.t("hide_room"))}
             </div>`
           : nothing}
       </div>
@@ -515,7 +534,6 @@ export class DcEditorSection extends SectionBase {
 
   private _renderHistory() {
     const items = this._history ?? [];
-    const lang = this.hass?.locale?.language ?? this.hass?.language;
     return html`
       <div class="row-label">${this.t("history_title")}</div>
       ${items.length
@@ -523,7 +541,7 @@ export class DcEditorSection extends SectionBase {
             ${items.map(
               (s) => html`<div class="item">
                 <div class="grow">
-                  <div class="title">${new Date(s.ts * 1000).toLocaleString(lang)}</div>
+                  <div class="title">${formatDateTime(this.hass, s.ts, { dateStyle: "medium", timeStyle: "short" })}</div>
                   <div class="sub">
                     ${this.t("history_counts", { no_go: s.data.zones.length, no_mop: s.data.no_mops.length, walls: s.data.walls.length })}
                   </div>
@@ -537,6 +555,8 @@ export class DcEditorSection extends SectionBase {
   }
 
   render() {
+    // Modifier la carte est réservé aux administrateurs (refusé par le serveur sinon).
+    if (!isAdmin(this.hass)) return html`<div class="hint center">${this.t("admin_only")}</div>`;
     const tools: Array<[Tool, string]> = [
       ["no-go", this.t("tool_no_go")],
       ...(this._mopSupported ? [["no-mop", this.t("tool_no_mop")] as [Tool, string]] : []),
@@ -550,7 +570,10 @@ export class DcEditorSection extends SectionBase {
     ];
     return html`<div class="block">
       <div class="segmented">
-        ${tools.map(([t, label]) => html`<button class=${this._tool === t ? "on" : ""} @click=${() => this._setTool(t)}>${label}</button>`)}
+        ${tools.map(
+          ([t, label]) =>
+            html`<button class=${this._tool === t ? "on" : ""} aria-pressed=${this._tool === t ? "true" : "false"} @click=${() => this._setTool(t)}>${label}</button>`,
+        )}
       </div>
       ${this._tool === "maps"
         ? html`<dc-maps-panel

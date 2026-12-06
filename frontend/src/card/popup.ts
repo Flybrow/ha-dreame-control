@@ -16,14 +16,22 @@ export class DcPopup extends LitElement {
   @property() heading = "";
 
   private _onKey = (ev: KeyboardEvent) => {
-    if (ev.key === "Escape") this.close();
+    if (ev.key !== "Escape" || ev.defaultPrevented) return;
+    // Échap dans une boîte de dialogue HA ouverte par-dessus : c'est elle qui se ferme.
+    const active = document.activeElement;
+    if (!ev.composedPath().includes(this) && active && active !== document.body) return;
+    this.close();
   };
+
+  /** Élément qui avait le focus avant l'ouverture (rendu à la fermeture). */
+  private _opener: Element | null = null;
 
   /** Fenêtres ouvertes : la page ne redéfile qu'à la fermeture de la dernière. */
   private static _open = 0;
 
   connectedCallback(): void {
     super.connectedCallback();
+    this._opener = document.activeElement;
     window.addEventListener("keydown", this._onKey);
     if (DcPopup._open++ === 0) document.documentElement.style.overflow = "hidden";
   }
@@ -35,7 +43,16 @@ export class DcPopup extends LitElement {
   }
 
   close(): void {
+    if (!this.isConnected) return;
     this.remove();
+    this.dispatchEvent(new Event("closed"));
+    (this._opener as HTMLElement | null)?.focus?.();
+    this._opener = null;
+  }
+
+  protected firstUpdated(): void {
+    // Focus dans la fenêtre dès l'ouverture (clavier, lecteurs d'écran).
+    this.renderRoot.querySelector<HTMLElement>(".close")?.focus();
   }
 
   render() {
@@ -113,6 +130,10 @@ export class DcPopup extends LitElement {
         width: 100vw;
         height: 100dvh;
         border-radius: 0;
+        /* iPhone : ni sous l'encoche, ni sous la barre d'accueil. */
+        padding-top: env(safe-area-inset-top);
+        padding-bottom: env(safe-area-inset-bottom);
+        box-sizing: border-box;
       }
     }
   `;

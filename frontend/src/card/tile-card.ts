@@ -37,7 +37,8 @@ export interface TileConfig {
 export class DreameControlTileCard extends LitElement {
   @property({ attribute: false }) hass?: HomeAssistant;
   @state() private _config?: TileConfig;
-  private _list = new DevicesController(this);
+  // Robot configuré absent de la liste : liste périmée, rechargée.
+  private _list = new DevicesController(this, () => this._config?.entry_id);
   private _choice = new RobotChoice("tile", () => this.requestUpdate());
   private _popup?: DcPopup;
   @state() private _sending = false;
@@ -91,7 +92,20 @@ export class DreameControlTileCard extends LitElement {
   private _open(): void {
     const device = this._device;
     if (this._popup?.isConnected) return;
-    if (this.hass && device) this._popup = openPopup(this.hass, device, this._config?.name || device.name);
+    if (!this.hass || !device) return;
+    const popup = openPopup(this.hass, device, this._config?.name || device.name);
+    // Fenêtre fermée : plus aucune référence (sinon tout son contenu reste en mémoire).
+    popup.addEventListener("closed", () => {
+      if (this._popup === popup) this._popup = undefined;
+    });
+    this._popup = popup;
+  }
+
+  /** Clavier : Entrée ou Espace sur la tuile ouvre la fenêtre (pas sur ses boutons). */
+  private _onKey(ev: KeyboardEvent): void {
+    if ((ev.key !== "Enter" && ev.key !== " ") || ev.target !== ev.currentTarget) return;
+    ev.preventDefault();
+    this._open();
   }
 
   private _press(ev: Event, service: string, vacuum: string): void {
@@ -137,7 +151,8 @@ export class DreameControlTileCard extends LitElement {
     const device = this._device;
     const id = device && vacuumEntityOf(device);
     const vac = id ? this.hass?.states[id] : undefined;
-    if (!vac) return html`<ha-card class="empty">${this._t(this._devices?.length && !device ? "device_not_found" : "no_device")}</ha-card>`;
+    if (!this._devices) return html`<ha-card class="empty">${this._t("loading")}</ha-card>`;
+    if (!vac) return html`<ha-card class="empty">${this._t(this._devices.length && !device ? "device_not_found" : "no_device")}</ha-card>`;
     const cleaning = vac.state === "cleaning";
     const error = vac.state === "error";
     const actions = vacuumActions(vac);
@@ -149,7 +164,14 @@ export class DreameControlTileCard extends LitElement {
     };
     const buttons = (this._config?.buttons ?? ["start_pause", "stop", "dock", "locate"]).filter((b) => defs[b]?.state.visible);
     return html`
-      <ha-card @click=${this._open} class=${cleaning ? "active" : error ? "error" : ""}>
+      <ha-card
+        role="button"
+        tabindex="0"
+        aria-label=${this._config?.name || device!.name}
+        @click=${this._open}
+        @keydown=${this._onKey}
+        class=${cleaning ? "active" : error ? "error" : ""}
+      >
         <div class="head">
           <div class="badge">${icon(mdiRobotVacuum, 22)}</div>
           <div class="text">
@@ -176,6 +198,10 @@ export class DreameControlTileCard extends LitElement {
   }
 
   static styles = css`
+    ha-card:focus-visible {
+      outline: 2px solid var(--primary-color);
+      outline-offset: 2px;
+    }
     ha-card {
       display: flex;
       flex-direction: column;

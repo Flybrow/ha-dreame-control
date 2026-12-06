@@ -16,8 +16,13 @@ export class DevicesController implements ReactiveController {
   devices?: DeviceInfo[];
   private _loading = false;
   private _loadedAt = 0;
+  private _conn?: HomeAssistant["connection"];
 
-  constructor(private readonly _host: Host) {
+  /** @param _wanted robot configuré (carte) : son absence rend la liste périmée. */
+  constructor(
+    private readonly _host: Host,
+    private readonly _wanted?: () => string | undefined,
+  ) {
     _host.addController(this);
   }
 
@@ -27,13 +32,21 @@ export class DevicesController implements ReactiveController {
 
   hostDisconnected(): void {
     this._host.removeEventListener(DEVICES_CHANGED, this._reload);
+    this._conn?.removeEventListener("ready", this._reload);
+    this._conn = undefined;
   }
 
   hostUpdate(): void {
     const hass = this._host.hass;
     if (hass) watchUpdates(hass);
+    // Reconnexion (redémarrage de HA) : la liste est relue, l'intégration a pu changer.
+    if (hass && this._conn !== hass.connection) {
+      this._conn?.removeEventListener("ready", this._reload);
+      this._conn = hass.connection;
+      this._conn.addEventListener("ready", this._reload);
+    }
     if (!hass || this._loading) return;
-    if (!this.devices || (Date.now() - this._loadedAt > STALE_CHECK && devicesStale(hass, this.devices))) this._load();
+    if (!this.devices || (Date.now() - this._loadedAt > STALE_CHECK && devicesStale(hass, this.devices, this._wanted?.()))) this._load();
   }
 
   private _reload = () => {

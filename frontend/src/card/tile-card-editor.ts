@@ -31,7 +31,16 @@ export class DreameControlTileCardEditor extends LitElement {
     return localize(this.hass, key);
   }
 
+  /** Schéma gardé tant que robots, langue et variante sont les mêmes (sinon ha-form se redessine à chaque hass). */
+  private _schemaCache?: { key: string; schema: unknown[] };
+
   private _schema() {
+    const key = `${this._devices.map((d) => `${d.entry_id}:${d.name}`).join(",")}|${this.hass?.language}|`;
+    if (this._schemaCache?.key !== key) this._schemaCache = { key, schema: this._buildSchema() };
+    return this._schemaCache.schema;
+  }
+
+  private _buildSchema() {
     return [
       ...(this._devices.length > 1
         ? [

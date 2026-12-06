@@ -21,6 +21,7 @@ export interface HomeAssistant {
   states: Record<string, HassEntity>;
   language: string;
   locale?: { language: string; time_zone?: "local" | "server" };
+  user?: { is_admin: boolean };
   config?: { time_zone?: string };
   themes?: { darkMode?: boolean };
   connection: HassConnection;

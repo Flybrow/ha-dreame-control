@@ -41,7 +41,7 @@ in your Home Assistant theme.
 - **History**: every cleaning with **its map and path** on the main map.
 - **Errors**: banner with the explanation, the illustration of the fix and
   actions; AI obstacles with their photo (camera models).
-- English and French.
+- Interface in English, French, German, Spanish, Italian and Dutch.
 
 | Map editor | Schedules | Phone |
 |---|---|---|
@@ -74,7 +74,19 @@ else is touched.
   out the oldest one. Zones and walls are also saved in Home Assistant (30
   versions).
 - **Notifications**: if Dreame Vacuum is installed too, both integrations send
-  notifications; turn them off in the options of one of them.
+  notifications; turn them off in the options of one of them. An error already
+  present when Home Assistant starts is not notified.
+- **Protected map changes**: admins only; refused right away when the robot is
+  offline; one at a time per robot (double click, two tabs); a command refused
+  by the robot is reported as such. If the map changes while editing (another
+  floor), the edit is dropped instead of being written to the wrong map. Before
+  a merge, split or restore, the robot backs up its map when the model supports
+  it (not the D10 Plus).
+- **Voice commands**: only rooms of the selected map are recognised. "Start /
+  stop the vacuum" and "send it home" only work when Home Assistant has a single
+  vacuum.
+- **Backup file**: import lists the schedules before confirming and refuses
+  zones from another robot or another map.
 
 ## Tested
 

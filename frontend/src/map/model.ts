@@ -79,13 +79,17 @@ export interface Pose {
   angle: number;
 }
 
-/** Polyligne de trajet : type (1 aspiration, 2 lavage, 3 mixte) + points en mm. */
+/** Polyligne de trajet : type (1 aspiration, 2 aspiration + serpillière, 3 serpillière ;
+ *  absent = simple déplacement) + points en mm. */
 export interface PathLine {
   type: number;
   points: number[];
 }
 
 export type Polygon = number[][];
+
+/** Trajet de nettoyage (et non simple déplacement). */
+export const isCleaningPath = (type: number | null | undefined): boolean => type === 1 || type === 2 || type === 3;
 
 /** Surface maximale du canvas de la carte (pixels). */
 const MAX_CANVAS_PIXELS = 12_000_000;
@@ -142,6 +146,8 @@ export class MapModel {
   readonly noMop: Polygon[];
   readonly activeAreas: Polygon[];
   readonly activeSegments: number[];
+  /** Points visés par un nettoyage localisé ou un « aller ici » (mm). */
+  readonly activePoints: number[][];
   /** Pièces terminées pendant le nettoyage en cours (si le robot les signale). */
   readonly completedSegments: number[];
   readonly path: PathLine[];
@@ -175,17 +181,21 @@ export class MapModel {
   constructor(raw: RawMap, names: Record<string, string>, robotAtDock = false, wifi = false) {
     const size = raw.size;
     this.empty = !!raw.empty_map || !size || !raw.data;
-    const [left, top, , , width, height, grid, rotation, crop] = size ?? [0, 0, 0, 0, 1, 1, 50, 0, [0, 0, 0, 0]];
+    const [left, top, , , width, height, grid, rotation, crop, visibleCrop] = size ?? [0, 0, 0, 0, 1, 1, 50, 0, [0, 0, 0, 0], null];
+    // Pièces masquées : ni dessinées, ni cliquables, hors du cadrage.
+    const hiddenRooms = new Set((raw.segments ?? []).filter((seg) => seg[10] === false).map((seg) => Number(seg[0])));
     this.left = left;
     this.top = top;
     this.width = width;
     this.height = height;
     this.grid = grid || 50;
     this.rotation = rotation || 0;
-    const [cl, ct, cr, cb] = crop?.length === 4 ? crop : [0, 0, 0, 0];
+    const frame = hiddenRooms.size && visibleCrop?.length === 4 ? visibleCrop : crop;
+    const [cl, ct, cr, cb] = frame?.length === 4 ? frame : [0, 0, 0, 0];
     this.bounds = { x: cl, y: ct, w: Math.max(1, width - cl - cr), h: Math.max(1, height - ct - cb) };
     this.wifi = wifi;
-    this.scale = Math.max(2, Math.min(6, Math.floor(Math.sqrt(MAX_CANVAS_PIXELS / (this.bounds.w * this.bounds.h)))));
+    // Au moins 1 px par case : au-delà de 3 M cases, 2 px dépasseraient la limite.
+    this.scale = Math.max(1, Math.min(6, Math.floor(Math.sqrt(MAX_CANVAS_PIXELS / (this.bounds.w * this.bounds.h)))));
     this.mapId = raw.map_id ?? 0;
     this.frameId = raw.frame_id ?? 0;
     this.docked = !!raw.docked;
@@ -197,18 +207,21 @@ export class MapModel {
       hash = (hash * 31 + Number(key)) | 0;
       for (let i = 0; i < runs.length; i++) hash = (hash * 31 + runs[i]) | 0;
     }
-    this.layersKey = `${width}x${height}:${left},${top}:${hash}`;
+    this.layersKey = `${width}x${height}:${left},${top}:${hash}:${[...hiddenRooms].join(",")}`;
     const cells = new Map<number, number>();
     for (const [key, runs] of Object.entries(raw.data ?? {})) {
       const type = Number(key);
-      this.layers.set(type, runs);
       const room = roomOfPixel(type);
+      if (hiddenRooms.has(room)) continue;
+      this.layers.set(type, runs);
       if (!room) continue;
       for (let i = 0; i + 2 < runs.length; i += 3) {
         cells.set(room, (cells.get(room) ?? 0) + runs[i + 2]);
         const sy = height - 1 - runs[i + 1];
+        // Données hors grille ignorées (fill() avec un début négatif remplirait la fin).
+        if (sy < 0 || sy >= height || runs[i] < 0 || runs[i] >= width) continue;
         const start = sy * width + runs[i];
-        this.roomGrid.fill(room, start, start + runs[i + 2]);
+        this.roomGrid.fill(room, start, Math.min(start + runs[i + 2], (sy + 1) * width));
       }
     }
 
@@ -236,6 +249,7 @@ export class MapModel {
     this.noMop = (raw.no_mop ?? []).map(toPolygon);
     this.activeAreas = (raw.active_areas ?? []).map(toPolygon);
     this.activeSegments = raw.active_segments ?? [];
+    this.activePoints = (raw.active_points ?? []).filter((p) => p.length >= 2);
     this.completedSegments = raw.completed_segments ?? [];
     this.path = (raw.path ?? []).map((line) => ({ type: line[0], points: line.slice(1) }));
     this.obstacles = (raw.obstacles ?? []).map((o) => ({

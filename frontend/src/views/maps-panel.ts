@@ -20,7 +20,12 @@ import {
 import type { HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import { MapModel, type RawMap } from "../map/model";
+import { formatDateTime } from "./format";
 import { sectionStyles } from "./styles";
+import { onActivateKey } from "./widgets";
+
+/** États de l'aspirateur pendant une tâche (restauration et cartographie impossibles). */
+const RUNNING_STATES = ["cleaning", "paused", "returning"];
 
 export interface PreviewDetail {
   model: MapModel;
@@ -75,8 +80,13 @@ export class DcMapsPanel extends LitElement {
 
   private _date(ts: number | null): string {
     if (!ts) return "—";
-    const lang = this.hass?.locale?.language ?? this.hass?.language;
-    return new Date(ts * 1000).toLocaleString(lang, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+    return formatDateTime(this.hass, ts, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  }
+
+  /** Tâche en cours : d'après l'état à jour de l'aspirateur (la liste n'est lue qu'à l'ouverture). */
+  private _running(info: MapsInfo): boolean {
+    const vac = this._vacuum();
+    return vac && vac.state !== "unavailable" ? RUNNING_STATES.includes(vac.state) : info.running;
   }
 
   private _emitPreview(detail: PreviewDetail | undefined): void {
@@ -99,7 +109,8 @@ export class DcMapsPanel extends LitElement {
     this._message = undefined;
     try {
       const ev = await fetchRecoveryMap(this.hass!, this.device!.entry_id, map.map_id, rec.index);
-      if (this._preview?.index !== rec.index) return;
+      // Réponse d'un aperçu déjà remplacé par un autre : ignorée.
+      if (this._preview?.mapId !== map.map_id || this._preview.index !== rec.index) return;
       this._emitPreview({
         model: new MapModel(ev.map, { ...ev.names, ...roomNamesOf(this._vacuum()) }),
         label: `${this._mapName(map)} · ${this._date(rec.ts)}`,
@@ -121,6 +132,7 @@ export class DcMapsPanel extends LitElement {
     this._busy = true;
     try {
       const ev = await this.hass!.callWS<{ map: RawMap; names: Record<string, string> }>({ type: "dreame_control/map/wifi", entry_id: this.device!.entry_id });
+      if (this._preview?.index !== -1) return;
       this._emitPreview({ model: new MapModel(ev.map, ev.names, false, true), label: this._t("wifi_map") });
     } catch (err) {
       this._preview = undefined;
@@ -135,7 +147,15 @@ export class DcMapsPanel extends LitElement {
     this._busy = true;
     this._message = undefined;
     try {
-      await mapAction(this.hass!, this.device!.entry_id, action);
+      try {
+        await mapAction(this.hass!, this.device!.entry_id, action);
+      } catch (err) {
+        // Sauvegarde avant restauration impossible : l'utilisateur décide de continuer ou non.
+        const code = (err as { code?: string }).code;
+        if (action.op !== "restore" || code !== "backup_failed") throw err;
+        if (!confirm(this._t("restore_without_backup_confirm", { error: errorText(err, this.hass) }))) return;
+        await mapAction(this.hass!, this.device!.entry_id, { ...action, skip_backup: true });
+      }
       this._message = { text: success ?? this._t("room_sent") };
       this._renaming = undefined;
       this.clearPreview();
@@ -149,6 +169,7 @@ export class DcMapsPanel extends LitElement {
 
   private _renderMap(map: RobotMap, info: MapsInfo) {
     const name = this._mapName(map);
+    const running = this._running(info);
     return html`
       <div class="item">
         <div class="grow">
@@ -175,7 +196,14 @@ export class DcMapsPanel extends LitElement {
             <div class="list">
               ${map.recovery.map((rec) => {
                 const active = this._preview?.mapId === map.map_id && this._preview.index === rec.index;
-                return html`<div class="item clickable ${active ? "active" : ""}" @click=${() => this._togglePreview(map, rec)}>
+                return html`<div
+                  class="item clickable ${active ? "active" : ""}"
+                  role="button"
+                  tabindex="0"
+                  aria-pressed=${active ? "true" : "false"}
+                  @click=${() => this._togglePreview(map, rec)}
+                  @keydown=${(e: KeyboardEvent) => e.target === e.currentTarget && onActivateKey(() => this._togglePreview(map, rec))(e)}
+                >
                   <div class="grow">
                     <div class="title">${this._date(rec.ts)}</div>
                     <div class="sub">${this._t(rec.type === "original" ? "recovery_original" : rec.type === "edited" ? "recovery_edited" : "recovery_auto")}</div>
@@ -183,7 +211,7 @@ export class DcMapsPanel extends LitElement {
                   ${active
                     ? html`<button
                         class="btn primary"
-                        ?disabled=${this._busy || info.running}
+                        ?disabled=${this._busy || running}
                         @click=${(e: Event) => {
                           e.stopPropagation();
                           this._do({ op: "restore", map_id: map.map_id, index: rec.index }, this._t("restore_map_confirm"), this._t("map_restored"));
@@ -202,16 +230,17 @@ export class DcMapsPanel extends LitElement {
   render() {
     const info = this._info;
     if (!info) return html`<div class="hint center">…</div>`;
+    const running = this._running(info);
     return html`
       <div class="list">${info.maps.map((m) => this._renderMap(m, info))}</div>
-      ${info.running ? html`<div class="hint">${this._t("maps_running")}</div>` : nothing}
+      ${running ? html`<div class="hint">${this._t("maps_running")}</div>` : nothing}
       ${this.device?.capabilities?.wifi_map
         ? html`<button class="btn ${this._preview?.index === -1 ? "primary" : ""}" ?disabled=${this._busy} @click=${this._wifi}>${this._t("wifi_map")}</button>
             ${this._preview?.index === -1 ? html`<div class="hint">${this._t("wifi_legend")}</div>` : nothing}`
         : nothing}
       <button
         class="btn outline"
-        ?disabled=${this._busy || info.running}
+        ?disabled=${this._busy || running}
         @click=${() => this._do({ op: "fast_mapping" }, this._t("fast_mapping_confirm"), this._t("fast_mapping_started"))}
       >
         ${this._t("fast_mapping")}

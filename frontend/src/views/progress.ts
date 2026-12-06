@@ -44,7 +44,8 @@ export class ProgressTracker {
       this._current = undefined;
       return undefined;
     }
-    const zoneTask = model.activeAreas.length > 0;
+    // Zone, nettoyage localisé ou « aller ici » : pas de liste de pièces ni de ratio sur toute la maison.
+    const zoneTask = model.activeAreas.length > 0 || model.activePoints.length > 0;
     const visible = model.rooms.filter((r) => !r.hidden);
     const planned = zoneTask ? [] : model.activeSegments.length ? visible.filter((r) => model.activeSegments.includes(r.id)) : visible;
 
@@ -68,7 +69,7 @@ export class ProgressTracker {
       area: r.area,
       state: r.id === current ? "current" : this._done.has(r.id) ? "done" : "todo",
     }));
-    const total = Math.round(planned.reduce((s, r) => s + r.area, 0));
+    const total = zoneTask ? 0 : Math.round(planned.reduce((s, r) => s + r.area, 0));
     const cleaned = Number(vac!.attributes.cleaned_area ?? 0);
     return { rooms, total, cleaned, ratio: total > 0 ? Math.min(1, cleaned / total) : undefined };
   }

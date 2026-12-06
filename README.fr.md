@@ -47,7 +47,7 @@ Assistant.
   principale.
 - **Erreurs** : bandeau avec l'explication, l'illustration de la solution et des
   actions ; obstacles détectés par l'IA avec leur photo (modèles à caméra).
-- Français et anglais.
+- Interface en français, anglais, allemand, espagnol, italien et néerlandais.
 
 | Éditeur de carte | Planning | Téléphone |
 |---|---|---|
@@ -81,7 +81,20 @@ supprimer Dreame Control, rien d'autre n'est touché.
   sauvegardés dans Home Assistant (30 versions).
 - **Notifications** : si Dreame Vacuum est aussi installé, les deux
   intégrations envoient des notifications ; désactivez-les dans les options de
-  l'une d'elles.
+  l'une d'elles. Une erreur déjà présente au démarrage de Home Assistant n'est
+  pas notifiée.
+- **Modifications de carte protégées** : réservées aux administrateurs ;
+  refusées tout de suite si le robot est hors ligne ; une seule à la fois par
+  robot (double clic, deux onglets) ; une commande refusée par le robot est
+  signalée comme telle. Si la carte change pendant l'édition (autre étage),
+  l'édition est abandonnée plutôt qu'écrite sur la mauvaise carte. Avant une
+  fusion, une division ou une restauration, la carte est sauvegardée par le
+  robot quand le modèle le permet (pas sur le D10 Plus).
+- **Commandes vocales** : seules les pièces de la carte sélectionnée sont
+  reconnues. « Lance / arrête l'aspirateur » et « renvoie-le à la base » ne
+  fonctionnent que s'il n'y a qu'un aspirateur dans Home Assistant.
+- **Sauvegarde dans un fichier** : l'import montre la liste des programmations
+  avant de confirmer et refuse les zones d'un autre robot ou d'une autre carte.
 
 ## Testé
 

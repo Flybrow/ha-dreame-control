@@ -53,6 +53,11 @@ export abstract class SectionBase extends LitElement {
     return this.hass?.formatEntityState?.(obj, state) ?? state ?? obj.state;
   }
 
+  /** Modifications non enregistrées (avertissement avant de changer d'onglet). */
+  isDirty(): boolean {
+    return false;
+  }
+
   /** Ce que la carte doit afficher pour cette section. */
   mapState(): MapState {
     return DEFAULT_MAP_STATE;

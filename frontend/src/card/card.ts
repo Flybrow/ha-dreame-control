@@ -30,7 +30,8 @@ export interface CardConfig {
 export class DreameControlCard extends LitElement {
   @property({ attribute: false }) hass?: HomeAssistant;
   @state() private _config?: CardConfig;
-  private _list = new DevicesController(this);
+  // Robot configuré absent de la liste : liste périmée, rechargée.
+  private _list = new DevicesController(this, () => this._config?.entry_id);
   /** Robot choisi avec le sélecteur (sinon celui de la configuration). */
   private _choice = new RobotChoice("card", () => this.requestUpdate());
 
@@ -72,7 +73,8 @@ export class DreameControlCard extends LitElement {
     const device = this._choice.pick(devices);
     const variant = config?.variant ?? "full";
     const selector = config?.selector !== false && devices.length > 1;
-    if (this._devices && !device) return html`<ha-card class="missing">${localize(this.hass, this._devices.length ? "device_not_found" : "no_device")}</ha-card>`;
+    if (!this._devices) return html`<ha-card class="missing">${localize(this.hass, "loading")}</ha-card>`;
+    if (!device) return html`<ha-card class="missing">${localize(this.hass, this._devices.length ? "device_not_found" : "no_device")}</ha-card>`;
     return html`
       <ha-card style=${config?.height ? `height:${config.height}` : ""}>
         ${selector

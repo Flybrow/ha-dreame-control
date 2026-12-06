@@ -46,10 +46,14 @@ export const loadDevices = async (hass: HomeAssistant, alive: () => boolean): Pr
 export const DEVICES_CHANGED = "dc-devices-changed";
 
 /**
- * Liste des robots périmée : l'aspirateur connu n'existe plus dans HA
- * (entités renommées ailleurs). Il faut la recharger.
+ * Liste des robots périmée, à recharger :
+ * - vide (HA encore en démarrage, intégration pas encore chargée) ;
+ * - le robot demandé (`wanted`) n'y figure pas ;
+ * - un aspirateur connu n'existe plus dans HA (entités renommées ailleurs).
  */
-export const devicesStale = (hass: HomeAssistant, devices: DeviceInfo[]) =>
+export const devicesStale = (hass: HomeAssistant, devices: DeviceInfo[], wanted?: string) =>
+  !devices.length ||
+  (!!wanted && !devices.some((d) => d.entry_id === wanted)) ||
   devices.some((d) => {
     const id = vacuumEntityOf(d);
     return !id || !hass.states[id];
@@ -124,8 +128,14 @@ export interface Snapshot {
   data: Restrictions;
 }
 
-export const saveRestrictions = (hass: HomeAssistant, entryId: string, data: Restrictions) =>
-  hass.callWS<void>({ type: `${DOMAIN}/restrictions/save`, entry_id: entryId, ...data });
+/** @param mapId carte sur laquelle les zones ont été dessinées (refus du serveur si elle a changé). */
+export const saveRestrictions = (hass: HomeAssistant, entryId: string, data: Restrictions, mapId?: number) =>
+  hass.callWS<void>({
+    type: `${DOMAIN}/restrictions/save`,
+    entry_id: entryId,
+    ...data,
+    ...(mapId !== undefined ? { map_id: mapId } : {}),
+  });
 
 export const listHistory = (hass: HomeAssistant, entryId: string) =>
   hass.callWS<Snapshot[]>({ type: `${DOMAIN}/history/list`, entry_id: entryId });
@@ -144,7 +154,17 @@ export const editRooms = (hass: HomeAssistant, entryId: string, edit: RoomEdit, 
 
 /** Message lisible d'une erreur WebSocket. */
 // Refus connus du backend (robot_ops) : message traduit quand hass est fourni.
-const ERROR_KEYS: Record<string, StringKey> = { offline: "error_offline", busy: "error_busy", refused: "error_refused" };
+const ERROR_KEYS: Record<string, StringKey> = {
+  offline: "error_offline",
+  busy: "error_busy",
+  refused: "error_refused",
+  other_map: "error_other_map",
+  recovery_gone: "error_recovery_gone",
+  unauthorized: "admin_only",
+};
+
+/** Utilisateur administrateur (actions de modification réservées par le serveur). */
+export const isAdmin = (hass?: HomeAssistant) => hass?.user?.is_admin !== false;
 
 export const errorText = (err: unknown, hass?: HomeAssistant): string => {
   const key = ERROR_KEYS[(err as { code?: string })?.code ?? ""];
@@ -182,7 +202,7 @@ export const fetchRecoveryMap = (hass: HomeAssistant, entryId: string, mapId: nu
   hass.callWS<MapEvent>({ type: `${DOMAIN}/map/recovery`, entry_id: entryId, map_id: mapId, index });
 
 export type MapAction =
-  | { op: "restore"; map_id: number; index: number }
+  | { op: "restore"; map_id: number; index: number; skip_backup?: boolean }
   | { op: "rename"; map_id: number; name: string }
   | { op: "delete"; map_id: number }
   | { op: "select"; map_id: number }

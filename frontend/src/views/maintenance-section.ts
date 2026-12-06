@@ -5,12 +5,14 @@
 import { html, nothing } from "lit";
 import { customElement } from "lit/decorators.js";
 import { entityLabel, isUsable } from "./entity-controls";
+import { durationMinutes, formatDateTime, WEAR_THRESHOLD } from "./format";
 import { SectionBase } from "./section";
 import { sectionStyles } from "./styles";
 import "./stats-chart";
 
+/** Vert au-dessus de 3 × le seuil d'usure, orange jusqu'au seuil, rouge en dessous (même seuil que les alertes). */
 const levelColor = (pct: number) =>
-  pct > 30 ? "var(--success-color, #43a047)" : pct > 10 ? "var(--warning-color, #ffa600)" : "var(--error-color, #db4437)";
+  pct > WEAR_THRESHOLD * 3 ? "var(--success-color, #43a047)" : pct > WEAR_THRESHOLD ? "var(--warning-color, #ffa600)" : "var(--error-color, #db4437)";
 
 @customElement("dc-maintenance-section")
 export class DcMaintenanceSection extends SectionBase {
@@ -28,7 +30,7 @@ export class DcMaintenanceSection extends SectionBase {
 
   private _reset(prefix: string, label: string): void {
     const id = this._resetButton(prefix);
-    if (id && confirm(this.t("confirm_reset", { name: label }))) this.hass?.callService("button", "press", { entity_id: id });
+    if (id && confirm(this.t("confirm_reset", { name: label }))) this.hass?.callService("button", "press", { entity_id: id }).catch(() => undefined);
   }
 
   private _renderConsumables() {
@@ -52,7 +54,7 @@ export class DcMaintenanceSection extends SectionBase {
           return html`<div class="item">
             <div class="grow">
               <div class="title">${label}</div>
-              <div class="sub">${value} %${time ? ` · ${this.t("hours_left", { hours: time.state })}` : ""}</div>
+              <div class="sub">${value} %${time && durationMinutes(time) !== undefined ? ` · ${this.t("hours_left", { hours: Math.round(durationMinutes(time)! / 60) })}` : ""}</div>
               <div class="bar"><div style="width:${Math.max(0, Math.min(100, value))}%;background:${levelColor(value)}"></div></div>
             </div>
             ${canReset ? html`<button class="btn" @click=${() => this._reset(prefix, label)}>${this.t("reset")}</button>` : nothing}
@@ -67,13 +69,15 @@ export class DcMaintenanceSection extends SectionBase {
     const lang = this.hass?.locale?.language ?? this.hass?.language;
     const area = this._sensor("total_cleaned_area");
     const time = this._sensor("total_cleaning_time");
+    // Unité d'affichage du capteur respectée (minutes par défaut, heures si l'utilisateur l'a changée).
+    const minutes = durationMinutes(time);
     const count = this._sensor("cleaning_count");
     const first = this._sensor("first_cleaning_date");
     const stats = [
       area && { label: this.t("total_area"), value: `${Number(area.state).toLocaleString(lang)} m²` },
-      time && { label: this.t("total_time"), value: `${Math.round(Number(time.state) / 60).toLocaleString(lang)} h` },
+      minutes !== undefined && { label: this.t("total_time"), value: `${Math.round(minutes / 60).toLocaleString(lang)} h` },
       count && { label: this.t("total_count"), value: Number(count.state).toLocaleString(lang) },
-      first && { label: this.t("first_clean"), value: new Date(first.state).toLocaleDateString(lang) },
+      first && { label: this.t("first_clean"), value: formatDateTime(this.hass, new Date(first.state), { dateStyle: "medium" }) },
     ].filter(Boolean) as Array<{ label: string; value: string }>;
     if (!stats.length) return nothing;
     return html`
