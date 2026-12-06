@@ -3,7 +3,8 @@
 
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { fetchDevices, vacuumEntityOf, type DeviceInfo } from "../api";
+import { pickDevice, vacuumEntityOf, type DeviceInfo } from "../api";
+import { DevicesController } from "../devices-controller";
 import type { HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import { icon, mdiHomeImportOutline, mdiMapMarker, mdiPause, mdiPlay, mdiRobotVacuum, mdiStop } from "../icons";
@@ -29,8 +30,15 @@ export interface TileConfig {
 export class DreameControlTileCard extends LitElement {
   @property({ attribute: false }) hass?: HomeAssistant;
   @state() private _config?: TileConfig;
-  @state() private _devices?: DeviceInfo[];
+  private _list = new DevicesController(this);
   private _popup?: DcPopup;
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    // Tableau de bord quitté : la fenêtre ouverte depuis la tuile se ferme aussi.
+    this._popup?.close();
+    this._popup = undefined;
+  }
 
   setConfig(config: TileConfig): void {
     if (!config) throw new Error("Invalid configuration");
@@ -54,19 +62,16 @@ export class DreameControlTileCard extends LitElement {
   }
 
   protected willUpdate(changed: Map<string, unknown>): void {
-    if (this.hass && !this._devices) {
-      this._devices = [];
-      fetchDevices(this.hass)
-        .then((list) => (this._devices = list))
-        .catch(() => (this._devices = []));
-    }
     // La fenêtre ouverte suit l'état de Home Assistant.
     if (changed.has("hass") && this._popup?.isConnected) this._popup.hass = this.hass;
   }
 
+  private get _devices() {
+    return this._list.devices;
+  }
+
   private get _device(): DeviceInfo | undefined {
-    const devices = this._devices ?? [];
-    return devices.find((d) => d.entry_id === this._config?.entry_id) ?? devices[0];
+    return pickDevice(this._devices ?? [], this._config?.entry_id);
   }
 
   private _t(key: StringKey) {
@@ -75,20 +80,21 @@ export class DreameControlTileCard extends LitElement {
 
   private _open(): void {
     const device = this._device;
+    if (this._popup?.isConnected) return;
     if (this.hass && device) this._popup = openPopup(this.hass, device, this._config?.name || device.name);
   }
 
   private _press(ev: Event, button: TileButton, vacuum: string, cleaning: boolean): void {
     ev.stopPropagation();
     const service = { start_pause: cleaning ? "pause" : "start", stop: "stop", dock: "return_to_base", locate: "locate" }[button];
-    this.hass?.callService("vacuum", service, { entity_id: vacuum });
+    this.hass?.callService("vacuum", service, { entity_id: vacuum }).catch(() => undefined);
   }
 
   render() {
     const device = this._device;
     const id = device && vacuumEntityOf(device);
     const vac = id ? this.hass?.states[id] : undefined;
-    if (!vac) return html`<ha-card class="empty">${this._t("no_device")}</ha-card>`;
+    if (!vac) return html`<ha-card class="empty">${this._t(this._devices?.length && !device ? "device_not_found" : "no_device")}</ha-card>`;
     const cleaning = vac.state === "cleaning";
     const error = vac.state === "error";
     const buttons = this._config?.buttons ?? ["start_pause", "stop", "dock", "locate"];

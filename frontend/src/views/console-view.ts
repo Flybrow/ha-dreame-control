@@ -80,7 +80,7 @@ export class DcConsoleView extends ViewBase {
             : nothing}
           <div class="side">
             ${control ? html`<dc-status-card .hass=${this.hass} .device=${this.device}></dc-status-card>` : nothing}
-            ${vac ? this._renderSection() : nothing}
+            ${vac ? this._renderSection() : html`<div class="waiting">${this._t("loading")}</div>`}
             ${control
               ? html`<dc-agenda-card .hass=${this.hass} .device=${this.device}></dc-agenda-card>
                   <dc-care-card .hass=${this.hass} .device=${this.device}></dc-care-card>`
@@ -173,6 +173,11 @@ export class DcConsoleView extends ViewBase {
         width: 100%;
         max-width: 820px;
         justify-self: center;
+      }
+      .waiting {
+        padding: 24px;
+        text-align: center;
+        color: var(--secondary-text-color);
       }
       .side > * {
         flex-shrink: 0;

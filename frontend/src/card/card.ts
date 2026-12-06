@@ -2,7 +2,8 @@
 
 import { LitElement, css, html } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { fetchDevices, type DeviceInfo } from "../api";
+import { pickDevice } from "../api";
+import { DevicesController } from "../devices-controller";
 import type { HomeAssistant } from "../ha-types";
 import { localize } from "../i18n";
 import "../views/vacuum-view";
@@ -25,7 +26,11 @@ export interface CardConfig {
 export class DreameControlCard extends LitElement {
   @property({ attribute: false }) hass?: HomeAssistant;
   @state() private _config?: CardConfig;
-  @state() private _devices?: DeviceInfo[];
+  private _list = new DevicesController(this);
+
+  private get _devices() {
+    return this._list.devices;
+  }
 
   setConfig(config: CardConfig): void {
     if (!config) throw new Error("Invalid configuration");
@@ -54,20 +59,11 @@ export class DreameControlCard extends LitElement {
       : { columns: 6, rows: variant === "map" ? 4 : 5, min_columns: 3, min_rows: 3 };
   }
 
-  protected willUpdate(): void {
-    if (this.hass && !this._devices) {
-      this._devices = [];
-      fetchDevices(this.hass)
-        .then((list) => (this._devices = list))
-        .catch(() => (this._devices = []));
-    }
-  }
-
   render() {
     const config = this._config;
-    const devices = this._devices ?? [];
-    const device = devices.find((d) => d.entry_id === config?.entry_id) ?? devices[0];
+    const device = pickDevice(this._devices ?? [], config?.entry_id);
     const variant = config?.variant ?? "full";
+    if (this._devices && !device) return html`<ha-card class="missing">${localize(this.hass, this._devices.length ? "device_not_found" : "no_device")}</ha-card>`;
     return html`
       <ha-card style=${config?.height ? `height:${config.height}` : ""}>
         <dc-vacuum-view
@@ -83,6 +79,10 @@ export class DreameControlCard extends LitElement {
   }
 
   static styles = css`
+    .missing {
+      padding: 16px;
+      color: var(--secondary-text-color);
+    }
     ha-card {
       display: flex;
       flex-direction: column;

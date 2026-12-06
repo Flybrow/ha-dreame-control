@@ -6,7 +6,7 @@ from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
 
 from custom_components.dreame_control.const import DOMAIN
-from custom_components.dreame_control.control.notifier import Notifier
+from custom_components.dreame_control.control.notifier import EVENT_TASK, Notifier
 from custom_components.dreame_control.control.settings import Settings
 
 MAC = "AA:BB:CC:DD:EE:01"
@@ -19,23 +19,28 @@ async def _setup(hass):
     reg.async_get_or_create("vacuum", DOMAIN, f"{MAC}_{DOMAIN}", config_entry=entry, suggested_object_id="robot")
     reg.async_get_or_create("sensor", DOMAIN, f"{MAC}_cleaned_area", config_entry=entry, suggested_object_id="robot_area")
     reg.async_get_or_create("sensor", DOMAIN, f"{MAC}_filter_left", config_entry=entry, suggested_object_id="robot_filter")
+    reg.async_get_or_create("sensor", DOMAIN, f"{MAC}_drying_left", config_entry=entry, suggested_object_id="robot_drying")
     settings = Settings(hass, entry.entry_id)
     settings.data.update({"notify_targets": ["mobile_app_phone"], "todo_entity": "todo.courses"})
     listeners = []
-    coordinator = SimpleNamespace(async_add_listener=lambda cb: listeners.append(cb) or (lambda: None))
+    coordinator = SimpleNamespace(
+        device=SimpleNamespace(mac=MAC),
+        async_add_listener=lambda cb: listeners.append(cb) or (lambda: None),
+    )
     notifier = Notifier(hass, entry.entry_id, settings)
     notifier.start(coordinator)
     return notifier, listeners
 
 
-async def test_finished_notification(hass):
+async def test_finished_notification_only_when_task_completed(hass):
     notify = async_mock_service(hass, "notify", "mobile_app_phone")
-    notifier, listeners = await _setup(hass)
-    hass.states.async_set("sensor.robot_area", "42")
-    hass.states.async_set("vacuum.robot", "cleaning")
-    listeners[0]()
-    hass.states.async_set("vacuum.robot", "docked")
-    listeners[0]()
+    notifier, _ = await _setup(hass)
+    # Début de tâche, ou autre robot : rien.
+    hass.bus.async_fire(EVENT_TASK, {"entity_id": "vacuum.robot", "completed": False})
+    hass.bus.async_fire(EVENT_TASK, {"entity_id": "vacuum.other", "completed": True})
+    await hass.async_block_till_done()
+    assert not notify
+    hass.bus.async_fire(EVENT_TASK, {"entity_id": "vacuum.robot", "completed": True, "cleaned_area": 42, "cleaning_time": 30})
     await hass.async_block_till_done()
     assert len(notify) == 1
     assert "42" in notify[0].data["message"]
@@ -47,7 +52,9 @@ async def test_consumable_added_once_to_todo(hass):
     todo = async_mock_service(hass, "todo", "add_item")
     notifier, listeners = await _setup(hass)
     hass.states.async_set("vacuum.robot", "docked")
-    hass.states.async_set("sensor.robot_filter", "8", {"friendly_name": "Filtre"})
+    hass.states.async_set("sensor.robot_filter", "8", {"friendly_name": "Filtre", "unit_of_measurement": "%"})
+    # Minutes de séchage restantes : pas un consommable.
+    hass.states.async_set("sensor.robot_drying", "0", {"friendly_name": "Séchage", "unit_of_measurement": "min"})
     listeners[0]()
     listeners[0]()
     await hass.async_block_till_done()

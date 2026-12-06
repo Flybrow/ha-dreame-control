@@ -6,6 +6,7 @@ les états précédents (par appareil) pour pouvoir revenir en arrière.
 
 from __future__ import annotations
 
+import asyncio
 import time
 import uuid
 from typing import Any
@@ -47,11 +48,17 @@ class History:
     def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
         self._store: Store[list[dict[str, Any]]] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.history.{entry_id}")
         self._items: list[dict[str, Any]] | None = None
+        self._lock = asyncio.Lock()
 
     async def _load(self) -> list[dict[str, Any]]:
-        if self._items is None:
-            self._items = await self._store.async_load() or []
+        # Verrou : deux premiers appels simultanés ne doivent pas charger deux listes.
+        async with self._lock:
+            if self._items is None:
+                self._items = await self._store.async_load() or []
         return self._items
+
+    async def async_remove(self) -> None:
+        await self._store.async_remove()
 
     async def async_list(self) -> list[dict[str, Any]]:
         return list(await self._load())
@@ -70,6 +77,11 @@ class History:
         )
         del items[MAX_SNAPSHOTS:]
         await self._store.async_save(items)
+
+
+async def async_remove_history(hass: HomeAssistant, entry_id: str) -> None:
+    history = hass.data.get(f"{DOMAIN}_history", {}).pop(entry_id, None) or History(hass, entry_id)
+    await history.async_remove()
 
 
 def get_history(hass: HomeAssistant, entry_id: str) -> History:

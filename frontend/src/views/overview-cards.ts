@@ -171,6 +171,7 @@ export class DcAgendaCard extends LitElement {
     this._nextAt = Date.now();
     listRobotAutomations(this.hass, this.device)
       .then((items) => {
+        if (this.device?.entry_id !== id) return;
         this._next = items
           .filter((a) => a.enabled && a.simple)
           .map((a) => ({ date: nextOccurrence(a.simple!), name: a.name }))
@@ -234,7 +235,7 @@ export class DcCareCard extends LitElement {
       if (!key.endsWith("_left") || key.endsWith("_time_left")) continue;
       const s = this.hass?.states[id];
       const value = Number(s?.state);
-      if (s && !Number.isNaN(value) && value <= WEAR_ALERT) {
+      if (s?.attributes.unit_of_measurement === "%" && !Number.isNaN(value) && value <= WEAR_ALERT) {
         alerts.push({ text: `${String(s.attributes.friendly_name ?? key).replace(`${this.device?.name} `, "")} · ${value} %`, error: false });
       }
     }

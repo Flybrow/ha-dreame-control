@@ -11,6 +11,7 @@ from homeassistant.core import HomeAssistant, callback
 
 from ..const import CONF_ICON_SET
 from . import editor_api, maps_api, migration
+from .const import DATA_STREAMS
 from .devices import DeviceNotFound, describe_devices, get_coordinator
 from .map_stream import MapStream, build_payload
 
@@ -58,8 +59,22 @@ def ws_subscribe_map(hass: HomeAssistant, connection: websocket_api.ActiveConnec
         # Message déjà sérialisé : on évite de redécoder la carte.
         connection.send_message('{"id":%d,"type":"event","event":%s}' % (msg_id, payload))
 
+    @callback
+    def reload() -> None:
+        # L'appareil est rechargé (options modifiées) : le client doit se réabonner.
+        stop()
+        connection.send_message('{"id":%d,"type":"event","event":{"reload":true}}' % msg_id)
+
+    streams: dict[str, set] = hass.data.setdefault(DATA_STREAMS, {})
     stream = MapStream(hass, coordinator, msg["map_index"], icon_set, send)
-    connection.subscriptions[msg_id] = stream.stop
+
+    @callback
+    def stop() -> None:
+        stream.stop()
+        streams.get(msg["entry_id"], set()).discard(reload)
+
+    streams.setdefault(msg["entry_id"], set()).add(reload)
+    connection.subscriptions[msg_id] = stop
     connection.send_result(msg_id)
     stream.start()
 

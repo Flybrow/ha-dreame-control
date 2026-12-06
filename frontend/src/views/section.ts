@@ -24,6 +24,9 @@ export interface MapState {
 export const EMPTY_SELECTION: ReadonlySet<number> = new Set();
 export const DEFAULT_MAP_STATE: MapState = { shapes: [], selected: EMPTY_SELECTION, hideRestrictions: false };
 
+/** Mêmes formes (les sections recréent parfois le tableau à chaque rendu). */
+const sameShapes = (a: Shape[], b: Shape[]) => a === b || (a.length === b.length && a.every((s, i) => s === b[i]));
+
 export abstract class SectionBase extends LitElement {
   @property({ attribute: false }) hass?: HomeAssistant;
   @property({ attribute: false }) device?: DeviceInfo;
@@ -64,7 +67,7 @@ export abstract class SectionBase extends LitElement {
   protected updated(): void {
     const state = this.mapState();
     const prev = this._lastState;
-    if (prev && prev.shapes === state.shapes && prev.selected === state.selected && prev.hideRestrictions === state.hideRestrictions && prev.override === state.override) {
+    if (prev && sameShapes(prev.shapes, state.shapes) && prev.selected === state.selected && prev.hideRestrictions === state.hideRestrictions && prev.override === state.override) {
       return;
     }
     this._lastState = state;

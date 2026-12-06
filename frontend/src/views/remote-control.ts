@@ -24,8 +24,19 @@ export class DcRemote extends LitElement {
   private _timer?: number;
   private _origin = { x: 0, y: 0 };
 
+  /** Écran éteint ou onglet changé pendant l'appui : on arrête le robot. */
+  private _onHidden = () => {
+    if (document.hidden) this._stop();
+  };
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    document.addEventListener("visibilitychange", this._onHidden);
+  }
+
   disconnectedCallback(): void {
     super.disconnectedCallback();
+    document.removeEventListener("visibilitychange", this._onHidden);
     this._stop();
   }
 
@@ -41,6 +52,8 @@ export class DcRemote extends LitElement {
   }
 
   private _down(ev: PointerEvent): void {
+    // Un seul doigt pilote : un deuxième appui est ignoré.
+    if (this._active || !ev.isPrimary) return;
     const pad = ev.currentTarget as HTMLElement;
     pad.setPointerCapture(ev.pointerId);
     const rect = pad.getBoundingClientRect();
@@ -78,6 +91,7 @@ export class DcRemote extends LitElement {
         @pointerdown=${this._down}
         @pointermove=${this._move}
         @pointerup=${this._stop}
+        @lostpointercapture=${this._stop}
         @pointercancel=${this._stop}
       >
         <span class="arrow up">▲</span><span class="arrow down">▼</span>

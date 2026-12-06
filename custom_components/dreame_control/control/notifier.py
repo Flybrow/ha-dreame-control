@@ -11,13 +11,16 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.entity_registry import EVENT_ENTITY_REGISTRY_UPDATED
 
 from ..const import DOMAIN, LOGGER
+from .devices import entities_of
 from .settings import Settings
 
 ACTION_PREFIX = "DREAME_CONTROL"
 EVENT_ACTION = "mobile_app_notification_action"
+# Envoyé par le backend quand une tâche se termine vraiment (pas un retour recharge).
+EVENT_TASK = f"{DOMAIN}_task_status"
 
 TEXTS = {
     "en": {
@@ -42,33 +45,39 @@ TEXTS = {
     },
 }
 
-CLEANING_STATES = ("cleaning", "returning", "paused")
-
-
 class Notifier:
     def __init__(self, hass: HomeAssistant, entry_id: str, settings: Settings) -> None:
         self._hass = hass
         self._entry_id = entry_id
         self._settings = settings
         self._unsubs: list[CALLBACK_TYPE] = []
-        self._last_state: str | None = None
+        self._mac = ""
+        self._ents: dict[str, dict[str, str]] | None = None
         self._last_error: str | None = None
 
     def _texts(self) -> dict[str, str]:
         return TEXTS.get((self._hass.config.language or "en").split("-")[0], TEXTS["en"])
 
     def _entities(self) -> dict[str, dict[str, str]]:
-        registry = er.async_get(self._hass)
-        out: dict[str, dict[str, str]] = {}
-        for item in er.async_entries_for_config_entry(registry, self._entry_id):
-            key = item.unique_id.split("_", 1)[1] if item.unique_id.count(":") >= 5 else item.unique_id
-            out.setdefault(item.domain, {})[key] = item.entity_id
-        return out
+        # Calculé une fois, puis à chaque changement du registre (renommage, bascule…).
+        if self._ents is None:
+            self._ents = entities_of(self._hass, self._entry_id, self._mac)
+        return self._ents
+
+    def _vacuum(self) -> str | None:
+        return next(iter(self._entities().get("vacuum", {}).values()), None)
 
     @callback
     def start(self, coordinator) -> None:
+        self._mac = coordinator.device.mac if coordinator.device else ""
         self._unsubs.append(coordinator.async_add_listener(self._on_update))
         self._unsubs.append(self._hass.bus.async_listen(EVENT_ACTION, self._on_action))
+        self._unsubs.append(self._hass.bus.async_listen(EVENT_TASK, self._on_task))
+        self._unsubs.append(self._hass.bus.async_listen(EVENT_ENTITY_REGISTRY_UPDATED, self._on_registry))
+
+    @callback
+    def _on_registry(self, _event: Event) -> None:
+        self._ents = None
 
     @callback
     def stop(self) -> None:
@@ -78,25 +87,26 @@ class Notifier:
     # --- Détection ----------------------------------------------------------
 
     @callback
+    def _on_task(self, event: Event) -> None:
+        """Fin de nettoyage (tâche terminée, pas un retour à la base pour recharger)."""
+        if not event.data.get("completed") or not self._settings.data["notify_finished"]:
+            return
+        if event.data.get("entity_id") != self._vacuum():
+            return
+        ents = self._entities()
+        area = event.data.get("cleaned_area") or self._value(ents, "cleaned_area")
+        time = event.data.get("cleaning_time") or self._value(ents, "cleaning_time")
+        camera = ents.get("camera", {}).get("map_map")
+        self._notify(
+            self._texts()["finished"],
+            self._texts()["finished_body"].format(area=area or "?", time=time or "?"),
+            {"image": f"/api/camera_proxy/{camera}"} if camera else {},
+        )
+
+    @callback
     def _on_update(self) -> None:
         ents = self._entities()
-        vacuum = next(iter(ents.get("vacuum", {}).values()), None)
-        state = self._hass.states.get(vacuum) if vacuum else None
-        if state is None:
-            return
         data = self._settings.data
-
-        # Fin de nettoyage : on quitte un état actif pour la base.
-        if self._last_state in CLEANING_STATES and state.state == "docked" and data["notify_finished"]:
-            area = self._value(ents, "cleaned_area")
-            time = self._value(ents, "cleaning_time")
-            camera = ents.get("camera", {}).get("map_map")
-            self._notify(
-                self._texts()["finished"],
-                self._texts()["finished_body"].format(area=area or "?", time=time or "?"),
-                {"image": f"/api/camera_proxy/{camera}"} if camera else {},
-            )
-        self._last_state = state.state
 
         # Erreur : nouvelle erreur signalée par le capteur « error ».
         error_id = ents.get("sensor", {}).get("error")
@@ -132,6 +142,9 @@ class Notifier:
             if not key.endswith("_left") or key.endswith("_time_left"):
                 continue
             state = self._hass.states.get(entity_id)
+            # Usure en % seulement (pas les minutes de séchage « drying_left »).
+            if state is None or state.attributes.get("unit_of_measurement") != "%":
+                continue
             try:
                 value = float(state.state) if state else None
             except ValueError:
@@ -153,9 +166,7 @@ class Notifier:
                 self._notify(t["consumable"].format(name=name, value=int(value)), t["consumable_body"], {})
             if data["todo_entity"]:
                 self._hass.async_create_task(
-                    self._hass.services.async_call(
-                        "todo", "add_item", {"entity_id": data["todo_entity"], "item": t["todo"].format(name=name)}
-                    )
+                    self._safe_call("todo", "add_item", {"entity_id": data["todo_entity"], "item": t["todo"].format(name=name)})
                 )
         if changed:
             self._hass.async_create_task(self._settings.async_save())
@@ -181,7 +192,7 @@ class Notifier:
         action = str(event.data.get("action", ""))
         if not action.startswith(f"{ACTION_PREFIX}_") or not action.endswith(self._entry_id):
             return
-        vacuum = next(iter(self._entities().get("vacuum", {}).values()), None)
+        vacuum = self._vacuum()
         if not vacuum:
             return
         service = "start" if "_RESUME_" in action else "return_to_base" if "_DOCK_" in action else None

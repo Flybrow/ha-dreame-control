@@ -278,10 +278,10 @@ export class DcEditorSection extends SectionBase {
       return;
     }
     if (!this.hass || !this.device) return;
-    await this._run(async () => {
+    const ok = await this._run(async () => {
       this._history = await listHistory(this.hass!, this.device!.entry_id);
     }, "");
-    this._message = undefined;
+    if (ok) this._message = undefined;
   }
 
   private async _restore(snapshot: Snapshot): Promise<void> {
@@ -322,7 +322,15 @@ export class DcEditorSection extends SectionBase {
     if (this._roomAction === "merge" && ids.length === 2) edit = { op: "merge", segments: ids };
     if (this._roomAction === "split" && this._splitLine) edit = { op: "split", segment: ids[0], line: normalized(this._splitLine) };
     if (!edit) return;
-    const ok = await this._run(() => editRooms(this.hass!, this.device!.entry_id, edit!), this.t("room_sent"));
+    const ok = await this._run(async () => {
+      try {
+        await editRooms(this.hass!, this.device!.entry_id, edit!);
+      } catch (err) {
+        // Sauvegarde du robot impossible : l'utilisateur décide de continuer ou non.
+        if ((err as { code?: string }).code !== "backup_failed" || !confirm(this.t("backup_failed_confirm", { error: errorText(err) }))) throw err;
+        await editRooms(this.hass!, this.device!.entry_id, edit!, true);
+      }
+    }, this.t("room_sent"));
     if (ok) {
       this._roomAction = undefined;
       this._splitLine = undefined;

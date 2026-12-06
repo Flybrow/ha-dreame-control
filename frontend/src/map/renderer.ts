@@ -3,9 +3,6 @@
 import { MapModel, PX_CARPET, PX_FLOOR, PX_NEW_SEGMENT, PX_OBSTACLE_WALL, PX_UNKNOWN, PX_WALL, roomOfPixel } from "./model";
 import type { Palette } from "./palette";
 
-/** Pixels de canvas par case : assez pour des contours lisses une fois zoomé. */
-export const RENDER_SCALE = 6;
-
 const colorForType = (
   type: number,
   model: MapModel,
@@ -14,7 +11,7 @@ const colorForType = (
   roomColors: Map<number, number>,
 ): string | null => {
   // Carte Wi-Fi : 10 non couvert → 14 excellent ; le code 2 y désigne les murs.
-  if ([10, 11, 12, 13, 14].some((k) => model.layers.has(k))) {
+  if (model.wifi) {
     const wifi: Record<number, string> = { 2: palette.wall, 10: "#9e9e9e", 11: "#e53935", 12: "#fb8c00", 13: "#c0ca33", 14: "#43a047" };
     return wifi[type] ?? null;
   }
@@ -61,7 +58,7 @@ const toRgba = (color: string): [number, number, number, number] => {
  */
 const drawSmooth = (target: CanvasRenderingContext2D, layers: number[][], model: MapModel, color: string): void => {
   const { x: bx, y: by } = model.bounds;
-  const s = RENDER_SCALE;
+  const s = model.scale;
   // Zone utile de la couche (marge d'une case pour l'interpolation).
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const runs of layers) {
@@ -122,7 +119,7 @@ export const renderMap = (
   selected: ReadonlySet<number>,
 ): void => {
   const { w, h } = model.bounds;
-  const s = RENDER_SCALE;
+  const s = model.scale;
   canvas.width = w * s;
   canvas.height = h * s;
   const ctx = canvas.getContext("2d");
@@ -148,12 +145,14 @@ export const renderMap = (
   const carpet = model.layers.get(PX_CARPET);
   if (carpet) drawCarpet(ctx, carpet, model, palette.carpet);
   if (walls.length) drawSmooth(ctx, walls, model, palette.wall);
+  // Libère la mémoire des canvas de travail (ils gardaient la plus grande image).
+  for (const c of [maskCanvas, bigCanvas]) if (c) c.width = c.height = 0;
 };
 
 /** Tapis : cases rayées en diagonale. */
 const drawCarpet = (ctx: CanvasRenderingContext2D, runs: number[], model: MapModel, color: string) => {
   const { x: bx, y: by } = model.bounds;
-  const s = RENDER_SCALE;
+  const s = model.scale;
   ctx.strokeStyle = color;
   ctx.lineWidth = 1;
   ctx.beginPath();

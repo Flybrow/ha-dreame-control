@@ -17,6 +17,8 @@ BUNDLE_NAME: Final = "dreame-control.js"
 STATIC_URL: Final = f"/{DOMAIN}_static"
 
 DATA_CONTROL: Final = f"{DOMAIN}_control"
+# Flux de carte ouverts, par appareil (prévenus quand l'appareil est rechargé).
+DATA_STREAMS: Final = f"{DOMAIN}_streams"
 
 # Délai entre deux demandes de carte tant qu'un client regarde la carte (s).
 MAP_KEEPALIVE: Final = 60

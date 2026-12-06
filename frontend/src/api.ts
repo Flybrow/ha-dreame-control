@@ -26,6 +26,38 @@ export interface MapEvent {
 export const fetchDevices = (hass: HomeAssistant) =>
   hass.callWS<DeviceInfo[]>({ type: `${DOMAIN}/devices` });
 
+/**
+ * Liste des robots. Si Home Assistant ne répond pas encore (démarrage), nouvel
+ * essai toutes les 10 s tant que `alive()` ; `undefined` si on abandonne.
+ */
+export const loadDevices = async (hass: HomeAssistant, alive: () => boolean): Promise<DeviceInfo[] | undefined> => {
+  for (;;) {
+    try {
+      return await fetchDevices(hass);
+    } catch {
+      await new Promise((r) => setTimeout(r, 10_000));
+      if (!alive()) return undefined;
+    }
+  }
+};
+
+/** Événement envoyé quand les entités d'un robot ont changé (ex. après la bascule). */
+export const DEVICES_CHANGED = "dc-devices-changed";
+
+/**
+ * Liste des robots périmée : l'aspirateur connu n'existe plus dans HA
+ * (entités renommées ailleurs). Il faut la recharger.
+ */
+export const devicesStale = (hass: HomeAssistant, devices: DeviceInfo[]) =>
+  devices.some((d) => {
+    const id = vacuumEntityOf(d);
+    return !id || !hass.states[id];
+  });
+
+/** Robot choisi dans la configuration (le premier si aucun) ; `undefined` s'il n'existe plus. */
+export const pickDevice = (devices: DeviceInfo[], entryId?: string) =>
+  entryId ? devices.find((d) => d.entry_id === entryId) : devices[0];
+
 export const subscribeMap = (
   hass: HomeAssistant,
   entryId: string,
@@ -105,8 +137,9 @@ export type RoomEdit =
   | { op: "split"; segment: number; line: number[] }
   | { op: "rename"; segment: number; name: string };
 
-export const editRooms = (hass: HomeAssistant, entryId: string, edit: RoomEdit) =>
-  hass.callWS<void>({ type: `${DOMAIN}/rooms/edit`, entry_id: entryId, ...edit });
+/** @param skipBackup continuer sans la sauvegarde de carte du robot (après confirmation). */
+export const editRooms = (hass: HomeAssistant, entryId: string, edit: RoomEdit, skipBackup = false) =>
+  hass.callWS<void>({ type: `${DOMAIN}/rooms/edit`, entry_id: entryId, ...edit, ...(skipBackup ? { skip_backup: true } : {}) });
 
 /** Message lisible d'une erreur WebSocket. */
 export const errorText = (err: unknown): string =>

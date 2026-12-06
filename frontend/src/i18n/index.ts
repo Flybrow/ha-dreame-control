@@ -17,7 +17,7 @@ export const localize = (hass: HomeAssistant | undefined, key: StringKey, vars?:
   const lang = (hass?.locale?.language || hass?.language || "en").split("-")[0];
   let text = LANGS[lang]?.[key] ?? en[key];
   if (vars) {
-    for (const [name, value] of Object.entries(vars)) text = text.replace(`{${name}}`, String(value));
+    for (const [name, value] of Object.entries(vars)) text = text.replace(`{${name}}`, () => String(value));
   }
   return text;
 };

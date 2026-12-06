@@ -38,6 +38,7 @@ class MapStream:
         self._rendering = False
         self._pending = False
         self._resources_sent = False
+        self._stopped = False
         self._unsubs: list[CALLBACK_TYPE] = []
 
     @property
@@ -56,6 +57,7 @@ class MapStream:
 
     @callback
     def stop(self) -> None:
+        self._stopped = True
         while self._unsubs:
             self._unsubs.pop()()
 
@@ -63,7 +65,13 @@ class MapStream:
     def _keepalive(self, *_: Any) -> None:
         device = self._device
         if device is not None:
-            self._hass.async_add_executor_job(device.update_map)
+            self._hass.async_create_background_task(self._update_map(device), "dreame_control_map_keepalive")
+
+    async def _update_map(self, device) -> None:
+        try:
+            await self._hass.async_add_executor_job(device.update_map)
+        except Exception as err:  # noqa: BLE001 - le robot répondra au prochain essai
+            LOGGER.debug("Dreame Control : carte non rafraîchie : %s", err)
 
     def _map_data(self):
         device = self._device
@@ -71,6 +79,8 @@ class MapStream:
 
     @callback
     def _on_update(self) -> None:
+        if self._stopped:
+            return
         map_data = self._map_data()
         if map_data is None:
             return
@@ -97,12 +107,14 @@ class MapStream:
                 self._pending = False
                 device = self._device
                 map_data = self._map_data()
-                if device is None or map_data is None:
+                if self._stopped or device is None or map_data is None:
                     return
                 include_resources = not self._resources_sent
                 payload = await self._hass.async_add_executor_job(
                     self._build, device, map_data, include_resources
                 )
+                if self._stopped:
+                    return
                 self._resources_sent = True
                 self._send(payload)
                 if not self._pending:

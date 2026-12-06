@@ -19,16 +19,19 @@ export class DcPopup extends LitElement {
     if (ev.key === "Escape") this.close();
   };
 
+  /** Fenêtres ouvertes : la page ne redéfile qu'à la fermeture de la dernière. */
+  private static _open = 0;
+
   connectedCallback(): void {
     super.connectedCallback();
     window.addEventListener("keydown", this._onKey);
-    document.documentElement.style.overflow = "hidden";
+    if (DcPopup._open++ === 0) document.documentElement.style.overflow = "hidden";
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
     window.removeEventListener("keydown", this._onKey);
-    document.documentElement.style.overflow = "";
+    if (--DcPopup._open === 0) document.documentElement.style.overflow = "";
   }
 
   close(): void {

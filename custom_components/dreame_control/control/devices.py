@@ -21,19 +21,25 @@ def get_coordinator(hass: HomeAssistant, entry_id: str):
     return coordinator
 
 
+def entities_of(hass: HomeAssistant, entry_id: str, mac: str) -> dict[str, dict[str, str]]:
+    """Entités d'un appareil par plateforme, classées par clé (unique_id sans le préfixe MAC)."""
+    registry = er.async_get(hass)
+    prefix = f"{mac}_"
+    entities: dict[str, dict[str, str]] = {}
+    for item in er.async_entries_for_config_entry(registry, entry_id):
+        key = item.unique_id[len(prefix):] if item.unique_id.startswith(prefix) else item.unique_id
+        entities.setdefault(item.domain, {})[key] = item.entity_id
+    return entities
+
+
 def describe_devices(hass: HomeAssistant) -> list[dict[str, Any]]:
     """Liste des appareils avec leurs entités, classées par clé (suffixe de unique_id)."""
-    registry = er.async_get(hass)
     result = []
     for entry_id, coordinator in hass.data.get(DOMAIN, {}).items():
         device = coordinator.device
         if device is None:
             continue
-        prefix = f"{device.mac}_"
-        entities: dict[str, dict[str, str]] = {}
-        for item in er.async_entries_for_config_entry(registry, entry_id):
-            key = item.unique_id[len(prefix):] if item.unique_id.startswith(prefix) else item.unique_id
-            entities.setdefault(item.domain, {})[key] = item.entity_id
+        entities = entities_of(hass, entry_id, device.mac)
         entry = hass.config_entries.async_get_entry(entry_id)
         result.append(
             {

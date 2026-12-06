@@ -213,9 +213,11 @@ const ensureOrganisation = async (hass: HomeAssistant): Promise<{ label: string;
 /** Attend l'entité d'une automatisation qui vient d'être enregistrée. */
 const waitForEntity = async (hass: HomeAssistant, id: string): Promise<string | undefined> => {
   for (let i = 0; i < 20; i++) {
-    const found = Object.values(hass.states).find((s) => s.entity_id.startsWith("automation.") && s.attributes.id === id);
+    // Le registre, pas hass.states : l'objet hass reçu ici n'est jamais mis à jour.
+    const entries = await hass.callWS<Array<{ entity_id: string; platform: string; unique_id: string }>>({ type: "config/entity_registry/list" });
+    const found = entries.find((e) => e.platform === "automation" && e.unique_id === id);
     if (found) return found.entity_id;
-    await new Promise((r) => setTimeout(r, 250));
+    await new Promise((r) => setTimeout(r, 500));
   }
   return undefined;
 };

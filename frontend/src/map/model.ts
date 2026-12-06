@@ -85,6 +85,9 @@ export interface PathLine {
 
 export type Polygon = number[][];
 
+/** Surface maximale du canvas de la carte (pixels). */
+const MAX_CANVAS_PIXELS = 12_000_000;
+
 export const PX_WALL = 255;
 export const PX_FLOOR = 254;
 export const PX_NEW_SEGMENT = 253;
@@ -160,7 +163,12 @@ export class MapModel {
    * @param robotAtDock robot sur sa base selon l'appareil : si la carte n'a pas
    *   de position (robot à l'arrêt, carte restaurée), on le place sur la base.
    */
-  constructor(raw: RawMap, names: Record<string, string>, robotAtDock = false) {
+  /** Carte de couverture Wi-Fi (couleurs de signal au lieu des pièces). */
+  readonly wifi: boolean;
+  /** Pixels de canvas par case : 6 au plus, réduit pour les grandes cartes (limite iOS ~16 Mpx). */
+  readonly scale: number;
+
+  constructor(raw: RawMap, names: Record<string, string>, robotAtDock = false, wifi = false) {
     const size = raw.size;
     this.empty = !!raw.empty_map || !size || !raw.data;
     const [left, top, , , width, height, grid, rotation, crop] = size ?? [0, 0, 0, 0, 1, 1, 50, 0, [0, 0, 0, 0]];
@@ -172,6 +180,8 @@ export class MapModel {
     this.rotation = rotation || 0;
     const [cl, ct, cr, cb] = crop?.length === 4 ? crop : [0, 0, 0, 0];
     this.bounds = { x: cl, y: ct, w: Math.max(1, width - cl - cr), h: Math.max(1, height - ct - cb) };
+    this.wifi = wifi;
+    this.scale = Math.max(2, Math.min(6, Math.floor(Math.sqrt(MAX_CANVAS_PIXELS / (this.bounds.w * this.bounds.h)))));
     this.mapId = raw.map_id ?? 0;
     this.frameId = raw.frame_id ?? 0;
     this.docked = !!raw.docked;

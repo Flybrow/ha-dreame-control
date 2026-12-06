@@ -22,6 +22,16 @@ interface Backup {
   automations: Array<Record<string, unknown>>;
 }
 
+const isList = (v: unknown): v is unknown[] => Array.isArray(v);
+/** Fichier complet et lisible (sinon l'affichage ou la restauration plantent). */
+const validBackup = (d: Partial<Backup> | null): d is Backup =>
+  !!d &&
+  d.format === FORMAT &&
+  isList(d.automations) &&
+  d.automations.every((a) => !!a && typeof a === "object" && typeof a.id === "string") &&
+  isList(d.history ?? []) &&
+  (d.restrictions == null || (isList(d.restrictions.walls) && isList(d.restrictions.zones) && isList(d.restrictions.no_mops)));
+
 const bbox = (p: Polygon) => {
   const xs = p.map((q) => q[0]);
   const ys = p.map((q) => q[1]);
@@ -62,7 +72,7 @@ export class DcBackupCard extends LitElement {
       a.href = URL.createObjectURL(blob);
       a.download = `dreame-control-${this.device.name.replace(/\W+/g, "-").toLowerCase()}-${backup.created.slice(0, 10)}.json`;
       a.click();
-      URL.revokeObjectURL(a.href);
+      window.setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
       this._message = { text: this._t("export_done", { count: automations.length }) };
     } catch (err) {
       this._message = { text: this._t("error_prefix", { error: errorText(err) }), error: true };
@@ -75,8 +85,8 @@ export class DcBackupCard extends LitElement {
     const file = (ev.target as HTMLInputElement).files?.[0];
     if (!file) return;
     try {
-      const data = JSON.parse(await file.text()) as Backup;
-      if (data.format !== FORMAT) throw new Error(this._t("import_invalid"));
+      const data = JSON.parse(await file.text()) as Partial<Backup> | null;
+      if (!validBackup(data)) throw new Error(this._t("import_invalid"));
       this._pending = data;
       this._message = undefined;
     } catch (err) {
@@ -111,6 +121,7 @@ export class DcBackupCard extends LitElement {
       ${p
         ? html`<div class="item" style="flex-direction:column;align-items:stretch;gap:8px">
             <div class="sub">${this._t("import_summary", { date: new Date(p.created).toLocaleString(), device: p.device })}</div>
+            ${p.device !== this.device?.name ? html`<div class="message error">${this._t("import_other_device")}</div>` : nothing}
             <div class="actions">
               ${p.restrictions
                 ? html`<button class="btn" ?disabled=${this._busy} @click=${() => this._restore("restrictions")}>

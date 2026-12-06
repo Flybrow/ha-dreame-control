@@ -121,7 +121,7 @@ export class DcMapsPanel extends LitElement {
     this._busy = true;
     try {
       const ev = await this.hass!.callWS<{ map: RawMap; names: Record<string, string> }>({ type: "dreame_control/map/wifi", entry_id: this.device!.entry_id });
-      this._emitPreview({ model: new MapModel(ev.map, ev.names), label: this._t("wifi_map") });
+      this._emitPreview({ model: new MapModel(ev.map, ev.names, false, true), label: this._t("wifi_map") });
     } catch (err) {
       this._preview = undefined;
       this._message = { text: this._t("error_prefix", { error: errorText(err) }), error: true };

@@ -106,6 +106,8 @@ const hass: HomeAssistant = {
   locale: { language: lang },
   themes: { darkMode: dark },
   connection: {
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
     subscribeMessage: async <T,>(cb: (msg: T) => void) => {
       let step = 0;
       cb({ map: fakeMap(true, step), names: roomNames } as T);

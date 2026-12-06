@@ -2,7 +2,8 @@
 
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { fetchDevices, type DeviceInfo } from "../api";
+import type { DeviceInfo } from "../api";
+import { DevicesController } from "../devices-controller";
 import type { HomeAssistant } from "../ha-types";
 import { localize } from "../i18n";
 import "../views/console-view";
@@ -14,22 +15,18 @@ export class DreameControlPanel extends LitElement {
   @property({ attribute: false }) hass?: HomeAssistant;
   @property({ type: Boolean, reflect: true }) narrow = false;
 
-  @state() private _devices?: DeviceInfo[];
   @state() private _current?: string;
+  private _list = new DevicesController(this);
 
-  protected willUpdate(): void {
-    if (this.hass && !this._devices) this._load();
+  private get _devices(): DeviceInfo[] | undefined {
+    return this._list.devices;
   }
 
-  private async _load(): Promise<void> {
-    this._devices = [];
-    try {
-      this._devices = await fetchDevices(this.hass!);
-    } catch {
-      this._devices = [];
-    }
+  protected willUpdate(): void {
+    const devices = this._devices;
+    if (!devices || devices.some((d) => d.entry_id === this._current)) return;
     const saved = localStorage.getItem(STORAGE_KEY);
-    this._current = this._devices.find((d) => d.entry_id === saved)?.entry_id ?? this._devices[0]?.entry_id;
+    this._current = devices.find((d) => d.entry_id === saved)?.entry_id ?? devices[0]?.entry_id;
   }
 
   private _select(ev: Event): void {

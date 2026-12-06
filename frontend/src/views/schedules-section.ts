@@ -155,10 +155,12 @@ export class DcSchedulesSection extends SectionBase {
     await this._reload();
   }
 
-  private async _delete(item: RobotAutomation): Promise<void> {
-    if (!item.id || !confirm(this.t("delete_schedule_confirm"))) return;
+  /** @returns vrai si l'automatisation a été supprimée. */
+  private async _delete(item: RobotAutomation): Promise<boolean> {
+    if (!item.id || !confirm(this.t("delete_schedule_confirm"))) return false;
     await this._act(() => deleteAutomation(this.hass!, item.id!));
     await this._reload();
+    return true;
   }
 
   private async _run(item: RobotAutomation): Promise<void> {
@@ -298,7 +300,7 @@ export class DcSchedulesSection extends SectionBase {
       ${draft.source?.id
         ? html`<div class="actions">
             <button class="btn" @click=${() => openInHa(draft.source!.id)}>${icon(mdiOpenInNew, 18)} ${this.t("open_in_ha")}</button>
-            <button class="btn danger" @click=${() => this._delete(draft.source!).then(() => this._close())}>${icon(mdiDelete, 18)} ${this.t("delete")}</button>
+            <button class="btn danger" @click=${() => this._delete(draft.source!).then((done) => done && this._close())}>${icon(mdiDelete, 18)} ${this.t("delete")}</button>
           </div>`
         : nothing}
       <div class="hint">${this.t("more_options_in_ha")}</div>

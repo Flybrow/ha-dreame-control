@@ -64,6 +64,11 @@ async def async_load_settings(hass: HomeAssistant, entry_id: str) -> Settings:
     return settings
 
 
+async def async_remove_settings(hass: HomeAssistant, entry_id: str) -> None:
+    hass.data.get(f"{DOMAIN}_settings", {}).pop(entry_id, None)
+    await Store(hass, STORAGE_VERSION, f"{DOMAIN}.settings.{entry_id}").async_remove()
+
+
 @callback
 def register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_settings_get)

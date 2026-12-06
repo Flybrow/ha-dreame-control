@@ -4,11 +4,12 @@
 // matrice unique ; les marqueurs (robot, base, étiquettes) restent à taille
 // fixe et sont placés avec la même matrice pour rester nets.
 
+import { guard } from "lit/directives/guard.js";
 import { LitElement, css, html, nothing, svg } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import { MapModel, type Polygon, type Pose } from "./model";
 import type { Palette } from "./palette";
-import { RENDER_SCALE, renderMap } from "./renderer";
+import { renderMap } from "./renderer";
 import { robotIcon, chargerIcon } from "./markers";
 import { moveHandle, translate, type Shape } from "./shapes";
 
@@ -90,6 +91,9 @@ export class DcMapView extends LitElement {
     super.disconnectedCallback();
     this._resize?.disconnect();
     cancelAnimationFrame(this._raf);
+    window.clearTimeout(this._hintTimer);
+    this._pointers.clear();
+    this._touch = undefined;
   }
 
   /** 1er appui : centre et zoome sur le robot ; 2e appui : vue d'ensemble. */
@@ -124,7 +128,7 @@ export class DcMapView extends LitElement {
 
   private get _stageSize(): [number, number] {
     const b = this.model?.bounds;
-    return b ? [b.w * RENDER_SCALE, b.h * RENDER_SCALE] : [1, 1];
+    return b ? [b.w * this.model!.scale, b.h * this.model!.scale] : [1, 1];
   }
 
   private _refit(reset: boolean): void {
@@ -161,7 +165,7 @@ export class DcMapView extends LitElement {
     const model = this.model!;
     const [sx, sy] = model.toScreen(x, y);
     const p = m.transformPoint(
-      new DOMPoint((sx - model.bounds.x) * RENDER_SCALE, (sy - model.bounds.y) * RENDER_SCALE),
+      new DOMPoint((sx - model.bounds.x) * model.scale, (sy - model.bounds.y) * model.scale),
     );
     return [p.x, p.y];
   }
@@ -170,7 +174,7 @@ export class DcMapView extends LitElement {
   private _unproject(px: number, py: number): [number, number] {
     const model = this.model!;
     const p = this._matrix().inverse().transformPoint(new DOMPoint(px, py));
-    return [p.x / RENDER_SCALE + model.bounds.x, p.y / RENDER_SCALE + model.bounds.y];
+    return [p.x / model.scale + model.bounds.x, p.y / model.scale + model.bounds.y];
   }
 
   // --- Gestes -------------------------------------------------------------
@@ -201,6 +205,7 @@ export class DcMapView extends LitElement {
   }
 
   private _onPointerDown(ev: PointerEvent): void {
+    if (ev.pointerType === "mouse" && ev.button !== 0) return;
     if (!this._tapOnly(ev)) (ev.currentTarget as Element).setPointerCapture(ev.pointerId);
     const p = this._local(ev);
     this._pointers.set(ev.pointerId, p);
@@ -247,6 +252,8 @@ export class DcMapView extends LitElement {
     if (this._pointers.size === 0) this._gesture = false;
     const start = this._tapStart;
     this._tapStart = undefined;
+    // Défilement de la page (pointercancel) ou deuxième doigt : pas un appui.
+    if (ev.type !== "pointerup") return;
     if (!start || !this.model || Date.now() - start.t > 600) return;
     const [sx, sy] = this._unproject(start.x, start.y);
     const detail: MapTapDetail = { room: this.model.roomAt(sx, sy), mm: this.model.toMm(sx, sy) };
@@ -503,6 +510,14 @@ export class DcMapView extends LitElement {
     return svg`
       <svg class="overlay" viewBox="0 0 ${b.w} ${b.h}" preserveAspectRatio="none">
         ${this._renderPath(pt, pal.path)}
+        ${guard([model, this.hideRestrictions], () => this._staticOverlay(pt))}
+      </svg>`;
+  }
+
+  /** Zones, murs, meubles… : recalculés seulement quand la carte change (pas pendant un zoom). */
+  private _staticOverlay(pt: (x: number, y: number) => string) {
+    const model = this.model!;
+    return svg`
         ${(model.carpets ?? []).map((p) => svg`<polygon points=${this._polygon(p)} class="carpet" />`)}
         ${model.ramps.map((p) => svg`<polygon points=${this._polygon(p)} class="ramp" />`)}
         ${model.furnitures.map((f) => {
@@ -526,8 +541,7 @@ export class DcMapView extends LitElement {
         ${(this.hideRestrictions ? [] : model.walls).map(([x0, y0, x1, y1]) => {
           const [a, c] = [pt(x0, y0).split(","), pt(x1, y1).split(",")];
           return svg`<line x1=${a[0]} y1=${a[1]} x2=${c[0]} y2=${c[1]} class="wall" />`;
-        })}
-      </svg>`;
+        })}`;
   }
 
   /** Tracé du robot ; pendant l'animation, il s'arrête au robot affiché. */

@@ -82,10 +82,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload Dreame Vacuum config entry."""
-    from .control import async_unload_entry_control
-
-    async_unload_entry_control(hass, entry)
     if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        from .control import async_unload_entry_control
+
+        async_unload_entry_control(hass, entry)
         coordinator: DreameVacuumDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
         if coordinator._unsub_dispatcher:
             coordinator._unsub_dispatcher()
@@ -103,6 +103,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Handle removal of a Dreame Vacuum config entry."""
+    from .control import async_remove_entry_control
+
+    await async_remove_entry_control(hass, entry)
     if frontend is not None:
         await frontend.remove(hass, entry)
 

@@ -20,8 +20,14 @@ export class DcMaintenanceSection extends SectionBase {
     return isUsable(obj) ? obj : undefined;
   }
 
+  /** Bouton de remise à zéro (ex. capteur « sensor_dirty » → bouton « reset_sensor »). */
+  private _resetButton(prefix: string): string | undefined {
+    const buttons = this.device?.entities.button ?? {};
+    return buttons[`reset_${prefix}`] ?? buttons[`reset_${prefix.replace(/_dirty$/, "")}`];
+  }
+
   private _reset(prefix: string, label: string): void {
-    const id = this.device?.entities.button?.[`reset_${prefix}`];
+    const id = this._resetButton(prefix);
     if (id && confirm(this.t("confirm_reset", { name: label }))) this.hass?.callService("button", "press", { entity_id: id });
   }
 
@@ -32,7 +38,8 @@ export class DcMaintenanceSection extends SectionBase {
       .map((k) => k.slice(0, -"_left".length));
     const items = prefixes
       .map((prefix) => ({ prefix, pct: this._sensor(`${prefix}_left`), time: this._sensor(`${prefix}_time_left`) }))
-      .filter((c) => c.pct);
+      // Seulement l'usure en % (pas les minutes de séchage « drying_left »).
+      .filter((c) => c.pct?.attributes.unit_of_measurement === "%");
     if (!items.length) return nothing;
     return html`
       <div class="block">
@@ -41,7 +48,7 @@ export class DcMaintenanceSection extends SectionBase {
         ${items.map(({ prefix, pct, time }) => {
           const value = Number(pct!.state);
           const label = entityLabel(pct!, this.device?.name);
-          const canReset = !!this.device?.entities.button?.[`reset_${prefix}`];
+          const canReset = !!this._resetButton(prefix);
           return html`<div class="item">
             <div class="grow">
               <div class="title">${label}</div>

@@ -13,6 +13,8 @@ export interface HassConnection {
     callback: (msg: T) => void,
     msg: Record<string, unknown>,
   ): Promise<() => Promise<void>>;
+  addEventListener(event: "ready" | "disconnected", cb: () => void): void;
+  removeEventListener(event: "ready" | "disconnected", cb: () => void): void;
 }
 
 export interface HomeAssistant {

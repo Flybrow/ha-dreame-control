@@ -3,7 +3,7 @@
 
 import { LitElement, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { DOMAIN, errorText, type DeviceInfo } from "../api";
+import { DEVICES_CHANGED, DOMAIN, errorText, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import { sectionStyles } from "./styles";
@@ -50,6 +50,8 @@ export class DcMigrationCard extends LitElement {
       });
       this._message = { text: this._t("migration_done", { count: res.renamed, failed: res.failed.length }) };
       this._plan = { available: false };
+      // Entités renommées : la page recharge la liste des robots.
+      this.dispatchEvent(new CustomEvent(DEVICES_CHANGED, { bubbles: true, composed: true }));
     } catch (err) {
       this._message = { text: this._t("error_prefix", { error: errorText(err) }), error: true };
     } finally {

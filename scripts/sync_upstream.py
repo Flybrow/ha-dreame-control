@@ -126,12 +126,22 @@ def patch_init() -> None:
             "    await async_setup_entry_control(hass, entry)\n",
             "__init__.py",
         )
+        # Après le déchargement des plateformes : si celui-ci échoue, l'appareil reste complet.
         t = replace_once(
             t,
-            '    """Unload Dreame Vacuum config entry."""\n',
-            '    """Unload Dreame Vacuum config entry."""\n'
-            "    from .control import async_unload_entry_control\n\n"
-            "    async_unload_entry_control(hass, entry)\n",
+            "    if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):\n",
+            "    if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):\n"
+            "        from .control import async_unload_entry_control\n\n"
+            "        async_unload_entry_control(hass, entry)\n",
+            "__init__.py",
+        )
+        # Appareil supprimé : réglages et historique Dreame Control supprimés aussi.
+        t = replace_once(
+            t,
+            '    """Handle removal of a Dreame Vacuum config entry."""\n',
+            '    """Handle removal of a Dreame Vacuum config entry."""\n'
+            "    from .control import async_remove_entry_control\n\n"
+            "    await async_remove_entry_control(hass, entry)\n",
             "__init__.py",
         )
         return t

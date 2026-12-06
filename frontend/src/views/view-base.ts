@@ -24,6 +24,10 @@ import { SECTIONS, type Section } from "./sections";
 import "./settings-section";
 import "./temp-map-banner";
 
+/** Nouvel essai d'abonnement à la carte : 2 s, puis de plus en plus espacé (1 min max). */
+const RETRY_MIN = 2000;
+const RETRY_MAX = 60000;
+
 export abstract class ViewBase extends LitElement {
   @property({ attribute: false }) hass?: HomeAssistant;
   @property({ attribute: false }) device?: DeviceInfo;
@@ -45,9 +49,20 @@ export abstract class ViewBase extends LitElement {
 
   private _unsub?: Promise<() => Promise<void>>;
   private _subscribedTo?: string;
+  /** Numéro d'abonnement : les messages d'un ancien abonnement sont ignorés. */
+  private _gen = 0;
+  private _retryTimer?: number;
+  private _retryDelay = RETRY_MIN;
+  private _conn?: HomeAssistant["connection"];
+  /** Reconnexion (redémarrage de HA) : on se réabonne, l'intégration peut avoir rechargé. */
+  private _onReady = () => {
+    window.clearTimeout(this._retryTimer);
+    this._retryDelay = RETRY_MIN;
+    this._retryTimer = window.setTimeout(() => this._subscribe(true), 1000);
+  };
   private _themeKey = "";
-  /** Section affichée : même instance tant que l'onglet ne change pas. */
-  private _sectionCache?: { tag: string; el: SectionBase };
+  /** Section affichée : même instance tant que l'onglet et le robot ne changent pas. */
+  private _sectionCache?: { key: string; el: SectionBase };
 
   protected _t(key: StringKey, vars?: Record<string, string | number>) {
     return localize(this.hass, key, vars);
@@ -61,12 +76,18 @@ export abstract class ViewBase extends LitElement {
   disconnectedCallback(): void {
     super.disconnectedCallback();
     this._unsubscribe();
+    window.clearTimeout(this._retryTimer);
+    this._conn?.removeEventListener("ready", this._onReady);
+    this._conn = undefined;
   }
 
   protected willUpdate(changed: Map<string, unknown>): void {
-    if (changed.has("device") || (changed.has("hass") && !this._subscribedTo)) this._subscribe();
+    if (changed.has("device")) this._subscribe();
+    else if (changed.has("hass") && !this._unsub && this._retryTimer === undefined) this._subscribe();
     if (changed.has("hass") && this.hass) {
-      const key = `${this.hass.themes?.darkMode}:${(this.hass.themes as { theme?: string } | undefined)?.theme}`;
+      const themes = this.hass.themes as { darkMode?: boolean; theme?: string } | undefined;
+      const selected = (this.hass as { selectedTheme?: { theme?: string; dark?: boolean } }).selectedTheme;
+      const key = `${themes?.darkMode}:${themes?.theme}:${selected?.theme}:${selected?.dark}`;
       if (key !== this._themeKey) {
         this._themeKey = key;
         this._palette = readPalette(this, !!this.hass.themes?.darkMode);
@@ -90,27 +111,51 @@ export abstract class ViewBase extends LitElement {
     localStorage.setItem(this._lockKey, this._locked ? "1" : "0");
   }
 
-  private _subscribe(): void {
+  /** @param retry nouvel essai pour le même robot : la dernière carte reste affichée. */
+  private _subscribe(retry = false): void {
+    window.clearTimeout(this._retryTimer);
+    this._retryTimer = undefined;
     if (!this.hass || !this.device || !this.isConnected) return;
-    if (this._subscribedTo === this.device.entry_id) return;
+    const entry = this.device.entry_id;
+    if (!retry && this._subscribedTo === entry && this._unsub) return;
+    if (this._conn !== this.hass.connection) {
+      this._conn?.removeEventListener("ready", this._onReady);
+      this._conn = this.hass.connection;
+      this._conn.addEventListener("ready", this._onReady);
+    }
+    const sameRobot = this._subscribedTo === entry;
     this._unsubscribe();
-    this._subscribedTo = this.device.entry_id;
-    this._locked = localStorage.getItem(this._lockKey) === "1";
-    this._model = undefined;
-    this._error = false;
-    this._unsub = subscribeMap(this.hass, this.device.entry_id, 0, (ev: MapEvent) => {
+    this._subscribedTo = entry;
+    if (!sameRobot) {
+      this._locked = localStorage.getItem(this._lockKey) === "1";
+      this._model = undefined;
+      this._obstacle = undefined;
+      this._error = false;
+      this._retryDelay = RETRY_MIN;
+    }
+    const gen = ++this._gen;
+    const unsub = subscribeMap(this.hass, entry, 0, (ev: MapEvent) => {
+      if (gen !== this._gen) return;
+      // L'intégration a été rechargée : le flux d'origine est terminé.
+      if ((ev as { reload?: boolean }).reload) return this._onReady();
+      this._error = false;
+      this._retryDelay = RETRY_MIN;
       this._model = new MapModel(ev.map, { ...ev.names, ...roomNamesOf(this._vacuum) }, this._vacuum?.state === "docked");
     });
-    this._unsub.catch(() => {
-      this._error = true;
-      this._subscribedTo = undefined;
+    this._unsub = unsub;
+    unsub.catch(() => {
+      if (gen !== this._gen) return;
+      this._unsub = undefined;
+      this._error = !this._model;
+      this._retryTimer = window.setTimeout(() => this._subscribe(true), this._retryDelay);
+      this._retryDelay = Math.min(this._retryDelay * 2, RETRY_MAX);
     });
   }
 
   private _unsubscribe(): void {
     const unsub = this._unsub;
     this._unsub = undefined;
-    this._subscribedTo = undefined;
+    this._gen++;
     unsub?.then((fn) => fn()).catch(() => undefined);
   }
 
@@ -145,10 +190,12 @@ export abstract class ViewBase extends LitElement {
     const sections = this._sections;
     if (!sections.some((s) => s.id === this._section)) this._section = sections[0].id;
     const { tag } = sections.find((s) => s.id === this._section)!;
-    if (this._sectionCache?.tag !== tag) {
+    // Un autre robot : nouvelle section, pour ne rien garder (sélections, brouillons) de l'ancien.
+    const key = `${tag}:${this.device?.entry_id}`;
+    if (this._sectionCache?.key !== key) {
       const fresh = document.createElement(tag) as SectionBase;
       fresh.classList.add("section");
-      this._sectionCache = { tag, el: fresh };
+      this._sectionCache = { key, el: fresh };
     }
     const el = this._sectionCache.el;
     const look = this._sectionLook();
