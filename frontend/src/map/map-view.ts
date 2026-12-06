@@ -400,9 +400,26 @@ export class DcMapView extends LitElement {
     return svg`
       <svg class="overlay" viewBox="0 0 ${b.w} ${b.h}" preserveAspectRatio="none">
         ${this._renderPath(pt, pal.path)}
+        ${(model.carpets ?? []).map((p) => svg`<polygon points=${this._polygon(p)} class="carpet" />`)}
+        ${model.ramps.map((p) => svg`<polygon points=${this._polygon(p)} class="ramp" />`)}
+        ${model.furnitures.map((f) => {
+          const [cx, cy] = pt(f.x, f.y).split(",").map(Number);
+          const w = f.width / model.grid;
+          const h = f.height / model.grid;
+          return svg`<rect class="furniture" x=${cx - w / 2} y=${cy - h / 2} width=${w} height=${h} rx="0.6"
+            transform="rotate(${-f.angle} ${cx} ${cy})" />`;
+        })}
         ${this.hideRestrictions ? nothing : model.noGo.map((p) => svg`<polygon points=${this._polygon(p)} class="no-go" />`)}
         ${this.hideRestrictions ? nothing : model.noMop.map((p) => svg`<polygon points=${this._polygon(p)} class="no-mop" />`)}
         ${model.activeAreas.map((p) => svg`<polygon points=${this._polygon(p)} class="active" />`)}
+        ${[
+          ...(this.hideRestrictions ? [] : (model.virtualThresholds ?? []).map((l) => [l, "threshold"] as const)),
+          ...model.passableThresholds.map((l) => [l, "threshold passable"] as const),
+          ...model.impassableThresholds.map((l) => [l, "threshold impassable"] as const),
+        ].map(([[x0, y0, x1, y1], cls]) => {
+          const [a, c] = [pt(x0, y0).split(","), pt(x1, y1).split(",")];
+          return svg`<line x1=${a[0]} y1=${a[1]} x2=${c[0]} y2=${c[1]} class=${cls} />`;
+        })}
         ${(this.hideRestrictions ? [] : model.walls).map(([x0, y0, x1, y1]) => {
           const [a, c] = [pt(x0, y0).split(","), pt(x1, y1).split(",")];
           return svg`<line x1=${a[0]} y1=${a[1]} x2=${c[0]} y2=${c[1]} class="wall" />`;
@@ -458,7 +475,16 @@ export class DcMapView extends LitElement {
       : nothing;
     const pose = this._pose ?? model.robot;
     const robot = pose ? html`<div class="marker robot" style="transform:${this._robotTransform(pose)}">${robotIcon}</div>` : nothing;
-    return html`${labels}${charger}${robot}`;
+    const obstacles = model.obstacles.map((o) => {
+      const [x, y] = this._project(m, o.x, o.y);
+      return html`<button
+        class="obstacle ${o.hasPicture ? "photo" : ""}"
+        style="transform:translate(${x}px, ${y}px) translate(-50%, -50%)"
+        @pointerdown=${(e: Event) => e.stopPropagation()}
+        @click=${() => this.dispatchEvent(new CustomEvent("obstacle-tap", { detail: o, bubbles: true, composed: true }))}
+      ></button>`;
+    });
+    return html`${labels}${obstacles}${charger}${robot}`;
   }
 
   render() {
@@ -537,6 +563,58 @@ export class DcMapView extends LitElement {
       stroke-dasharray: 5 4;
       vector-effect: non-scaling-stroke;
     }
+    .carpet {
+      fill: rgba(127, 127, 127, 0.12);
+      stroke: var(--secondary-text-color);
+      stroke-width: 1;
+      stroke-dasharray: 2 2;
+      vector-effect: non-scaling-stroke;
+    }
+    .ramp {
+      fill: rgba(var(--rgb-warning-color, 255, 166, 0), 0.15);
+      stroke: var(--warning-color, #ffa600);
+      stroke-width: 1;
+      vector-effect: non-scaling-stroke;
+    }
+    .furniture {
+      fill: rgba(127, 127, 127, 0.18);
+      stroke: var(--secondary-text-color);
+      stroke-width: 1;
+      vector-effect: non-scaling-stroke;
+    }
+    .threshold {
+      stroke: var(--warning-color, #ffa600);
+      stroke-width: 3;
+      stroke-dasharray: 4 3;
+      stroke-linecap: round;
+      vector-effect: non-scaling-stroke;
+    }
+    .threshold.passable {
+      stroke: var(--success-color, #43a047);
+      stroke-dasharray: none;
+    }
+    .threshold.impassable {
+      stroke: var(--error-color, #db4437);
+      stroke-dasharray: none;
+    }
+    .obstacle {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 14px;
+      height: 14px;
+      padding: 0;
+      border-radius: 50%;
+      border: 2px solid var(--card-background-color, #fff);
+      background: var(--warning-color, #ffa600);
+      pointer-events: auto;
+      cursor: pointer;
+    }
+    .obstacle.photo {
+      width: 18px;
+      height: 18px;
+      background: var(--error-color, #db4437);
+    }
     .wall {
       stroke: var(--error-color, #db4437);
       stroke-width: 3;
@@ -606,6 +684,13 @@ export class DcMapView extends LitElement {
       stroke: var(--error-color, #db4437);
       stroke-width: 5;
       stroke-linecap: round;
+    }
+    .shapes polygon.carpet {
+      fill: rgba(127, 127, 127, 0.25);
+      stroke: var(--secondary-text-color);
+    }
+    .shapes line.threshold {
+      stroke: var(--warning-color, #ffa600);
     }
     .shapes line.split {
       stroke: var(--primary-color);

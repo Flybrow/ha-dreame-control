@@ -6,6 +6,7 @@
 import { html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import {
+  callDreame,
   editRooms,
   errorText,
   listHistory,
@@ -20,10 +21,12 @@ import type { MapTapDetail } from "../map/map-view";
 import type { MapModel, Polygon } from "../map/model";
 import { lineAround, newShapeId, normalized, rectAround, type Shape, type ShapeStyle } from "../map/shapes";
 import { entityLabel, isUsable, renderEntityControl } from "./entity-controls";
+import type { DcMapsPanel, PreviewDetail } from "./maps-panel";
+import "./maps-panel";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
 import { sectionStyles } from "./styles";
 
-type Tool = "no-go" | "no-mop" | "wall" | "rooms";
+type Tool = "no-go" | "no-mop" | "wall" | "carpet" | "threshold" | "rooms" | "maps";
 type RoomAction = "rename" | "split" | "merge" | undefined;
 
 /** Délai pendant lequel on attend que la carte reflète un enregistrement (ms). */
@@ -43,8 +46,17 @@ const shapesFromRestrictions = (r: Restrictions): Shape[] => [
   ...r.walls.map((p): Shape => ({ id: newShapeId(), kind: "line", style: "wall", points: p.slice(0, 4) as Quad })),
 ];
 
-const shapesFromModel = (model: MapModel): Shape[] =>
-  shapesFromRestrictions({ zones: model.noGo.map(bbox), no_mops: model.noMop.map(bbox), walls: model.walls });
+const shapesFromModel = (model: MapModel): Shape[] => [
+  ...shapesFromRestrictions({ zones: model.noGo.map(bbox), no_mops: model.noMop.map(bbox), walls: model.walls }),
+  ...(model.carpets ?? []).map((p): Shape => ({ id: newShapeId(), kind: "rect", style: "carpet", points: bbox(p) })),
+  ...(model.virtualThresholds ?? []).map((l): Shape => ({ id: newShapeId(), kind: "line", style: "threshold", points: l.slice(0, 4) as Quad })),
+];
+
+/** Tapis et seuils : envoyés par les services dédiés (modèles compatibles). */
+const extrasOf = (shapes: Shape[]) => ({
+  carpets: shapes.filter((s) => s.style === "carpet").map(normalized),
+  thresholds: shapes.filter((s) => s.style === "threshold").map(normalized),
+});
 
 const toRestrictions = (shapes: Shape[]): Restrictions => {
   const of = (style: ShapeStyle) => shapes.filter((s) => s.style === style).map(normalized);
@@ -65,6 +77,7 @@ export class DcEditorSection extends SectionBase {
   @state() private _roomAction: RoomAction;
   @state() private _name = "";
   @state() private _splitLine?: Shape;
+  @state() private _preview?: PreviewDetail;
 
   /** Dernier état envoyé, en attente d'apparaître sur la carte. */
   private _pending?: { data: Restrictions; until: number };
@@ -74,7 +87,9 @@ export class DcEditorSection extends SectionBase {
       const fromModel = toRestrictions(shapesFromModel(this.model));
       if (this._pending && Date.now() < this._pending.until && !sameRestrictions(fromModel, this._pending.data)) return;
       this._pending = undefined;
-      if (!sameRestrictions(fromModel, toRestrictions(this._shapes))) this._shapes = shapesFromModel(this.model);
+      const same = sameRestrictions(fromModel, toRestrictions(this._shapes)) &&
+        JSON.stringify(extrasOf(shapesFromModel(this.model))) === JSON.stringify(extrasOf(this._shapes));
+      if (!same) this._shapes = shapesFromModel(this.model);
     }
   }
 
@@ -83,6 +98,9 @@ export class DcEditorSection extends SectionBase {
   }
 
   mapState(): MapState {
+    if (this._tool === "maps") {
+      return { shapes: [], selected: EMPTY_SELECTION, hideRestrictions: false, override: this._preview };
+    }
     if (this._tool === "rooms") {
       return { shapes: this._splitLine ? [this._splitLine] : [], selected: this._rooms, hideRestrictions: false };
     }
@@ -121,8 +139,14 @@ export class DcEditorSection extends SectionBase {
     this._dirty = true;
   }
 
+  onOverrideClose(): void {
+    this.renderRoot.querySelector<DcMapsPanel>("dc-maps-panel")?.clearPreview();
+    this._preview = undefined;
+  }
+
   private _setTool(tool: Tool): void {
     this._tool = tool;
+    this._preview = undefined;
     this._rooms = EMPTY_SELECTION;
     this._roomAction = undefined;
     this._splitLine = undefined;
@@ -132,7 +156,8 @@ export class DcEditorSection extends SectionBase {
   private _add(): void {
     if (!this.mapView) return;
     const [x, y] = this.mapView.centerMm();
-    const shape = this._tool === "wall" ? lineAround(x, y, 1500, "wall") : rectAround(x, y, 1000, this._tool as ShapeStyle);
+    const line = this._tool === "wall" || this._tool === "threshold";
+    const shape = line ? lineAround(x, y, 1000, this._tool as ShapeStyle) : rectAround(x, y, 1000, this._tool as ShapeStyle);
     this._shapes = [...this._shapes, shape];
     this._dirty = true;
   }
@@ -161,7 +186,18 @@ export class DcEditorSection extends SectionBase {
   private async _save(): Promise<void> {
     if (!this.hass || !this.device) return;
     const data = toRestrictions(this._shapes);
-    const ok = await this._run(() => saveRestrictions(this.hass!, this.device!.entry_id, data), this.t("saved"));
+    const before = this.model ? extrasOf(shapesFromModel(this.model)) : undefined;
+    const extras = extrasOf(this._shapes);
+    const vac = this.vacuum?.entity_id;
+    const ok = await this._run(async () => {
+      await saveRestrictions(this.hass!, this.device!.entry_id, data);
+      if (vac && before && JSON.stringify(before.carpets) !== JSON.stringify(extras.carpets)) {
+        await callDreame(this.hass!, "vacuum_set_carpet_area", vac, { carpets: extras.carpets });
+      }
+      if (vac && before && JSON.stringify(before.thresholds) !== JSON.stringify(extras.thresholds)) {
+        await callDreame(this.hass!, "vacuum_set_virtual_threshold", vac, { virtual_thresholds: extras.thresholds });
+      }
+    }, this.t("saved"));
     if (ok) {
       this._pending = { data, until: Date.now() + SYNC_TIMEOUT };
       this._dirty = false;
@@ -289,7 +325,13 @@ export class DcEditorSection extends SectionBase {
 
   private _renderRestrictions() {
     const count = this._shapes.filter((s) => s.style === this._tool).length;
-    const addLabel = this._tool === "wall" ? this.t("add_wall") : this._tool === "no-mop" ? this.t("add_no_mop") : this.t("add_no_go");
+    const addLabels: Partial<Record<Tool, string>> = {
+      wall: this.t("add_wall"),
+      "no-mop": this.t("add_no_mop"),
+      carpet: this.t("add_carpet"),
+      threshold: this.t("add_threshold"),
+    };
+    const addLabel = addLabels[this._tool] ?? this.t("add_no_go");
     return html`
       <div class="actions" style="align-items:center;justify-content:space-between">
         <span class="hint">${this.t("restrictions_count", { count })}</span>
@@ -332,13 +374,24 @@ export class DcEditorSection extends SectionBase {
       ["no-go", this.t("tool_no_go")],
       ...(this._mopSupported ? [["no-mop", this.t("tool_no_mop")] as [Tool, string]] : []),
       ["wall", this.t("tool_wall")],
+      ...(this.model?.carpets ? [["carpet", this.t("tool_carpet")] as [Tool, string]] : []),
+      ...(this.model?.virtualThresholds ? [["threshold", this.t("tool_threshold")] as [Tool, string]] : []),
       ["rooms", this.t("tool_rooms")],
+      ["maps", this.t("tool_maps")],
     ];
     return html`
       <div class="segmented">
         ${tools.map(([t, label]) => html`<button class=${this._tool === t ? "on" : ""} @click=${() => this._setTool(t)}>${label}</button>`)}
       </div>
-      ${this._tool === "rooms" ? this._renderRooms() : this._renderRestrictions()}
+      ${this._tool === "maps"
+        ? html`<dc-maps-panel
+            .hass=${this.hass}
+            .device=${this.device}
+            @preview=${(e: CustomEvent<PreviewDetail | undefined>) => (this._preview = e.detail)}
+          ></dc-maps-panel>`
+        : this._tool === "rooms"
+          ? this._renderRooms()
+          : this._renderRestrictions()}
       ${this._message?.text ? html`<div class="message ${this._message.error ? "error" : ""}">${this._message.text}</div>` : nothing}
     `;
   }

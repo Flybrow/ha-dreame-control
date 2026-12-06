@@ -1,0 +1,202 @@
+// <dc-maps-panel> : cartes du robot et leurs versions de récupération.
+// Une version choisie s'affiche sur la carte principale (événement « preview »)
+// avant d'être restaurée.
+
+import { LitElement, html, nothing } from "lit";
+import { customElement, property, state } from "lit/decorators.js";
+import {
+  errorText,
+  fetchRecoveryMap,
+  listMaps,
+  mapAction,
+  roomNamesOf,
+  vacuumEntityOf,
+  type DeviceInfo,
+  type MapAction,
+  type MapsInfo,
+  type RecoveryInfo,
+  type RobotMap,
+} from "../api";
+import type { HomeAssistant } from "../ha-types";
+import { localize, type StringKey } from "../i18n";
+import { MapModel } from "../map/model";
+import { sectionStyles } from "./styles";
+
+export interface PreviewDetail {
+  model: MapModel;
+  label: string;
+}
+
+@customElement("dc-maps-panel")
+export class DcMapsPanel extends LitElement {
+  @property({ attribute: false }) hass?: HomeAssistant;
+  @property({ attribute: false }) device?: DeviceInfo;
+
+  @state() private _info?: MapsInfo;
+  @state() private _preview?: { mapId: number; index: number };
+  @state() private _renaming?: number;
+  @state() private _name = "";
+  @state() private _busy = false;
+  @state() private _message?: { text: string; error?: boolean };
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    this._reload();
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this._emitPreview(undefined);
+  }
+
+  private _t(key: StringKey, vars?: Record<string, string | number>) {
+    return localize(this.hass, key, vars);
+  }
+
+  private async _reload(): Promise<void> {
+    if (!this.hass || !this.device) return;
+    try {
+      this._info = await listMaps(this.hass, this.device.entry_id);
+    } catch (err) {
+      this._message = { text: this._t("error_prefix", { error: errorText(err) }), error: true };
+    }
+  }
+
+  private _vacuum() {
+    const id = this.device && vacuumEntityOf(this.device);
+    return id ? this.hass?.states[id] : undefined;
+  }
+
+  /** Nom traduit par l'intégration (attribut « maps » de l'aspirateur). */
+  private _mapName(map: RobotMap): string {
+    const maps = this._vacuum()?.attributes.maps as Array<{ id: number; name: string }> | undefined;
+    return maps?.find((m) => m.id === map.map_id)?.name ?? map.custom_name ?? this._t("map_n", { n: map.map_index });
+  }
+
+  private _date(ts: number | null): string {
+    if (!ts) return "—";
+    const lang = this.hass?.locale?.language ?? this.hass?.language;
+    return new Date(ts * 1000).toLocaleString(lang, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  }
+
+  private _emitPreview(detail: PreviewDetail | undefined): void {
+    this.dispatchEvent(new CustomEvent("preview", { detail, bubbles: true, composed: true }));
+  }
+
+  /** Appelé par l'éditeur quand l'utilisateur ferme l'aperçu. */
+  clearPreview(): void {
+    this._preview = undefined;
+    this._emitPreview(undefined);
+  }
+
+  private async _togglePreview(map: RobotMap, rec: RecoveryInfo): Promise<void> {
+    if (this._preview?.mapId === map.map_id && this._preview.index === rec.index) {
+      this.clearPreview();
+      return;
+    }
+    this._preview = { mapId: map.map_id, index: rec.index };
+    this._busy = true;
+    this._message = undefined;
+    try {
+      const ev = await fetchRecoveryMap(this.hass!, this.device!.entry_id, map.map_id, rec.index);
+      if (this._preview?.index !== rec.index) return;
+      this._emitPreview({
+        model: new MapModel(ev.map, { ...ev.names, ...roomNamesOf(this._vacuum()) }),
+        label: `${this._mapName(map)} · ${this._date(rec.ts)}`,
+      });
+    } catch (err) {
+      this._preview = undefined;
+      this._message = { text: this._t("error_prefix", { error: errorText(err) }), error: true };
+    } finally {
+      this._busy = false;
+    }
+  }
+
+  private async _do(action: MapAction, confirmText?: string, success?: string): Promise<void> {
+    if (confirmText && !confirm(confirmText)) return;
+    this._busy = true;
+    this._message = undefined;
+    try {
+      await mapAction(this.hass!, this.device!.entry_id, action);
+      this._message = { text: success ?? this._t("room_sent") };
+      this._renaming = undefined;
+      this.clearPreview();
+      await this._reload();
+    } catch (err) {
+      this._message = { text: this._t("error_prefix", { error: errorText(err) }), error: true };
+    } finally {
+      this._busy = false;
+    }
+  }
+
+  private _renderMap(map: RobotMap, info: MapsInfo) {
+    const name = this._mapName(map);
+    return html`
+      <div class="item">
+        <div class="grow">
+          ${this._renaming === map.map_id
+            ? html`<input type="text" style="width:100%;box-sizing:border-box" .value=${this._name} @input=${(e: Event) => (this._name = (e.target as HTMLInputElement).value)} />`
+            : html`<div class="title">${name}</div>`}
+          ${map.selected ? html`<div class="sub">${this._t("map_active")}</div>` : nothing}
+        </div>
+        ${this._renaming === map.map_id
+          ? html`<button class="btn primary" ?disabled=${this._busy || !this._name.trim()} @click=${() => this._do({ op: "rename", map_id: map.map_id, name: this._name.trim() })}>${this._t("apply")}</button>
+              <button class="btn" @click=${() => (this._renaming = undefined)}>${this._t("cancel")}</button>`
+          : html`
+              ${info.multi_map && !map.selected
+                ? html`<button class="btn" ?disabled=${this._busy} @click=${() => this._do({ op: "select", map_id: map.map_id })}>${this._t("use_map")}</button>`
+                : nothing}
+              <button class="btn" @click=${() => ((this._renaming = map.map_id), (this._name = name))}>${this._t("rename")}</button>
+              ${info.maps.length > 1
+                ? html`<button class="btn danger" ?disabled=${this._busy} @click=${() => this._do({ op: "delete", map_id: map.map_id }, this._t("delete_map_confirm", { name }))}>${this._t("delete")}</button>`
+                : nothing}
+            `}
+      </div>
+      ${info.can_recover && map.recovery.length
+        ? html`<div class="row-label">${this._t("recovery_title", { name })}</div>
+            <div class="list">
+              ${map.recovery.map((rec) => {
+                const active = this._preview?.mapId === map.map_id && this._preview.index === rec.index;
+                return html`<div class="item clickable ${active ? "active" : ""}" @click=${() => this._togglePreview(map, rec)}>
+                  <div class="grow">
+                    <div class="title">${this._date(rec.ts)}</div>
+                    <div class="sub">${this._t(rec.type === "original" ? "recovery_original" : "recovery_edited")}</div>
+                  </div>
+                  ${active
+                    ? html`<button
+                        class="btn primary"
+                        ?disabled=${this._busy || info.running}
+                        @click=${(e: Event) => {
+                          e.stopPropagation();
+                          this._do({ op: "restore", map_id: map.map_id, index: rec.index }, this._t("restore_map_confirm"), this._t("map_restored"));
+                        }}
+                      >
+                        ${this._t("restore")}
+                      </button>`
+                    : html`<span class="hint">${this._t("preview")}</span>`}
+                </div>`;
+              })}
+            </div>`
+        : nothing}
+    `;
+  }
+
+  render() {
+    const info = this._info;
+    if (!info) return html`<div class="hint center">…</div>`;
+    return html`
+      <div class="list">${info.maps.map((m) => this._renderMap(m, info))}</div>
+      ${info.running ? html`<div class="hint">${this._t("maps_running")}</div>` : nothing}
+      <button
+        class="btn outline"
+        ?disabled=${this._busy || info.running}
+        @click=${() => this._do({ op: "fast_mapping" }, this._t("fast_mapping_confirm"), this._t("fast_mapping_started"))}
+      >
+        ${this._t("fast_mapping")}
+      </button>
+      ${this._message?.text ? html`<div class="message ${this._message.error ? "error" : ""}">${this._message.text}</div>` : nothing}
+    `;
+  }
+
+  static styles = sectionStyles;
+}

@@ -3,12 +3,14 @@
 import { html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { callDreame, callVacuum } from "../api";
-import { icon, mdiFan, mdiHomeImportOutline, mdiPause, mdiPlay, mdiPlus, mdiRepeat, mdiStop } from "../icons";
+import { icon, mdiFan, mdiGamepad, mdiHomeImportOutline, mdiPause, mdiPlay, mdiPlus, mdiRepeat, mdiStop } from "../icons";
 import type { MapTapDetail } from "../map/map-view";
 import { normalized, rectAround, type Shape } from "../map/shapes";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
 import { sectionStyles } from "./styles";
 import { renderChoice, renderRepeats } from "./widgets";
+import { entityLabel, isUsable } from "./entity-controls";
+import "./remote-control";
 
 type Mode = "all" | "rooms" | "zone";
 
@@ -22,6 +24,7 @@ export class DcCleanSection extends SectionBase {
   @state() private _selected: ReadonlySet<number> = EMPTY_SELECTION;
   @state() private _zones: Shape[] = [];
   @state() private _repeats = 1;
+  @state() private _remote = false;
 
   mapState(): MapState {
     return { shapes: this._zones, selected: this._selected, hideRestrictions: false };
@@ -94,6 +97,38 @@ export class DcCleanSection extends SectionBase {
     );
   }
 
+  /** Raccourcis enregistrés dans l'appli (boutons « shortcut_N » des modèles compatibles). */
+  private _renderShortcuts() {
+    const buttons = Object.entries(this.device?.entities.button ?? {})
+      .filter(([key]) => /^shortcut_\d+$/.test(key))
+      .map(([, id]) => this.hass?.states[id])
+      .filter(isUsable);
+    if (!buttons.length) return nothing;
+    return html`
+      <div class="row-label">${this.t("shortcuts")}</div>
+      <div class="actions">
+        ${buttons.map(
+          (b) => html`<button class="btn outline" @click=${() => this.hass?.callService("button", "press", { entity_id: b.entity_id })}>
+            ${entityLabel(b, this.device?.name)}
+          </button>`,
+        )}
+      </div>
+    `;
+  }
+
+  private _renderRemote() {
+    const vac = this.vacuum;
+    return html`
+      <button class="btn ${this._remote ? "primary" : ""}" @click=${() => (this._remote = !this._remote)}>
+        ${icon(mdiGamepad, 18)} ${this.t("remote_control")}
+      </button>
+      ${this._remote && vac
+        ? html`<div class="hint center">${this.t("remote_hint")}</div>
+            <dc-remote .hass=${this.hass} .entityId=${vac.entity_id}></dc-remote>`
+        : nothing}
+    `;
+  }
+
   render() {
     const vac = this.vacuum;
     if (!vac) return nothing;
@@ -134,7 +169,7 @@ export class DcCleanSection extends SectionBase {
         <button class="btn icon-only" title=${this.t("stop")} @click=${() => this._call("stop")}>${icon(mdiStop)}</button>
         <button class="btn icon-only" title=${this.t("dock")} @click=${() => this._call("return_to_base")}>${icon(mdiHomeImportOutline)}</button>
       </div>
-      ${this._renderSuction()}
+      ${this._renderSuction()} ${this._renderShortcuts()} ${this._renderRemote()}
     `;
   }
 

@@ -25,6 +25,30 @@ export interface RawMap {
   carpets?: number[][] | null;
   path?: number[][] | null;
   completed_segments?: number[] | null;
+  obstacles?: unknown[][] | null;
+  virtual_thresholds?: number[][] | null;
+  passable_thresholds?: number[][] | null;
+  impassable_thresholds?: number[][] | null;
+  ramps?: number[][] | null;
+  furnitures?: number[][] | null;
+}
+
+/** Obstacle détecté (IA) ; `key` sert à demander sa photo. */
+export interface Obstacle {
+  key: string;
+  x: number;
+  y: number;
+  type: number;
+  hasPicture: boolean;
+}
+
+/** Meuble : centre, taille (mm) et angle. */
+export interface Furniture {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  angle: number;
 }
 
 export interface Room {
@@ -108,6 +132,14 @@ export class MapModel {
   readonly mapId: number;
   readonly frameId: number;
   readonly docked: boolean;
+  readonly obstacles: Obstacle[];
+  /** `null` = élément non géré par le modèle (outil d'édition masqué). */
+  readonly carpets: Polygon[] | null;
+  readonly virtualThresholds: number[][] | null;
+  readonly passableThresholds: number[][];
+  readonly impassableThresholds: number[][];
+  readonly ramps: Polygon[];
+  readonly furnitures: Furniture[];
   private readonly roomGrid: Uint8Array;
 
   constructor(raw: RawMap, names: Record<string, string>) {
@@ -162,6 +194,19 @@ export class MapModel {
     this.activeAreas = (raw.active_areas ?? []).map(toPolygon);
     this.activeSegments = raw.active_segments ?? [];
     this.path = (raw.path ?? []).map((line) => ({ type: line[0], points: line.slice(1) }));
+    this.obstacles = (raw.obstacles ?? []).map((o) => ({
+      key: String(o[0]),
+      x: Number(o[1]),
+      y: Number(o[2]),
+      type: Number(o[3]),
+      hasPicture: Number(o[6] ?? 0) > 0,
+    }));
+    this.carpets = raw.carpets ? raw.carpets.map((c) => toPolygon(c.slice(0, 8))) : null;
+    this.virtualThresholds = raw.virtual_thresholds ?? null;
+    this.passableThresholds = raw.passable_thresholds ?? [];
+    this.impassableThresholds = raw.impassable_thresholds ?? [];
+    this.ramps = (raw.ramps ?? []).map((r) => toPolygon(r.slice(0, 8)));
+    this.furnitures = (raw.furnitures ?? []).map((f) => ({ x: f[0], y: f[1], width: f[2], height: f[3], angle: f[6] ?? 0 }));
   }
 
   /** mm → cases écran. */

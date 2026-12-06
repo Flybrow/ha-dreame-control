@@ -27,7 +27,7 @@ const GROUPS: Group[] = [
 ];
 
 /** Clés gérées ailleurs (onglets Nettoyage, Carte, Entretien) ou internes. */
-const EXCLUDED = /^(room_\d+_|selected_map$|reset_|clear_warning$|customized_cleaning$|cleaning_sequence$|start_mapping$)/;
+const EXCLUDED = /^(room_\d+_|selected_map$|reset_|clear_warning$|customized_cleaning$|cleaning_sequence$|start_mapping$|start_fast_mapping$|shortcut_\d+$)/;
 const SETTING_PLATFORMS = ["switch", "select", "number", "time", "button"];
 const DANGEROUS = /(mapping|reset)/;
 

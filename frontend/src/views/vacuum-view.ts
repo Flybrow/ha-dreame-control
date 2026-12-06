@@ -22,7 +22,8 @@ import {
 } from "../icons";
 import type { DcMapView, MapTapDetail } from "../map/map-view";
 import "../map/map-view";
-import { MapModel } from "../map/model";
+import { MapModel, type Obstacle } from "../map/model";
+import { obstacleName } from "./obstacles";
 import { readPalette, type Palette } from "../map/palette";
 import type { Shape } from "../map/shapes";
 import "./clean-section";
@@ -54,6 +55,7 @@ export class DcVacuumView extends LitElement {
   @state() private _palette?: Palette;
   @state() private _section: Section = "clean";
   @state() private _mapView?: DcMapView;
+  @state() private _obstacle?: Obstacle;
 
   @query("dc-map-view") private _map?: DcMapView;
   @query(".section") private _sectionEl?: SectionBase;
@@ -122,6 +124,21 @@ export class DcVacuumView extends LitElement {
 
   // --- Rendu --------------------------------------------------------------
 
+  /** Photo d'un obstacle (servie par la caméra de carte de l'intégration). */
+  private _renderObstacle(o: Obstacle) {
+    const cams = this.device?.entities.camera ?? {};
+    const camera = cams.map_map ?? Object.entries(cams).find(([k]) => !k.includes("data"))?.[1];
+    const token = camera ? this.hass?.states[camera]?.attributes.access_token : undefined;
+    const src = camera && token && o.hasPicture ? `/api/dreame_control/camera_map_obstacle_proxy/${camera}?token=${token}&index=${o.key}` : undefined;
+    return html`<div class="popup">
+      <div class="popup-head">
+        <b>${obstacleName(this.hass, o.type)}</b>
+        <button class="banner-close" @click=${() => (this._obstacle = undefined)}>${icon(mdiClose, 16)}</button>
+      </div>
+      ${src ? html`<img src=${src} alt="" />` : html`<div class="chip">${this._t("no_photo")}</div>`}
+    </div>`;
+  }
+
   private _renderStatus(vac: HassEntity) {
     const a = vac.attributes;
     const battery = a.battery_level ?? a.battery;
@@ -172,6 +189,7 @@ export class DcVacuumView extends LitElement {
                 @map-tap=${(e: CustomEvent<MapTapDetail>) => this._sectionEl?.onMapTap(e.detail)}
                 @shape-change=${(e: CustomEvent<Shape>) => this._sectionEl?.onShapeChange(e.detail)}
                 @shape-delete=${(e: CustomEvent<Shape>) => this._sectionEl?.onShapeDelete(e.detail)}
+                @obstacle-tap=${(e: CustomEvent<Obstacle>) => (this._obstacle = e.detail)}
               ></dc-map-view>`
             : html`<div class="message">${this._error ? this._t("map_error") : model ? this._t("empty_map") : this._t("loading_map")}</div>`}
           ${mapState.override
@@ -182,6 +200,7 @@ export class DcVacuumView extends LitElement {
             : vac
               ? this._renderStatus(vac)
               : nothing}
+          ${this._obstacle ? this._renderObstacle(this._obstacle) : nothing}
           <button class="fab" title=${this._t("reset_view")} @click=${() => this._map?.resetView()}>${icon(mdiCrosshairsGps)}</button>
         </div>
         <div class="controls">
@@ -269,6 +288,30 @@ export class DcVacuumView extends LitElement {
       font-weight: 500;
       background: color-mix(in srgb, var(--card-background-color, #fff) 90%, transparent);
       box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+    }
+    .popup {
+      position: absolute;
+      left: 50%;
+      bottom: 12px;
+      transform: translateX(-50%);
+      width: min(320px, calc(100% - 24px));
+      padding: 10px;
+      border-radius: 14px;
+      background: var(--card-background-color, #fff);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 3;
+    }
+    .popup-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .popup img {
+      width: 100%;
+      border-radius: 10px;
     }
     .banner span {
       flex: 1;

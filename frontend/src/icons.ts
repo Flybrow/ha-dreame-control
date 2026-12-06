@@ -27,6 +27,7 @@ export {
   mdiWrench,
   mdiHistory as mdiHistoryTab,
   mdiClose,
+  mdiGamepadVariantOutline as mdiGamepad,
 } from "@mdi/js";
 
 export const icon = (path: string, size = 20) =>

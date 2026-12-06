@@ -137,3 +137,42 @@ export const runSchedule = (hass: HomeAssistant, entryId: string, scheduleId: st
 /** Message lisible d'une erreur WebSocket. */
 export const errorText = (err: unknown): string =>
   (err as { message?: string })?.message ?? String(err);
+
+// --- Gestion des cartes -------------------------------------------------------
+
+export interface RecoveryInfo {
+  index: number;
+  ts: number | null;
+  type: "edited" | "original" | "unknown";
+}
+
+export interface RobotMap {
+  map_id: number;
+  map_index: number;
+  custom_name: string | null;
+  selected: boolean;
+  recovery: RecoveryInfo[];
+}
+
+export interface MapsInfo {
+  maps: RobotMap[];
+  multi_map: boolean;
+  can_recover: boolean;
+  running: boolean;
+}
+
+export const listMaps = (hass: HomeAssistant, entryId: string) =>
+  hass.callWS<MapsInfo>({ type: `${DOMAIN}/maps/list`, entry_id: entryId });
+
+export const fetchRecoveryMap = (hass: HomeAssistant, entryId: string, mapId: number, index: number) =>
+  hass.callWS<MapEvent>({ type: `${DOMAIN}/map/recovery`, entry_id: entryId, map_id: mapId, index });
+
+export type MapAction =
+  | { op: "restore"; map_id: number; index: number }
+  | { op: "rename"; map_id: number; name: string }
+  | { op: "delete"; map_id: number }
+  | { op: "select"; map_id: number }
+  | { op: "fast_mapping" };
+
+export const mapAction = (hass: HomeAssistant, entryId: string, action: MapAction) =>
+  hass.callWS<void>({ type: `${DOMAIN}/maps/action`, entry_id: entryId, ...action });

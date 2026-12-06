@@ -1,0 +1,130 @@
+"""Commandes WebSocket de gestion des cartes du robot.
+
+- Liste des cartes et de leurs versions de récupération (gardées par le robot).
+- Aperçu d'une version de récupération avant de la restaurer.
+- Restaurer, renommer, supprimer, choisir une carte, cartographie rapide.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import voluptuous as vol
+
+from homeassistant.components import websocket_api
+from homeassistant.core import HomeAssistant
+
+from ..const import CONF_ICON_SET, LOGGER
+from .devices import DeviceNotFound, get_coordinator
+from .map_stream import build_payload
+
+
+def register(hass: HomeAssistant) -> None:
+    for handler in (ws_maps_list, ws_recovery_map, ws_maps_action):
+        websocket_api.async_register_command(hass, handler)
+
+
+def _device(hass: HomeAssistant, connection, msg):
+    try:
+        return get_coordinator(hass, msg["entry_id"]).device
+    except DeviceNotFound:
+        connection.send_error(msg["id"], "not_found", "Unknown device")
+        return None
+
+
+def _describe_maps(device) -> dict[str, Any]:
+    status = device.status
+    selected = status.selected_map.map_id if status.selected_map else None
+    maps = []
+    for map_data in (status.map_data_list or {}).values():
+        maps.append(
+            {
+                "map_id": map_data.map_id,
+                "map_index": map_data.map_index,
+                "custom_name": map_data.custom_name,
+                "selected": map_data.map_id == selected,
+                "recovery": [
+                    {
+                        "index": i + 1,
+                        "ts": info.date.timestamp() if info.date else None,
+                        "type": info.map_type.name.lower() if info.map_type else "unknown",
+                    }
+                    for i, info in enumerate(map_data.recovery_map_list or [])
+                ],
+            }
+        )
+    maps.sort(key=lambda m: m["map_index"] or 0)
+    return {
+        "maps": maps,
+        "multi_map": bool(status.multi_map),
+        "can_recover": status.map_recovery_status is not None,
+        "running": bool(status.started),
+    }
+
+
+@websocket_api.websocket_command({vol.Required("type"): "dreame_control/maps/list", vol.Required("entry_id"): str})
+@websocket_api.async_response
+async def ws_maps_list(hass, connection, msg) -> None:
+    if device := _device(hass, connection, msg):
+        connection.send_result(msg["id"], await hass.async_add_executor_job(_describe_maps, device))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "dreame_control/map/recovery",
+        vol.Required("entry_id"): str,
+        vol.Required("map_id"): int,
+        vol.Required("index"): vol.All(int, vol.Range(min=1)),
+    }
+)
+@websocket_api.async_response
+async def ws_recovery_map(hass, connection, msg) -> None:
+    """Aperçu d'une version de récupération (format compact de carte)."""
+    device = _device(hass, connection, msg)
+    if device is None:
+        return
+    entry = hass.config_entries.async_get_entry(msg["entry_id"])
+    icon_set = entry.options.get(CONF_ICON_SET, 0) if entry else 0
+
+    def build() -> str | None:
+        map_data = device.recovery_map(msg["map_id"], msg["index"])
+        return build_payload(device, device.get_map_for_render(map_data), icon_set) if map_data else None
+
+    payload = await hass.async_add_executor_job(build)
+    if payload is None:
+        connection.send_error(msg["id"], "not_found", "Recovery map unavailable")
+        return
+    connection.send_message('{"id":%d,"type":"result","success":true,"result":%s}' % (msg["id"], payload))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "dreame_control/maps/action",
+        vol.Required("entry_id"): str,
+        vol.Required("op"): vol.In(["restore", "rename", "delete", "select", "fast_mapping"]),
+        vol.Optional("map_id"): int,
+        vol.Optional("index"): vol.All(int, vol.Range(min=1)),
+        vol.Optional("name"): str,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_maps_action(hass, connection, msg) -> None:
+    device = _device(hass, connection, msg)
+    if device is None:
+        return
+    op = msg["op"]
+    calls = {
+        "restore": lambda: device.restore_map(msg["index"], msg.get("map_id")),
+        "rename": lambda: device.rename_map(msg["map_id"], msg.get("name", "")),
+        "delete": lambda: device.delete_map(msg["map_id"]),
+        "select": lambda: device.set_selected_map(msg["map_id"]),
+        "fast_mapping": device.start_fast_mapping,
+    }
+    try:
+        await hass.async_add_executor_job(calls[op])
+    except Exception as err:  # noqa: BLE001 - message transmis à l'interface
+        LOGGER.warning("Dreame Control : action de carte %s en échec : %s", op, err)
+        connection.send_error(msg["id"], "failed", str(err) or type(err).__name__)
+        return
+    connection.send_result(msg["id"])
