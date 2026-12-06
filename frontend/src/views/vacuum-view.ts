@@ -25,6 +25,7 @@ import "../map/map-view";
 import { MapModel, type Obstacle } from "../map/model";
 import { obstacleName } from "./obstacles";
 import "./error-banner";
+import "./temp-map-banner";
 import { readPalette, type Palette } from "../map/palette";
 import type { Shape } from "../map/shapes";
 import "./clean-section";
@@ -202,6 +203,7 @@ export class DcVacuumView extends LitElement {
               ? html`<div class="top">
                   ${this._renderStatus(vac)}
                   <dc-error-banner .hass=${this.hass} .device=${this.device}></dc-error-banner>
+                  <dc-temp-map-banner .hass=${this.hass} .device=${this.device}></dc-temp-map-banner>
                 </div>`
               : nothing}
           ${this._obstacle ? this._renderObstacle(this._obstacle) : nothing}
@@ -265,7 +267,8 @@ export class DcVacuumView extends LitElement {
       z-index: 2;
       pointer-events: none;
     }
-    dc-error-banner {
+    dc-error-banner,
+    dc-temp-map-banner {
       pointer-events: auto;
       max-width: 460px;
     }

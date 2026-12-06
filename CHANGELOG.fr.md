@@ -18,3 +18,4 @@ Première bêta publique.
 - Réglages par pièce (aspiration / passages personnalisés, ordre de nettoyage) et choix de l'étage pour les cartes multi-étages, dans Carte → Pièces.
 - Gestion des cartes (versions de récupération avec aperçu et restauration, renommer, supprimer, choisir, cartographie rapide), télécommande, raccourcis, tapis / seuils / meubles / obstacles IA avec photo (modèles compatibles). Rendu lissé de la carte (contours arrondis, diagonales nettes), redessiné seulement quand la carte change vraiment.
 - Erreurs et avertissements : bandeau sur la carte avec l'explication traduite, l'illustration de la solution et des actions (reprendre, retour base, effacer l'avertissement). Icône de l'intégration (brand).
+- Après une cartographie, un bandeau demande de garder la nouvelle carte ou de revenir à la précédente (le robot attend ce choix). La confirmation de la cartographie rapide prévient que la nouvelle carte remplace l'actuelle.

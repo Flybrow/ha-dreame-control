@@ -18,3 +18,4 @@ First public beta.
 - Per-room settings (custom suction / passes per room, cleaning order) and floor selection for multi-floor maps, in Map → Rooms.
 - Map management (recovery versions with preview and restore, rename, delete, select, fast mapping), remote control, shortcuts, carpets / thresholds / furniture / AI obstacles with photo (supported models). Smooth map rendering (rounded outlines, clean diagonals), redrawn only when the map really changes.
 - Errors and warnings: banner on the map with the translated explanation, the illustration of the fix and actions (resume, dock, clear warning). Integration icon (brand).
+- After a mapping, a banner asks to keep the new map or go back to the previous one (the robot waits for this choice). The fast mapping confirmation now warns that the new map replaces the current one.
