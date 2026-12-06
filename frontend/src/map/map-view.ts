@@ -18,6 +18,15 @@ export interface MapTapDetail {
   mm: [number, number];
 }
 
+/** Appui long (ou clic droit) : pièce, point en mm et position à l'écran (px dans la carte). */
+export interface MapHoldDetail extends MapTapDetail {
+  x: number;
+  y: number;
+}
+
+/** État des pièces pendant un nettoyage (étiquettes cochées, en cours, hors tâche). */
+export type RoomStates = ReadonlyMap<number, "done" | "current" | "todo">;
+
 /** Glissement en cours d'une forme : déplacement ou poignée 0 / 1. */
 interface ShapeDrag {
   pointerId: number;
@@ -27,6 +36,8 @@ interface ShapeDrag {
 }
 
 const TAP_TOLERANCE = 8;
+/** Durée d'un appui long (ms). */
+const HOLD_MS = 550;
 const TOP_RESERVED = 48;
 const MIN_ZOOM = 0.6;
 const MAX_ZOOM = 14;
@@ -69,6 +80,9 @@ export class DcMapView extends LitElement {
   /** Carte figée : ni déplacement ni zoom ; les touches (pièces, formes) restent actives. */
   @property({ type: Boolean, reflect: true }) locked = false;
 
+  /** Progression du nettoyage : étiquettes cochées (terminées), mises en avant (en cours). */
+  @property({ attribute: false }) roomStates?: RoomStates;
+
   /** Vue inclinée en perspective (3D), murs en relief. */
   @property({ type: Boolean, reflect: true }) tilted = false;
 
@@ -77,6 +91,9 @@ export class DcMapView extends LitElement {
 
   @state() private _hint?: string;
   private _hintTimer?: number;
+  private _holdTimer?: number;
+  /** Heure du dernier appui long (évite le doublon avec le menu contextuel tactile). */
+  private _held = 0;
   private _touch?: { mid: { x: number; y: number }; dist: number };
   private _located = false;
 
@@ -117,6 +134,7 @@ export class DcMapView extends LitElement {
     this._resize?.disconnect();
     cancelAnimationFrame(this._raf);
     window.clearTimeout(this._hintTimer);
+    window.clearTimeout(this._holdTimer);
     this._pointers.clear();
     this._touch = undefined;
   }
@@ -264,8 +282,18 @@ export class DcMapView extends LitElement {
     if (!this._tapOnly(ev)) (ev.currentTarget as Element).setPointerCapture(ev.pointerId);
     const p = this._local(ev);
     this._pointers.set(ev.pointerId, p);
+    window.clearTimeout(this._holdTimer);
     if (this._pointers.size === 1) {
       this._tapStart = { ...p, t: Date.now() };
+      const rect = this.getBoundingClientRect();
+      const screen = { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
+      this._holdTimer = window.setTimeout(() => {
+        // Toujours immobile : appui long (le relâchement ne sera pas un appui simple).
+        if (!this._tapStart) return;
+        this._tapStart = undefined;
+        this._held = Date.now();
+        this._hold(p, screen);
+      }, HOLD_MS);
     } else if (this._pointers.size === 2) {
       this._tapStart = undefined;
       const [a, b] = [...this._pointers.values()];
@@ -279,6 +307,7 @@ export class DcMapView extends LitElement {
     const p = this._local(ev);
     if (this._tapStart && Math.hypot(p.x - this._tapStart.x, p.y - this._tapStart.y) > TAP_TOLERANCE) {
       this._tapStart = undefined;
+      window.clearTimeout(this._holdTimer);
     }
     if (this._tapOnly(ev)) {
       this._pointers.set(ev.pointerId, p);
@@ -302,7 +331,24 @@ export class DcMapView extends LitElement {
     this._pointers.set(ev.pointerId, p);
   }
 
+  /** Signale un appui long au point `flat` (plan de la carte) affiché en `screen`. */
+  private _hold(flat: { x: number; y: number }, screen: { x: number; y: number }): void {
+    if (!this.model) return;
+    const [sx, sy] = this._unproject(flat.x, flat.y);
+    const detail: MapHoldDetail = { room: this.model.roomAt(sx, sy), mm: this.model.toMm(sx, sy), ...screen };
+    this.dispatchEvent(new CustomEvent("map-hold", { detail, bubbles: true, composed: true }));
+  }
+
+  /** Clic droit (souris) : même menu que l'appui long ; le menu du navigateur est évité. */
+  private _onContextMenu(ev: MouseEvent): void {
+    ev.preventDefault();
+    if (Date.now() - this._held < 1000) return; // appui long tactile déjà traité
+    const rect = this.getBoundingClientRect();
+    this._hold(this._local(ev), { x: ev.clientX - rect.left, y: ev.clientY - rect.top });
+  }
+
   private _onPointerUp(ev: PointerEvent): void {
+    window.clearTimeout(this._holdTimer);
     this._pointers.delete(ev.pointerId);
     if (this._pointers.size === 0) this._gesture = false;
     const start = this._tapStart;
@@ -673,7 +719,10 @@ export class DcMapView extends LitElement {
         }
         const sel = this.selected.has(room.id);
         const order = this.showOrder && room.order > 0 ? html`<span class="order">${room.order}</span>` : nothing;
-        return html`<div class="label ${sel ? "selected" : ""}" style="transform:translate(${x}px, ${y}px) translate(-50%, -50%)">${order}${room.name}</div>`;
+        // Pendant un nettoyage : ✓ terminée, point animé en cours, atténuée hors de la tâche.
+        const progress = this.roomStates?.size ? (this.roomStates.get(room.id) ?? "out") : "";
+        const mark = progress === "done" ? html`<span class="done-mark">✓</span>` : progress === "current" ? html`<span class="pulse"></span>` : nothing;
+        return html`<div class="label ${sel ? "selected" : ""} ${progress}" style="transform:translate(${x}px, ${y}px) translate(-50%, -50%)">${mark}${order}${room.name}</div>`;
       });
   }
 
@@ -717,6 +766,7 @@ export class DcMapView extends LitElement {
         @touchend=${this._touchHandler}
         @touchcancel=${this._touchHandler}
         @dblclick=${() => !this.locked && this.resetView()}
+        @contextmenu=${this._onContextMenu}
       >
         <div class="world" style="transform:${this._tiltMatrix()?.toString() ?? "none"}">
           <div class="stage" style="width:${w}px;height:${h}px;transform:${this._matrix().toString()}">
@@ -740,6 +790,7 @@ export class DcMapView extends LitElement {
       touch-action: none;
       user-select: none;
       -webkit-user-select: none;
+      -webkit-touch-callout: none;
     }
     /* Page qui défile ou carte verrouillée : le navigateur garde le défilement à un doigt. */
     :host([cooperative]),
@@ -911,6 +962,34 @@ export class DcMapView extends LitElement {
       font-size: 11px;
       background: var(--primary-color);
       color: var(--text-primary-color, #fff);
+    }
+    .label.done .done-mark {
+      margin-right: 4px;
+      color: var(--success-color, #43a047);
+      font-weight: 700;
+    }
+    .label.current {
+      box-shadow: 0 0 0 2px var(--primary-color), 0 1px 3px rgba(0, 0, 0, 0.18);
+    }
+    .label.out {
+      opacity: 0.5;
+    }
+    .pulse {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      margin-right: 6px;
+      border-radius: 50%;
+      background: var(--primary-color);
+      animation: pulse 1.4s ease-out infinite;
+    }
+    @keyframes pulse {
+      0% {
+        box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary-color) 60%, transparent);
+      }
+      100% {
+        box-shadow: 0 0 0 8px transparent;
+      }
     }
     .label.selected {
       color: var(--text-primary-color, #fff);

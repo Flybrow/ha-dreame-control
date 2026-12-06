@@ -79,7 +79,7 @@ export class DcConsoleView extends ViewBase {
               </section>`
             : nothing}
           <div class="side">
-            ${control ? html`<dc-status-card .hass=${this.hass} .device=${this.device}></dc-status-card>` : nothing}
+            ${control ? html`<dc-status-card .hass=${this.hass} .device=${this.device} .progress=${this._progress}></dc-status-card>` : nothing}
             ${vac ? this._renderSection() : html`<div class="waiting">${this._t("loading")}</div>`}
             ${control
               ? html`<dc-agenda-card .hass=${this.hass} .device=${this.device}></dc-agenda-card>

@@ -10,6 +10,7 @@ import { localize, type StringKey } from "../i18n";
 import { icon, mdiAlertCircle, mdiCalendarClock, mdiCheckCircle, mdiChevronRight, mdiHistoryTab, mdiWrench } from "../icons";
 import { listRobotAutomations, nextOccurrence } from "./automations";
 import { historyEntries } from "./history-data";
+import type { CleaningProgress } from "./progress";
 import "./robot-ring";
 import type { Section } from "./sections";
 
@@ -88,6 +89,32 @@ const openSection = (el: HTMLElement, section: Section) =>
 export class DcStatusCard extends LitElement {
   @property({ attribute: false }) hass?: HomeAssistant;
   @property({ attribute: false }) device?: DeviceInfo;
+  @property({ attribute: false }) progress?: CleaningProgress;
+
+  /** Nettoyage en cours : barre d'avancement, surface restante, pièces (✓ terminées, ● en cours). */
+  private _renderProgress(p: CleaningProgress) {
+    const t = (k: StringKey, vars?: Record<string, string | number>) => localize(this.hass, k, vars);
+    const pct = p.ratio !== undefined ? Math.round(p.ratio * 100) : undefined;
+    const remaining = Math.max(0, Math.round(p.total - p.cleaned));
+    return html`<div class="progress">
+      <div class="progress-head">
+        <span>${t("progress_title")}</span>
+        <span class="sub">
+          ${pct !== undefined ? html`<b>${pct} %</b> · ${t("progress_remaining", { area: remaining })}` : html`${p.cleaned} m²`}
+        </span>
+      </div>
+      ${pct !== undefined ? html`<div class="bar"><div style="width:${pct}%"></div></div>` : nothing}
+      ${p.rooms.length
+        ? html`<div class="rooms">
+            ${p.rooms.map(
+              (r) => html`<span class="room ${r.state}">
+                ${r.state === "done" ? "✓ " : r.state === "current" ? html`<i class="dot"></i>` : nothing}${r.name}
+              </span>`,
+            )}
+          </div>`
+        : nothing}
+    </div>`;
+  }
 
   render() {
     const vac = vacuumOf(this.hass, this.device);
@@ -109,6 +136,7 @@ export class DcStatusCard extends LitElement {
         <div><span class="num">${a.cleaned_area ?? 0}</span><span class="unit">m²</span><div class="label">${t("area")}</div></div>
         <div><span class="num">${a.cleaning_time ?? 0}</span><span class="unit">min</span><div class="label">${t("duration")}</div></div>
       </div>
+      ${this.progress ? this._renderProgress(this.progress) : nothing}
     `;
   }
 
@@ -148,6 +176,67 @@ export class DcStatusCard extends LitElement {
         margin-left: 2px;
         font-size: 13px;
         color: var(--secondary-text-color);
+      }
+      .progress {
+        margin-top: 14px;
+        padding-top: 12px;
+        border-top: 1px solid var(--divider-color);
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .progress-head {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 14px;
+        font-weight: 500;
+      }
+      .progress-head .sub {
+        font-weight: 400;
+        color: var(--secondary-text-color);
+      }
+      .bar {
+        height: 6px;
+        border-radius: 3px;
+        background: color-mix(in srgb, var(--primary-color) 18%, transparent);
+        overflow: hidden;
+      }
+      .bar > div {
+        height: 100%;
+        border-radius: 3px;
+        background: var(--primary-color);
+        transition: width 0.6s ease;
+      }
+      .rooms {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .room {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 3px 10px;
+        border-radius: 12px;
+        font-size: 12px;
+        border: 1px solid var(--divider-color);
+        color: var(--secondary-text-color);
+      }
+      .room.done {
+        color: var(--success-color, #43a047);
+        border-color: color-mix(in srgb, var(--success-color, #43a047) 40%, transparent);
+      }
+      .room.current {
+        color: var(--primary-color);
+        border-color: var(--primary-color);
+        font-weight: 500;
+      }
+      .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: currentColor;
       }
     `,
   ];

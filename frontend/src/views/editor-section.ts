@@ -189,6 +189,12 @@ export class DcEditorSection extends SectionBase {
     this._preview = undefined;
   }
 
+  /** Depuis le menu de la carte : outil Pièces avec cette pièce sélectionnée. */
+  openRoom(id: number): void {
+    this._setTool("rooms");
+    this._rooms = new Set([id]);
+  }
+
   private _setTool(tool: Tool): void {
     this._tool = tool;
     this._preview = undefined;

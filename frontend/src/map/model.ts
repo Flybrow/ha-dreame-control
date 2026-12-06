@@ -69,6 +69,8 @@ export interface Room {
   /** 0 aucun, 1 parquet, 2 carrelage… ; orientation des lames (0 / 90). */
   floorMaterial: number;
   floorDirection: number | null;
+  /** Surface au sol (m²), d'après les cases de la pièce. */
+  area: number;
 }
 
 export interface Pose {
@@ -140,6 +142,8 @@ export class MapModel {
   readonly noMop: Polygon[];
   readonly activeAreas: Polygon[];
   readonly activeSegments: number[];
+  /** Pièces terminées pendant le nettoyage en cours (si le robot les signale). */
+  readonly completedSegments: number[];
   readonly path: PathLine[];
   readonly mapId: number;
   readonly frameId: number;
@@ -194,12 +198,14 @@ export class MapModel {
       for (let i = 0; i < runs.length; i++) hash = (hash * 31 + runs[i]) | 0;
     }
     this.layersKey = `${width}x${height}:${left},${top}:${hash}`;
+    const cells = new Map<number, number>();
     for (const [key, runs] of Object.entries(raw.data ?? {})) {
       const type = Number(key);
       this.layers.set(type, runs);
       const room = roomOfPixel(type);
       if (!room) continue;
       for (let i = 0; i + 2 < runs.length; i += 3) {
+        cells.set(room, (cells.get(room) ?? 0) + runs[i + 2]);
         const sy = height - 1 - runs[i + 1];
         const start = sy * width + runs[i];
         this.roomGrid.fill(room, start, start + runs[i + 2]);
@@ -218,6 +224,7 @@ export class MapModel {
         hidden: seg[10] === false,
         floorMaterial: Number(seg[8] ?? 0),
         floorDirection: seg[9] == null ? null : Number(seg[9]),
+        area: ((cells.get(id) ?? 0) * this.grid * this.grid) / 1e6,
       };
     });
 
@@ -229,6 +236,7 @@ export class MapModel {
     this.noMop = (raw.no_mop ?? []).map(toPolygon);
     this.activeAreas = (raw.active_areas ?? []).map(toPolygon);
     this.activeSegments = raw.active_segments ?? [];
+    this.completedSegments = raw.completed_segments ?? [];
     this.path = (raw.path ?? []).map((line) => ({ type: line[0], points: line.slice(1) }));
     this.obstacles = (raw.obstacles ?? []).map((o) => ({
       key: String(o[0]),

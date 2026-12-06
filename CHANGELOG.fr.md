@@ -2,6 +2,9 @@
 
 ## Non publié
 
+- Progression du nettoyage en cours : barre d'avancement et surface restante (carte d'état), pièces terminées cochées, pièce en cours mise en avant sur la carte, pièces hors de la tâche atténuées.
+- Appui long (ou clic droit) sur la carte : nettoyer cette pièce, l'ajouter à la sélection, ouvrir ses réglages, aller à ce point, nettoyer autour.
+- Carte 3D plus lisible (pieds de meubles en points discrets, ombre au pied des murs, épaisseur du plancher) ; sélecteur de robot dans la carte complète et dans la tuile.
 - Carte : couleurs pastel douces (thèmes clair et sombre), trajet lissé et plus marqué vers la fin, surface déjà nettoyée affichée en clair.
 - Vue 3D (bouton 2D / 3D, mémorisé par robot) : carte inclinée en perspective, murs en relief, noms des pièces toujours droits ; gestes et édition fonctionnent aussi en 3D.
 - Boutons de commande selon l'état du robot (tuile, carte Lovelace, page) : Arrêter grisé sans tâche en cours, Base masqué à la station et grisé pendant le retour, Pause pendant un retour, tout grisé si le robot est indisponible. Tuile : pièce en cours et surface pendant le nettoyage, ⚡ en charge, pas de double appui.

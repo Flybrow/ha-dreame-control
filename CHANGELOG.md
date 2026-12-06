@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Live cleaning progress: progress bar and remaining area (status card), finished rooms ticked, current room highlighted on the map, rooms outside the task dimmed.
+- Long press (or right click) on the map: clean this room, add it to the selection, open its settings, go to this point, clean around it.
+- Clearer 3D map (furniture legs as subtle dots, soft shadow at the foot of walls, floor thickness); robot selector in the full card and in the tile.
 - Map: soft pastel colours (light and dark themes), smoothed path that gets stronger towards the end, cleaned area shown in a lighter tone.
 - 3D view (2D / 3D button, remembered per robot): perspective map, raised walls, room names always upright; gestures and editing also work in 3D.
 - Control buttons follow the robot state (tile, Lovelace card, page): Stop greyed out with no task running, Dock hidden at the station and greyed out while returning, Pause while returning, everything greyed out when the robot is unavailable. Tile: current room and area while cleaning, ⚡ while charging, no double press.

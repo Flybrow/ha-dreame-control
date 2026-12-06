@@ -57,6 +57,12 @@ export class DcCleanSection extends SectionBase {
     this._zones = this._zones.filter((z) => z.id !== shape.id);
   }
 
+  /** Depuis le menu de la carte : passe en mode Pièces et ajoute la pièce à la sélection. */
+  selectRoom(id: number): void {
+    if (this._mode !== "rooms") this._setMode("rooms");
+    if (!this._selected.has(id)) this._selected = new Set([...this._selected, id]);
+  }
+
   private _setMode(mode: Mode): void {
     this._mode = mode;
     if (mode !== "rooms") this._selected = EMPTY_SELECTION;

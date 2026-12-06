@@ -3,11 +3,25 @@
 
 import { LitElement, css, html, nothing } from "lit";
 import { property, query, state } from "lit/decorators.js";
-import { roomNamesOf, subscribeMap, vacuumEntityOf, type DeviceInfo, type MapEvent } from "../api";
+import { callDreame, roomNamesOf, subscribeMap, vacuumEntityOf, type DeviceInfo, type MapEvent } from "../api";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
-import { icon, mdiBattery, mdiClose, mdiCrosshairsGps, mdiFloorPlan, mdiLock, mdiLockOpenVariant, mdiTimerOutline } from "../icons";
-import type { DcMapView, MapTapDetail } from "../map/map-view";
+import {
+  icon,
+  mdiBattery,
+  mdiBroom,
+  mdiBullseye,
+  mdiClose,
+  mdiCog,
+  mdiCrosshairsGps,
+  mdiFloorPlan,
+  mdiLock,
+  mdiLockOpenVariant,
+  mdiMapMarker,
+  mdiPlus,
+  mdiTimerOutline,
+} from "../icons";
+import type { DcMapView, MapHoldDetail, MapTapDetail, RoomStates } from "../map/map-view";
 import "../map/map-view";
 import { MapModel, type Obstacle } from "../map/model";
 import { readPalette, type Palette } from "../map/palette";
@@ -18,6 +32,8 @@ import "./error-banner";
 import "./history-section";
 import "./maintenance-section";
 import { obstacleName } from "./obstacles";
+import { ProgressTracker, type CleaningProgress } from "./progress";
+import { isAvailable } from "./vacuum-actions";
 import "./schedules-section";
 import { DEFAULT_MAP_STATE, type MapState, type SectionBase } from "./section";
 import { SECTIONS, type Section } from "./sections";
@@ -44,6 +60,13 @@ export abstract class ViewBase extends LitElement {
   @state() protected _obstacle?: Obstacle;
   @state() protected _locked = false;
   @state() protected _tilted = false;
+  /** Nettoyage en cours : pièces terminées / en cours, surface restante. */
+  @state() protected _progress?: CleaningProgress;
+  /** Menu de l'appui long sur la carte. */
+  @state() protected _hold?: MapHoldDetail;
+  private _tracker = new ProgressTracker();
+  private _roomStates?: RoomStates;
+  private _roomStatesKey = "";
 
   @query("dc-map-view") protected _map?: DcMapView;
   @query(".section") protected _sectionEl?: SectionBase;
@@ -83,6 +106,7 @@ export abstract class ViewBase extends LitElement {
   }
 
   protected willUpdate(changed: Map<string, unknown>): void {
+    if (changed.has("_model") || changed.has("hass")) this._updateProgress();
     if (changed.has("device")) this._subscribe();
     else if (changed.has("hass") && !this._unsub && this._retryTimer === undefined) this._subscribe();
     if (changed.has("hass") && this.hass) {
@@ -102,6 +126,56 @@ export abstract class ViewBase extends LitElement {
   }
 
   // --- Données --------------------------------------------------------------
+
+  private _updateProgress(): void {
+    this._progress = this._tracker.update(this._model, this._vacuum);
+    // États des pièces pour les étiquettes : nouvel objet seulement s'ils changent.
+    const rooms = this._progress?.rooms ?? [];
+    const key = rooms.map((r) => `${r.id}:${r.state}`).join(",");
+    if (key !== this._roomStatesKey) {
+      this._roomStatesKey = key;
+      this._roomStates = rooms.length ? new Map(rooms.map((r) => [r.id, r.state])) : undefined;
+    }
+  }
+
+  /** L'affichage propose les onglets (sinon pas de « sélectionner » ni « réglages » dans le menu). */
+  protected _hasSections(): boolean {
+    return true;
+  }
+
+  /** Ouvre un onglet puis agit sur sa section (une fois affichée). */
+  private async _withSection(section: Section, action: (el: SectionBase) => void): Promise<void> {
+    this._section = section;
+    this.dispatchEvent(new CustomEvent("open-section", { detail: section, bubbles: true, composed: true }));
+    await this.updateComplete;
+    if (this._sectionEl) action(this._sectionEl);
+  }
+
+  private _holdAction(kind: "clean" | "select" | "settings" | "goto" | "spot"): void {
+    const hold = this._hold;
+    const vac = this._vacuum;
+    this._hold = undefined;
+    if (!hold || !vac || !this.hass) return;
+    const [x, y] = hold.mm;
+    const done = (p: Promise<unknown>) => p.catch(() => undefined);
+    switch (kind) {
+      case "clean":
+        done(callDreame(this.hass, "vacuum_clean_segment", vac.entity_id, { segments: [hold.room] }));
+        break;
+      case "goto":
+        done(callDreame(this.hass, "vacuum_goto", vac.entity_id, { x, y }));
+        break;
+      case "spot":
+        done(callDreame(this.hass, "vacuum_clean_spot", vac.entity_id, { points: [[x, y]], repeats: 1 }));
+        break;
+      case "select":
+        this._withSection("clean", (el) => (el as SectionBase & { selectRoom?(id: number): void }).selectRoom?.(hold.room));
+        break;
+      case "settings":
+        this._withSection("edit", (el) => (el as SectionBase & { openRoom?(id: number): void }).openRoom?.(hold.room));
+        break;
+    }
+  }
 
   private get _lockKey(): string {
     return `dreame_control.lock.${this.device?.entry_id}`;
@@ -141,6 +215,7 @@ export abstract class ViewBase extends LitElement {
       this._tilted = localStorage.getItem(this._tiltKey) === "1";
       this._model = undefined;
       this._obstacle = undefined;
+      this._hold = undefined;
       this._error = false;
       this._retryDelay = RETRY_MIN;
     }
@@ -244,6 +319,7 @@ export abstract class ViewBase extends LitElement {
         ${battery != null ? html`<span class="chip">${icon(mdiBattery, 16)} ${battery} %</span>` : nothing}
         ${a.cleaned_area ? html`<span class="chip">${icon(mdiFloorPlan, 16)} ${a.cleaned_area} m²</span>` : nothing}
         ${a.cleaning_time ? html`<span class="chip">${icon(mdiTimerOutline, 16)} ${a.cleaning_time} min</span>` : nothing}
+        ${this._progress?.ratio !== undefined ? html`<span class="chip">${icon(mdiBroom, 16)} ${Math.round(this._progress.ratio * 100)} %</span>` : nothing}
       </div>
     `;
   }
@@ -276,6 +352,8 @@ export abstract class ViewBase extends LitElement {
             @shape-change=${(e: CustomEvent<Shape>) => this._sectionEl?.onShapeChange(e.detail)}
             @shape-delete=${(e: CustomEvent<Shape>) => this._sectionEl?.onShapeDelete(e.detail)}
             @obstacle-tap=${(e: CustomEvent<Obstacle>) => (this._obstacle = e.detail)}
+            @map-hold=${(e: CustomEvent<MapHoldDetail>) => (this._hold = e.detail)}
+            .roomStates=${this._roomStates}
           ></dc-map-view>`
         : html`<div class="message">${this._error ? this._t("map_error") : model ? this._t("empty_map") : this._t("loading_map")}</div>`}
       ${mapState.override
@@ -291,7 +369,35 @@ export abstract class ViewBase extends LitElement {
             </div>`
           : nothing}
       ${this._obstacle ? this._renderObstacle(this._obstacle) : nothing}
+      ${this._hold ? this._renderHoldMenu(this._hold) : nothing}
       ${withFabs ? this._renderMapButtons("fab") : nothing}
+    `;
+  }
+
+  /** Menu de l'appui long : actions sur la pièce touchée et sur le point. */
+  private _renderHoldMenu(hold: MapHoldDetail) {
+    const room = this._model?.rooms.find((r) => r.id === hold.room && !r.hidden);
+    const ready = isAvailable(this._vacuum);
+    const w = this._map?.clientWidth ?? 300;
+    const h = this._map?.clientHeight ?? 300;
+    // Placé au doigt, sans dépasser de la carte.
+    const left = Math.max(8, Math.min(hold.x - 110, w - 228));
+    const top = hold.y + 230 > h ? Math.max(8, hold.y - 230) : hold.y + 12;
+    const item = (kind: Parameters<ViewBase["_holdAction"]>[0], path: string, label: string) =>
+      html`<button ?disabled=${!ready} @click=${() => this._holdAction(kind)}>${icon(path, 18)}<span>${label}</span></button>`;
+    return html`
+      <div class="hold-backdrop" @click=${() => (this._hold = undefined)} @contextmenu=${(e: Event) => e.preventDefault()}></div>
+      <div class="hold-menu" role="menu" style="left:${left}px;top:${top}px">
+        ${room
+          ? html`<div class="hold-title">${room.name}</div>
+              ${item("clean", mdiBroom, this._t("clean_this_room"))}
+              ${this._hasSections()
+                ? html`${item("select", mdiPlus, this._t("add_to_selection"))} ${item("settings", mdiCog, this._t("room_menu_settings"))}`
+                : nothing}
+              <div class="hold-sep"></div>`
+          : nothing}
+        ${item("goto", mdiMapMarker, this._t("go_here"))} ${item("spot", mdiBullseye, this._t("clean_spot"))}
+      </div>
     `;
   }
 
@@ -419,6 +525,57 @@ export const mapLayerStyles = css`
   .popup img {
     width: 100%;
     border-radius: 10px;
+  }
+  .hold-backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+  }
+  .hold-menu {
+    position: absolute;
+    z-index: 5;
+    width: 220px;
+    padding: 6px;
+    border-radius: 14px;
+    background: var(--card-background-color, #fff);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+    display: flex;
+    flex-direction: column;
+  }
+  .hold-title {
+    padding: 6px 10px 4px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--secondary-text-color);
+  }
+  .hold-menu button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 10px;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--primary-text-color);
+    font: inherit;
+    font-size: 14px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .hold-menu button:hover {
+    background: color-mix(in srgb, var(--primary-text-color) 8%, transparent);
+  }
+  .hold-menu button[disabled] {
+    opacity: 0.4;
+    cursor: default;
+  }
+  .hold-menu .icon {
+    color: var(--secondary-text-color);
+  }
+  .hold-sep {
+    height: 1px;
+    margin: 4px 6px;
+    background: var(--divider-color);
   }
   .fab {
     position: absolute;

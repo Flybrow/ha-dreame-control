@@ -19,6 +19,10 @@ export class DcVacuumView extends ViewBase {
   /** Hauteur automatique (carte Lovelace sans hauteur) : tout s'affiche, la page défile. */
   @property({ type: Boolean, reflect: true, attribute: "auto-height" }) autoHeight = false;
 
+  protected _hasSections(): boolean {
+    return this.variant === "full";
+  }
+
   /** Barre compacte : démarrer / pause, arrêt, base. */
   private _renderCompact(vac: HassEntity) {
     const hass = this.hass!;
