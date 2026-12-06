@@ -60,7 +60,8 @@ export class DreameControlPanel extends LitElement {
     :host {
       display: flex;
       flex-direction: column;
-      height: 100%;
+      height: 100vh;
+      height: 100dvh;
       background: var(--primary-background-color);
       color: var(--primary-text-color);
       font-family: var(--paper-font-body1_-_font-family, inherit);
@@ -99,6 +100,7 @@ export class DreameControlPanel extends LitElement {
       min-height: 0;
       display: flex;
       justify-content: center;
+      box-sizing: border-box;
     }
     dc-vacuum-view {
       flex: 1;

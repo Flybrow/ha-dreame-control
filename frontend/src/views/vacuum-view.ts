@@ -75,7 +75,7 @@ export class DcVacuumView extends LitElement {
     this._model = undefined;
     this._error = false;
     this._unsub = subscribeMap(this.hass, this.device.entry_id, 0, (ev: MapEvent) => {
-      this._model = new MapModel(ev.map, ev.names);
+      this._model = new MapModel(ev.map, { ...ev.names, ...this._roomNames() });
     });
     this._unsub.catch(() => {
       this._error = true;
@@ -100,6 +100,14 @@ export class DcVacuumView extends LitElement {
   private _entity(platform: string, key: string): HassEntity | undefined {
     const id = this.device && entityOf(this.device, platform, key);
     return id ? this.hass?.states[id] : undefined;
+  }
+
+  /** Noms des pièces traduits par l'intégration (attribut « rooms » de l'aspirateur). */
+  private _roomNames(): Record<string, string> {
+    const rooms = this._vacuum?.attributes.rooms as Record<string, Array<{ id: number; name: string }>> | undefined;
+    const names: Record<string, string> = {};
+    for (const list of Object.values(rooms ?? {})) for (const r of list) names[String(r.id)] = r.name;
+    return names;
   }
 
   private _format(obj: HassEntity, state?: string): string {
@@ -280,7 +288,7 @@ export class DcVacuumView extends LitElement {
       justify-content: center;
       color: var(--primary-text-color);
       background: var(--card-background-color, #fff);
-      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
       cursor: pointer;
     }
     .controls {
@@ -300,7 +308,7 @@ export class DcVacuumView extends LitElement {
       gap: 2px;
       padding: 2px;
       border-radius: 10px;
-      background: var(--secondary-background-color, rgba(127, 127, 127, 0.12));
+      background: color-mix(in srgb, var(--primary-text-color) 7%, transparent);
       overflow-x: auto;
     }
     .segmented button {
@@ -317,7 +325,8 @@ export class DcVacuumView extends LitElement {
       cursor: pointer;
     }
     .segmented button.on {
-      background: var(--card-background-color, #fff);
+      background: color-mix(in srgb, var(--primary-color) 24%, var(--card-background-color, #fff));
+      color: var(--primary-text-color);
       box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
       font-weight: 500;
     }
@@ -349,7 +358,7 @@ export class DcVacuumView extends LitElement {
     }
     .actions .secondary {
       width: 44px;
-      background: var(--secondary-background-color, rgba(127, 127, 127, 0.12));
+      background: color-mix(in srgb, var(--primary-text-color) 9%, transparent);
       color: var(--primary-text-color);
     }
     .row {

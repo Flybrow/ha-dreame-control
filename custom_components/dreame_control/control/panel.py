@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import hashlib
 
+from aiohttp import web
+
 from homeassistant.components import panel_custom
 from homeassistant.components.frontend import add_extra_js_url
-from homeassistant.components.http import StaticPathConfig
+from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import HomeAssistant
 
 from ..const import LOGGER
@@ -29,13 +31,21 @@ def _bundle_hash() -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()[:12]
 
 
+class BundleView(HomeAssistantView):
+    """Sert le bundle avec « no-cache » : le navigateur revalide à chaque chargement,
+    une mise à jour de l'interface ne demande donc ni redémarrage ni vidage de cache."""
+
+    url = f"{STATIC_URL}/{BUNDLE_NAME}"
+    name = "dreame_control:bundle"
+    requires_auth = False
+
+    async def get(self, request: web.Request) -> web.FileResponse:
+        return web.FileResponse(WWW_DIR / BUNDLE_NAME, headers={"Cache-Control": "no-cache"})
+
+
 async def async_setup_panel(hass: HomeAssistant) -> None:
     version = await hass.async_add_executor_job(_bundle_hash)
-    # Sans cache longue durée : une mise à jour de l'interface ne demande
-    # qu'un rafraîchissement de la page, pas de redémarrage.
-    await hass.http.async_register_static_paths(
-        [StaticPathConfig(STATIC_URL, str(WWW_DIR), cache_headers=False)]
-    )
+    hass.http.register_view(BundleView())
     module_url = f"{STATIC_URL}/{BUNDLE_NAME}?v={version}"
 
     # Le même bundle définit le panneau et la carte Lovelace.
