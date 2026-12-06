@@ -266,4 +266,8 @@ export const fr: Strings = {
   editor_buttons: "Boutons",
   tile_card_name: "Dreame Control (tuile)",
   tile_card_description: "Tuile compacte avec boutons ; un appui ouvre la vue complète.",
+  next_clean: "Prochain nettoyage",
+  last_clean: "Dernier nettoyage",
+  none: "Aucun",
+  all_good: "Entretien : tout va bien",
 };

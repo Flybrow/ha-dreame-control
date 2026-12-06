@@ -6,17 +6,11 @@ import { customElement, state } from "lit/decorators.js";
 import { errorText, fetchHistoryMap, roomNamesOf } from "../api";
 import type { StringKey } from "../i18n";
 import { MapModel } from "../map/model";
+import { historyEntries, type HistoryEntry } from "./history-data";
 import { DEFAULT_MAP_STATE, SectionBase, type MapState } from "./section";
 import { sectionStyles } from "./styles";
 
-interface Entry {
-  index: number;
-  timestamp: number;
-  duration: string;
-  area: string;
-  status: string;
-  completed: boolean;
-}
+type Entry = HistoryEntry;
 
 const STATUS_KEYS: Record<string, StringKey> = {
   cleaning: "hist_cleaning",
@@ -44,18 +38,7 @@ export class DcHistorySection extends SectionBase {
   }
 
   private get _entries(): Entry[] {
-    const id = this.device?.entities.sensor?.cleaning_history;
-    const attrs = (id && this.hass?.states[id]?.attributes) || {};
-    return Object.values(attrs)
-      .filter((v): v is Record<string, unknown> => !!v && typeof v === "object" && "timestamp" in (v as object))
-      .map((v, i) => ({
-        index: i + 1,
-        timestamp: Number(v.timestamp),
-        duration: String(v.cleaning_time ?? ""),
-        area: String(v.cleaned_area ?? ""),
-        status: String(v.status ?? ""),
-        completed: !!v.completed,
-      }));
+    return historyEntries(this.hass, this.device);
   }
 
   private _status(raw: string): string {

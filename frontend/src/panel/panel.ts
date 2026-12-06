@@ -5,7 +5,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import { fetchDevices, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { localize } from "../i18n";
-import "../views/vacuum-view";
+import "../views/app-view";
 
 const STORAGE_KEY = "dreame_control.panel.device";
 
@@ -51,7 +51,7 @@ export class DreameControlPanel extends LitElement {
           : nothing}
       </div>
       <div class="content">
-        ${this._devices ? html`<dc-vacuum-view .hass=${this.hass} .device=${device}></dc-vacuum-view>` : nothing}
+        ${this._devices ? html`<dc-app-view .hass=${this.hass} .device=${device}></dc-app-view>` : nothing}
       </div>
     `;
   }
@@ -99,21 +99,9 @@ export class DreameControlPanel extends LitElement {
       flex: 1;
       min-height: 0;
       display: flex;
-      justify-content: center;
-      box-sizing: border-box;
     }
-    dc-vacuum-view {
+    dc-app-view {
       flex: 1;
-      max-width: 1100px;
-      background: var(--card-background-color);
-    }
-    :host(:not([narrow])) .content {
-      padding: 16px;
-    }
-    :host(:not([narrow])) dc-vacuum-view {
-      border-radius: var(--ha-card-border-radius, 12px);
-      overflow: hidden;
-      box-shadow: var(--ha-card-box-shadow, 0 2px 6px rgba(0, 0, 0, 0.12));
     }
   `;
 }

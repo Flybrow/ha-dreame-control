@@ -266,4 +266,8 @@ export const de: Strings = {
   editor_buttons: "Schaltflächen",
   tile_card_name: "Dreame Control (Kachel)",
   tile_card_description: "Kompakte Kachel mit Schaltflächen; Antippen öffnet die vollständige Ansicht.",
+  next_clean: "Nächste Reinigung",
+  last_clean: "Letzte Reinigung",
+  none: "Keine",
+  all_good: "Wartung: alles in Ordnung",
 };

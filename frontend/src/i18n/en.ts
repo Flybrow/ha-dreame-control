@@ -264,4 +264,8 @@ export const en = {
   editor_buttons: "Buttons",
   tile_card_name: "Dreame Control (tile)",
   tile_card_description: "Compact tile with buttons; tap it to open the full view.",
+  next_clean: "Next cleaning",
+  last_clean: "Last cleaning",
+  none: "None",
+  all_good: "Maintenance: all good",
 };

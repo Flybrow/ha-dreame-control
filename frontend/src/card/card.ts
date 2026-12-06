@@ -6,7 +6,7 @@ import { fetchDevices, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { localize } from "../i18n";
 import "../views/vacuum-view";
-import type { Section, Variant } from "../views/vacuum-view";
+import type { Section, Variant } from "../views/sections";
 import "./card-editor";
 
 export interface CardConfig {

@@ -266,4 +266,8 @@ export const it: Strings = {
   editor_buttons: "Pulsanti",
   tile_card_name: "Dreame Control (riquadro)",
   tile_card_description: "Riquadro compatto con pulsanti; toccalo per aprire la vista completa.",
+  next_clean: "Prossima pulizia",
+  last_clean: "Ultima pulizia",
+  none: "Nessuna",
+  all_good: "Manutenzione: tutto ok",
 };

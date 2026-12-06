@@ -266,4 +266,8 @@ export const es: Strings = {
   editor_buttons: "Botones",
   tile_card_name: "Dreame Control (mosaico)",
   tile_card_description: "Mosaico compacto con botones; al tocarlo se abre la vista completa.",
+  next_clean: "Próxima limpieza",
+  last_clean: "Última limpieza",
+  none: "Ninguna",
+  all_good: "Mantenimiento: todo bien",
 };

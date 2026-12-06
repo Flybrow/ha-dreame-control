@@ -240,3 +240,17 @@ export const openInHa = (id?: string) => {
   history.pushState(null, "", path);
   window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
 };
+
+/** Prochaine exécution d'une programmation simple (heure locale), `undefined` si aucune. */
+export const nextOccurrence = (s: SimpleSchedule, from = new Date()): Date | undefined => {
+  if (!s.days.length) return undefined;
+  const [h, m] = s.time.split(":").map(Number);
+  for (let i = 0; i < 8; i++) {
+    const d = new Date(from);
+    d.setDate(d.getDate() + i);
+    d.setHours(h, m, 0, 0);
+    const weekday = (d.getDay() + 6) % 7; // 0 = lundi
+    if (d > from && s.days.includes(weekday)) return d;
+  }
+  return undefined;
+};

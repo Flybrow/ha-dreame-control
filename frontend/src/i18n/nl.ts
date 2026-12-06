@@ -266,4 +266,8 @@ export const nl: Strings = {
   editor_buttons: "Knoppen",
   tile_card_name: "Dreame Control (tegel)",
   tile_card_description: "Compacte tegel met knoppen; tik erop om de volledige weergave te openen.",
+  next_clean: "Volgende reiniging",
+  last_clean: "Laatste reiniging",
+  none: "Geen",
+  all_good: "Onderhoud: alles in orde",
 };

@@ -7,7 +7,7 @@ import type { DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { icon, mdiClose } from "../icons";
 import { localize } from "../i18n";
-import "../views/vacuum-view";
+import "../views/app-view";
 
 @customElement("dc-popup")
 export class DcPopup extends LitElement {
@@ -43,7 +43,7 @@ export class DcPopup extends LitElement {
           <button class="close" title=${localize(this.hass, "close")} @click=${() => this.close()}>${icon(mdiClose)}</button>
           <div class="title">${this.heading}</div>
         </div>
-        <dc-vacuum-view .hass=${this.hass} .device=${this.device}></dc-vacuum-view>
+        <dc-app-view .hass=${this.hass} .device=${this.device}></dc-app-view>
       </div>
     `;
   }
@@ -100,7 +100,7 @@ export class DcPopup extends LitElement {
       color: var(--primary-text-color);
       cursor: pointer;
     }
-    dc-vacuum-view {
+    dc-app-view {
       flex: 1;
       min-height: 0;
     }

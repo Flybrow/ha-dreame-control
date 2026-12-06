@@ -5,7 +5,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import { fetchDevices, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
-import { SECTIONS } from "../views/vacuum-view";
+import { SECTIONS } from "../views/sections";
 import type { CardConfig } from "./card";
 
 @customElement("dreame-control-card-editor")

@@ -46,6 +46,9 @@ export class DcMapView extends LitElement {
   /** Carte figée : ni déplacement ni zoom ; les touches (pièces, formes) restent actives. */
   @property({ type: Boolean, reflect: true }) locked = false;
 
+  /** Hauteur (px) masquée en bas par un panneau : le cadrage l'évite. */
+  @property({ type: Number }) insetBottom = 0;
+
   @state() private _hint?: string;
   private _hintTimer?: number;
   private _touch?: { mid: { x: number; y: number }; dist: number };
@@ -132,7 +135,7 @@ export class DcMapView extends LitElement {
     // Place réservée en haut pour les puces d'état et le bouton de recentrage.
     const top = TOP_RESERVED;
     const vw = this.clientWidth || 1;
-    const vh = Math.max(1, (this.clientHeight || 1) - top);
+    const vh = Math.max(1, (this.clientHeight || 1) - top - this.insetBottom);
     const fit = Math.min(vw / rw, vh / rh) * 0.92;
     if (reset) {
       this._scale = fit;
@@ -386,6 +389,7 @@ export class DcMapView extends LitElement {
   // --- Rendu --------------------------------------------------------------
 
   protected willUpdate(changed: Map<string, unknown>): void {
+    if (changed.has("insetBottom") && changed.get("insetBottom") !== undefined && !this._userMoved) this._refit(true);
     if (changed.has("model") && this.model) {
       const prev = changed.get("model") as MapModel | undefined;
       const sameMap = prev && prev.mapId === this.model.mapId && prev.bounds.w === this.model.bounds.w && prev.bounds.h === this.model.bounds.h;
