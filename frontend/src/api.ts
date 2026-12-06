@@ -1,6 +1,7 @@
 // Accès au backend : commandes WebSocket dreame_control/* et services.
 
 import type { HassEntity, HomeAssistant } from "./ha-types";
+import { localize, type StringKey } from "./i18n";
 import type { RawMap } from "./map/model";
 
 export const DOMAIN = "dreame_control";
@@ -142,8 +143,14 @@ export const editRooms = (hass: HomeAssistant, entryId: string, edit: RoomEdit, 
   hass.callWS<void>({ type: `${DOMAIN}/rooms/edit`, entry_id: entryId, ...edit, ...(skipBackup ? { skip_backup: true } : {}) });
 
 /** Message lisible d'une erreur WebSocket. */
-export const errorText = (err: unknown): string =>
-  (err as { message?: string })?.message ?? String(err);
+// Refus connus du backend (robot_ops) : message traduit quand hass est fourni.
+const ERROR_KEYS: Record<string, StringKey> = { offline: "error_offline", busy: "error_busy", refused: "error_refused" };
+
+export const errorText = (err: unknown, hass?: HomeAssistant): string => {
+  const key = ERROR_KEYS[(err as { code?: string })?.code ?? ""];
+  if (key && hass) return localize(hass, key);
+  return (err as { message?: string })?.message ?? String(err);
+};
 
 // --- Gestion des cartes -------------------------------------------------------
 

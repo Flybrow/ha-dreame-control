@@ -2,6 +2,7 @@
 
 ## Non publié
 
+- Modifications de carte plus sûres : refus clair si le robot est hors ligne, une seule modification à la fois (double clic, deux onglets), commande refusée par le robot signalée au lieu d'être annoncée réussie, sauvegarde avant fusion / division attendue jusqu'à son vrai succès.
 - Progression du nettoyage en cours : barre d'avancement et surface restante (carte d'état), pièces terminées cochées, pièce en cours mise en avant sur la carte, pièces hors de la tâche atténuées.
 - Appui long (ou clic droit) sur la carte : nettoyer cette pièce, l'ajouter à la sélection, ouvrir ses réglages, aller à ce point, nettoyer autour.
 - Carte 3D plus lisible (pieds de meubles en points discrets, ombre au pied des murs, épaisseur du plancher) ; sélecteur de robot dans la carte complète et dans la tuile.

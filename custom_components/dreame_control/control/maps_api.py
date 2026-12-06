@@ -2,7 +2,8 @@
 
 - Liste des cartes et de leurs versions de récupération (gardées par le robot).
 - Aperçu d'une version de récupération avant de la restaurer.
-- Restaurer, renommer, supprimer, choisir une carte, cartographie rapide.
+- Restaurer, renommer, supprimer, choisir une carte, cartographie rapide :
+  robot joignable, une action à la fois, réponse du robot vérifiée (robot_ops).
 """
 
 from __future__ import annotations
@@ -17,6 +18,11 @@ from homeassistant.core import HomeAssistant
 from ..const import CONF_ICON_SET, LOGGER
 from .devices import DeviceNotFound, get_coordinator
 from .map_stream import build_payload
+from .robot_ops import RobotError, check_response, map_change
+
+# Actions dont le robot renvoie une réponse à vérifier (les autres partent en
+# envoi asynchrone côté amont, ou ne répondent pas toujours).
+CHECKED_ACTIONS = {"restore": "restore map", "delete": "delete map", "select": "select map"}
 
 
 def register(hass: HomeAssistant) -> None:
@@ -122,7 +128,13 @@ async def ws_maps_action(hass, connection, msg) -> None:
         "fast_mapping": device.start_fast_mapping,
     }
     try:
-        await hass.async_add_executor_job(calls[op])
+        async with map_change(hass, msg["entry_id"], device):
+            response = await hass.async_add_executor_job(calls[op])
+            if op in CHECKED_ACTIONS:
+                check_response(response, CHECKED_ACTIONS[op])
+    except RobotError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
     except Exception as err:  # noqa: BLE001 - message transmis à l'interface
         LOGGER.warning("Dreame Control : action de carte %s en échec : %s", op, err)
         connection.send_error(msg["id"], "failed", str(err) or type(err).__name__)

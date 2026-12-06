@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Safer map changes: clear refusal when the robot is offline, one change at a time (double click, two tabs), a command refused by the robot is reported instead of shown as successful, backup before merge / split awaited until it really succeeds.
 - Live cleaning progress: progress bar and remaining area (status card), finished rooms ticked, current room highlighted on the map, rooms outside the task dimmed.
 - Long press (or right click) on the map: clean this room, add it to the selection, open its settings, go to this point, clean around it.
 - Clearer 3D map (furniture legs as subtle dots, soft shadow at the foot of walls, floor thickness); robot selector in the full card and in the tile.

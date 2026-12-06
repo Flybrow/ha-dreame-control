@@ -75,7 +75,7 @@ export class DcBackupCard extends LitElement {
       window.setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
       this._message = { text: this._t("export_done", { count: automations.length }) };
     } catch (err) {
-      this._message = { text: this._t("error_prefix", { error: errorText(err) }), error: true };
+      this._message = { text: this._t("error_prefix", { error: errorText(err, this.hass) }), error: true };
     } finally {
       this._busy = false;
     }
@@ -90,7 +90,7 @@ export class DcBackupCard extends LitElement {
       this._pending = data;
       this._message = undefined;
     } catch (err) {
-      this._message = { text: this._t("error_prefix", { error: errorText(err) }), error: true };
+      this._message = { text: this._t("error_prefix", { error: errorText(err, this.hass) }), error: true };
     }
   }
 
@@ -103,7 +103,7 @@ export class DcBackupCard extends LitElement {
       if (part === "automations") for (const config of data.automations) await saveAutomation(this.hass, config);
       this._message = { text: this._t("import_done") };
     } catch (err) {
-      this._message = { text: this._t("error_prefix", { error: errorText(err) }), error: true };
+      this._message = { text: this._t("error_prefix", { error: errorText(err, this.hass) }), error: true };
     } finally {
       this._busy = false;
     }

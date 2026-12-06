@@ -65,7 +65,7 @@ export class DcHistorySection extends SectionBase {
       if (this._selected !== entry.index) return;
       this._override = { model: new MapModel(ev.map, { ...ev.names, ...roomNamesOf(this.vacuum) }), label: `${this._status(entry.status)} · ${this._date(entry.timestamp)}` };
     } catch (err) {
-      this._error = this.t("error_prefix", { error: errorText(err) });
+      this._error = this.t("error_prefix", { error: errorText(err, this.hass) });
       this._selected = undefined;
     } finally {
       this._loading = false;

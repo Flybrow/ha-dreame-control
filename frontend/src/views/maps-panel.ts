@@ -58,7 +58,7 @@ export class DcMapsPanel extends LitElement {
     try {
       this._info = await listMaps(this.hass, this.device.entry_id);
     } catch (err) {
-      this._message = { text: this._t("error_prefix", { error: errorText(err) }), error: true };
+      this._message = { text: this._t("error_prefix", { error: errorText(err, this.hass) }), error: true };
     }
   }
 
@@ -106,7 +106,7 @@ export class DcMapsPanel extends LitElement {
       });
     } catch (err) {
       this._preview = undefined;
-      this._message = { text: this._t("error_prefix", { error: errorText(err) }), error: true };
+      this._message = { text: this._t("error_prefix", { error: errorText(err, this.hass) }), error: true };
     } finally {
       this._busy = false;
     }
@@ -124,7 +124,7 @@ export class DcMapsPanel extends LitElement {
       this._emitPreview({ model: new MapModel(ev.map, ev.names, false, true), label: this._t("wifi_map") });
     } catch (err) {
       this._preview = undefined;
-      this._message = { text: this._t("error_prefix", { error: errorText(err) }), error: true };
+      this._message = { text: this._t("error_prefix", { error: errorText(err, this.hass) }), error: true };
     } finally {
       this._busy = false;
     }
@@ -141,7 +141,7 @@ export class DcMapsPanel extends LitElement {
       this.clearPreview();
       await this._reload();
     } catch (err) {
-      this._message = { text: this._t("error_prefix", { error: errorText(err) }), error: true };
+      this._message = { text: this._t("error_prefix", { error: errorText(err, this.hass) }), error: true };
     } finally {
       this._busy = false;
     }

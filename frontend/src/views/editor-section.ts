@@ -246,7 +246,7 @@ export class DcEditorSection extends SectionBase {
       this._message = { text: success };
       return true;
     } catch (err) {
-      this._message = { text: this.t("error_prefix", { error: errorText(err) }), error: true };
+      this._message = { text: this.t("error_prefix", { error: errorText(err, this.hass) }), error: true };
       return false;
     } finally {
       this._busy = false;
@@ -337,7 +337,7 @@ export class DcEditorSection extends SectionBase {
         await editRooms(this.hass!, this.device!.entry_id, edit!);
       } catch (err) {
         // Sauvegarde du robot impossible : l'utilisateur décide de continuer ou non.
-        if ((err as { code?: string }).code !== "backup_failed" || !confirm(this.t("backup_failed_confirm", { error: errorText(err) }))) throw err;
+        if ((err as { code?: string }).code !== "backup_failed" || !confirm(this.t("backup_failed_confirm", { error: errorText(err, this.hass) }))) throw err;
         await editRooms(this.hass!, this.device!.entry_id, edit!, true);
       }
     }, this.t("room_sent"));
