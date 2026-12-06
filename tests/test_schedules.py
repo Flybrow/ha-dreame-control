@@ -2,6 +2,8 @@
 
 from datetime import timedelta
 
+import pytest
+
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
@@ -16,7 +18,8 @@ from custom_components.dreame_control.control.schedules import ScheduleManager
 VACUUM = "vacuum.robot"
 
 
-async def _manager(hass):
+@pytest.fixture
+async def manager(hass):
     entry = MockConfigEntry(domain=DOMAIN, unique_id="aa")
     entry.add_to_hass(hass)
     reg = er.async_get(hass)
@@ -25,7 +28,8 @@ async def _manager(hass):
     hass.states.async_set(VACUUM, "docked")
     manager = ScheduleManager(hass, entry.entry_id)
     await manager.async_load()
-    return manager
+    yield manager
+    manager.async_unload()
 
 
 def _next(hour: int, minute: int):
@@ -34,8 +38,7 @@ def _next(hour: int, minute: int):
     return target if target > now else target + timedelta(days=1)
 
 
-async def test_rooms_schedule_runs_at_time(hass):
-    manager = await _manager(hass)
+async def test_rooms_schedule_runs_at_time(hass, manager):
     clean = async_mock_service(hass, DOMAIN, "vacuum_clean_segment")
     suction = async_mock_service(hass, "select", "select_option")
     target = _next(10, 30)
@@ -50,8 +53,7 @@ async def test_rooms_schedule_runs_at_time(hass):
     assert suction[0].data["option"] == "turbo"
 
 
-async def test_wrong_day_does_not_run(hass):
-    manager = await _manager(hass)
+async def test_wrong_day_does_not_run(hass, manager):
     start = async_mock_service(hass, "vacuum", "start")
     target = _next(9, 0)
     await manager.async_save({"enabled": True, "time": "09:00", "days": [(target.weekday() + 1) % 7], "mode": "all"})
@@ -60,8 +62,7 @@ async def test_wrong_day_does_not_run(hass):
     assert not start
 
 
-async def test_only_when_away_skips(hass):
-    manager = await _manager(hass)
+async def test_only_when_away_skips(hass, manager):
     start = async_mock_service(hass, "vacuum", "start")
     events = []
     hass.bus.async_listen(f"{DOMAIN}_schedule", lambda e: events.append(e.data))
@@ -74,8 +75,7 @@ async def test_only_when_away_skips(hass):
     assert events[0]["result"] == "skipped_someone_home"
 
 
-async def test_once_disables_after_run(hass):
-    manager = await _manager(hass)
+async def test_once_disables_after_run(hass, manager):
     start = async_mock_service(hass, "vacuum", "start")
     target = _next(7, 45)
     saved = await manager.async_save({"enabled": True, "time": "07:45", "days": [], "mode": "all"})
@@ -85,8 +85,7 @@ async def test_once_disables_after_run(hass):
     assert next(s for s in manager.items if s["id"] == saved["id"])["enabled"] is False
 
 
-async def test_delete(hass):
-    manager = await _manager(hass)
+async def test_delete(hass, manager):
     saved = await manager.async_save({"enabled": True, "time": "07:45", "days": [0], "mode": "all"})
     await manager.async_delete(saved["id"])
     assert manager.items == []
