@@ -33,6 +33,8 @@ export interface SimpleSchedule {
   presence: Presence;
   waitHours: number;
   notToday: boolean;
+  /** Carte des pièces / zones choisies : la programmation ne part que si elle est sélectionnée. */
+  mapId: number | null;
 }
 
 export interface RobotAutomation {
@@ -58,6 +60,7 @@ export const newSchedule = (): SimpleSchedule => ({
   presence: "any",
   waitHours: 2,
   notToday: false,
+  mapId: null,
 });
 
 // --- Génération -----------------------------------------------------------------
@@ -89,6 +92,15 @@ export const buildConfig = (s: SimpleSchedule, t: Targets, id: string, fallbackN
       alias: "dc:not_today",
       condition: "template",
       value_template: `{{ states('${t.history}') in ['unknown', 'unavailable'] or as_local(as_datetime(states('${t.history}'))).date() != now().date() }}`,
+    });
+  }
+
+  // Pièces et zones n'existent que sur leur carte : autre étage sélectionné = pas de nettoyage.
+  if (s.mode !== "all" && s.mapId != null) {
+    conditions.push({
+      alias: "dc:map",
+      condition: "template",
+      value_template: `{{ state_attr('${t.vacuum}', 'selected_map_id') | int(-1) == ${s.mapId} }}`,
     });
   }
 
@@ -139,7 +151,8 @@ export const mergeConfig = (original: Record<string, any> | undefined, built: Re
   if (!builtTrigger.weekday) delete trigger.weekday;
 
   const oldConditions = byAlias(original.conditions ?? original.condition);
-  const conditions = built.conditions.map((c: any) => oldConditions.get(c.alias) ?? c);
+  // La carte suit toujours le dernier enregistrement (pièces choisies sur la carte actuelle).
+  const conditions = built.conditions.map((c: any) => (c.alias === "dc:map" ? c : (oldConditions.get(c.alias) ?? c)));
 
   const oldActions = byAlias(original.actions ?? original.action);
   const actions = built.actions.map((a: any) => {
@@ -188,13 +201,21 @@ export const parseConfig = (config: Record<string, any>): SimpleSchedule | undef
   for (const c of conditions) {
     if (c.alias === "dc:away") s.presence = "skip";
     else if (c.alias === "dc:not_today") s.notToday = true;
-    else return undefined;
+    else if (c.alias === "dc:map") {
+      const match = /==\s*(\d+)/.exec(String(c.value_template ?? ""));
+      if (!match) return undefined;
+      s.mapId = Number(match[1]);
+    } else return undefined;
   }
   let clean = false;
   for (const a of actions) {
     if (a.alias === "dc:wait_away") {
       s.presence = "wait";
-      s.waitHours = Number(String(a.timeout ?? "02").split(":")[0]) || 2;
+      const hours = timeoutHours(a.timeout);
+      // Durée que l'éditeur simple ne sait pas représenter (1 h 30…) : modifiable dans HA seulement,
+      // sinon un nouvel enregistrement l'écraserait.
+      if (hours === undefined) return undefined;
+      s.waitHours = hours;
     } else if (a.alias === "dc:suction") {
       s.suction = a.data?.option ?? null;
     } else if (a.alias === "dc:clean") {
@@ -218,6 +239,24 @@ export const parseConfig = (config: Record<string, any>): SimpleSchedule | undef
 };
 
 // --- Accès à Home Assistant -----------------------------------------------------
+
+/** Heures entières d'un délai HA (« 02:00:00 », secondes, ou { hours, minutes… }) ; sinon undefined. */
+export const timeoutHours = (timeout: unknown): number | undefined => {
+  let seconds: number;
+  if (timeout == null) return 2;
+  if (typeof timeout === "number") seconds = timeout;
+  else if (typeof timeout === "string") {
+    const parts = timeout.split(":").map(Number);
+    if (parts.some((n) => !Number.isFinite(n))) return undefined;
+    const [h = 0, m = 0, s = 0] = parts;
+    seconds = h * 3600 + m * 60 + s;
+  } else if (typeof timeout === "object") {
+    const t = timeout as Record<string, unknown>;
+    seconds = Number(t.days ?? 0) * 86400 + Number(t.hours ?? 0) * 3600 + Number(t.minutes ?? 0) * 60 + Number(t.seconds ?? 0) + Number(t.milliseconds ?? 0) / 1000;
+  } else return undefined;
+  const hours = seconds / 3600;
+  return Number.isInteger(hours) && hours >= 1 ? hours : undefined;
+};
 
 /** Toutes les automatisations liées au robot (appareils Dreame Control et Dreame Vacuum). */
 export const listRobotAutomations = async (hass: HomeAssistant, device: DeviceInfo): Promise<RobotAutomation[]> => {

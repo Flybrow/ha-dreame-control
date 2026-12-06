@@ -66,7 +66,7 @@ export class DcHistorySection extends SectionBase {
     this._loading = true;
     this._error = undefined;
     try {
-      const ev = await fetchHistoryMap(this.hass, this.device.entry_id, entry.index);
+      const ev = await fetchHistoryMap(this.hass, this.device.entry_id, entry.index, entry.timestamp);
       if (this._selected !== entry.index) return;
       this._override = { model: new MapModel(ev.map, { ...ev.names, ...roomNamesOf(this.vacuum) }), label: `${this._status(entry.status)} · ${this._date(entry.timestamp)}` };
     } catch (err) {

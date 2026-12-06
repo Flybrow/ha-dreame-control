@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- End of the audit:
+  - Room or zone schedules tied to their map: on another floor they do not run (shown in the list). Cleaning selection and schedule draft cleared when the map changes.
+  - Map paused when the tab has been hidden for 30 s (wall tablet, screen off): the robot is no longer polled for nothing; resumes on return.
+  - History: a cleaning's map is found by its exact date (two cleanings in the same minute no longer shift the display).
+  - Remote control: commands sent in order, stop always last; stops with a message on the first failure; arrow keys supported.
+  - Backup import: the file's zone versions join the history (same robot).
+  - Schedules: a wait timeout stored differently by HA (object, seconds, 1 h 30) is no longer overwritten on save.
 - Actions (clean rooms, zones…): choosing the vacuum works again in the HA visual editor (it was looking for Dreame Vacuum entities).
 - Second audit, fixes:
   - Editor and maps: admins only (a message replaces the tools otherwise); edit dropped if the map changes, zones sent with the expected map; backup before restore (supported models); confirmation before draining, emptying the tank, base self-repair and map backup; warning before leaving a tab with unsaved changes.

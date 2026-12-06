@@ -28,6 +28,20 @@ export class DcCleanSection extends SectionBase {
   @state() private _remote = false;
 
   @state() private _target?: Shape;
+  /** Carte de la sélection en cours : un autre étage a d'autres pièces. */
+  private _mapId?: number;
+
+  protected willUpdate(changed: Map<string, unknown>): void {
+    super.willUpdate?.(changed);
+    const mapId = this.model?.mapId;
+    if (!changed.has("model") || mapId === undefined) return;
+    if (this._mapId !== undefined && mapId !== this._mapId) {
+      this._selected = EMPTY_SELECTION;
+      this._zones = [];
+      this._target = undefined;
+    }
+    this._mapId = mapId;
+  }
 
   mapState(): MapState {
     const shapes = this._mode === "point" ? (this._target ? [this._target] : []) : this._zones;

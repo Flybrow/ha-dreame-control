@@ -30,3 +30,15 @@ async def test_history_dedupes_and_limits(hass):
     items = await history.async_list()
     assert len(items) == 30
     assert items[0]["data"]["walls"] == [[39, 0, 0, 0]]
+
+
+async def test_history_import_merges_without_duplicates(hass):
+    history = History(hass, "entry")
+    await history.async_add(1, {"walls": [[1, 1, 2, 2]], "zones": [], "no_mops": []}, "edit")
+    current = (await history.async_list())[0]
+    old = {"id": "abc123", "ts": current["ts"] - 100, "map_id": 1, "reason": "edit", "data": {"walls": [], "zones": [], "no_mops": []}}
+    assert await history.async_import([old, dict(current)]) == 1
+    items = await history.async_list()
+    assert [s["id"] for s in items] == [current["id"], "abc123"]
+    # Deuxième import du même fichier : rien de nouveau.
+    assert await history.async_import([old]) == 0

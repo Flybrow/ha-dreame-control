@@ -49,3 +49,17 @@ async def test_one_render_for_all_clients(hass):
     assert renders == 3
     assert not listeners
     assert not hass.data[DATA_MAP_STREAMS]
+
+
+def test_history_index_by_timestamp():
+    from datetime import datetime
+    from types import SimpleNamespace
+
+    from custom_components.dreame_control.control.websocket_api import history_index
+
+    item = lambda ts: SimpleNamespace(date=datetime.fromtimestamp(ts))
+    device = SimpleNamespace(status=SimpleNamespace(_cleaning_history=[item(300), item(200), item(100)]))
+    assert history_index(device, 1, 100) == 3
+    assert history_index(device, 2, None) == 2
+    # Date inconnue : position demandée.
+    assert history_index(device, 2, 999) == 2

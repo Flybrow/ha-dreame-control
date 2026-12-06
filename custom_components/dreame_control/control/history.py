@@ -78,6 +78,24 @@ class History:
         del items[MAX_SNAPSHOTS:]
         await self._store.async_save(items)
 
+    async def async_import(self, snapshots: list[dict[str, Any]]) -> int:
+        """Ajoute des versions venues d'un fichier de sauvegarde (déjà validées).
+
+        Une version déjà présente (même identifiant) n'est pas dupliquée ; l'ensemble
+        reste trié du plus récent au plus ancien et limité à MAX_SNAPSHOTS.
+        Renvoie le nombre de versions ajoutées.
+        """
+        items = await self._load()
+        known = {s["id"] for s in items}
+        new = [dict(s) for s in snapshots if s["id"] not in known]
+        if not new:
+            return 0
+        items.extend(new)
+        items.sort(key=lambda s: s["ts"], reverse=True)
+        del items[MAX_SNAPSHOTS:]
+        await self._store.async_save(items)
+        return sum(1 for s in new if s in items)
+
 
 async def async_remove_history(hass: HomeAssistant, entry_id: str) -> None:
     history = hass.data.get(f"{DOMAIN}_history", {}).pop(entry_id, None) or History(hass, entry_id)

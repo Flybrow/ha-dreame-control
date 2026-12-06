@@ -85,8 +85,13 @@ else is touched.
 - **Voice commands**: only rooms of the selected map are recognised. "Start /
   stop the vacuum" and "send it home" only work when Home Assistant has a single
   vacuum.
-- **Backup file**: import lists the schedules before confirming and refuses
-  zones from another robot or another map.
+- **Backup file**: import lists the schedules before confirming, brings the
+  zone versions back into the history and refuses zones from another robot or
+  another map.
+- **Several floors**: a room or zone schedule only runs when its map is
+  selected on the robot.
+- **Wall tablet**: the map pauses when the tab has been hidden for 30 s and
+  resumes as soon as it comes back.
 
 ## Tested
 

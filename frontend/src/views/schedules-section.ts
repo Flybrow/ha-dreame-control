@@ -42,6 +42,24 @@ export class DcSchedulesSection extends SectionBase {
   @state() private _draft?: Draft;
   @state() private _zones: Shape[] = EMPTY_SHAPES;
   @state() private _rooms: ReadonlySet<number> = EMPTY_SELECTION;
+  /** Carte sur laquelle les pièces / zones du brouillon ont été choisies. */
+  private _mapId?: number;
+
+  protected willUpdate(changed: Map<string, unknown>): void {
+    super.willUpdate?.(changed);
+    if (this.hass && this.device && this._loadedFor !== this.device.entry_id) {
+      this._loadedFor = this.device.entry_id;
+      this._reload();
+    }
+    const mapId = this.model?.mapId;
+    if (!changed.has("model") || mapId === undefined) return;
+    // Autre étage pendant l'édition : les pièces et zones choisies n'y existent pas.
+    if (this._mapId !== undefined && mapId !== this._mapId) {
+      this._rooms = EMPTY_SELECTION;
+      this._zones = EMPTY_SHAPES;
+    }
+    this._mapId = mapId;
+  }
   @state() private _message?: { text: string; error?: boolean };
   @state() private _busy = false;
   /** Le brouillon ouvert a été modifié (avertissement avant de changer d'onglet). */
@@ -59,12 +77,6 @@ export class DcSchedulesSection extends SectionBase {
     return state ? state.state === "on" : item.enabled;
   }
 
-  protected willUpdate(): void {
-    if (this.hass && this.device && this._loadedFor !== this.device.entry_id) {
-      this._loadedFor = this.device.entry_id;
-      this._reload();
-    }
-  }
 
   private async _reload(): Promise<void> {
     try {
@@ -162,6 +174,7 @@ export class DcSchedulesSection extends SectionBase {
       ...draft.schedule,
       rooms: draft.schedule.mode === "rooms" ? [...this._rooms] : [],
       zones: draft.schedule.mode === "zone" ? this._zones.map(normalized) : [],
+      mapId: draft.schedule.mode === "all" ? null : (this.model?.mapId ?? draft.schedule.mapId),
     };
     const id = draft.source?.id ?? newAutomationId();
     const built = buildConfig(schedule, targetsOf(this.device, vacuum), id, `${this.t("robot_name")} ${schedule.time}`);
@@ -218,7 +231,9 @@ export class DcSchedulesSection extends SectionBase {
         : s.mode === "zone"
           ? this.t("zones_count", { count: s.zones.length })
           : this.t("mode_all");
-    const extra = [s.presence === "skip" ? this.t("cond_away") : s.presence === "wait" ? this.t("cond_wait") : "", s.notToday ? this.t("cond_not_today") : ""]
+    // Pièces ou zones d'un autre étage : la programmation ne part que sur cette carte-là.
+    const otherMap = s.mapId != null && this.model && s.mapId !== this.model.mapId ? this.t("schedule_other_map") : "";
+    const extra = [s.presence === "skip" ? this.t("cond_away") : s.presence === "wait" ? this.t("cond_wait") : "", s.notToday ? this.t("cond_not_today") : "", otherMap]
       .filter(Boolean)
       .join(" · ");
     return [days, what, extra].filter(Boolean).join(" · ");
@@ -313,7 +328,7 @@ export class DcSchedulesSection extends SectionBase {
         ? html`<label class="check">
             ${this.t("wait_up_to")}
             <select @change=${(e: Event) => this._patch({ waitHours: Number((e.target as HTMLSelectElement).value) })}>
-              ${[1, 2, 3, 4, 6, 8, 12].map((h) => html`<option value=${h} ?selected=${d.waitHours === h}>${h} h</option>`)}
+              ${[...new Set([1, 2, 3, 4, 6, 8, 12, d.waitHours])].sort((a, b) => a - b).map((h) => html`<option value=${h} ?selected=${d.waitHours === h}>${h} h</option>`)}
             </select>
           </label>`
         : nothing}

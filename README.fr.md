@@ -94,7 +94,12 @@ supprimer Dreame Control, rien d'autre n'est touché.
   reconnues. « Lance / arrête l'aspirateur » et « renvoie-le à la base » ne
   fonctionnent que s'il n'y a qu'un aspirateur dans Home Assistant.
 - **Sauvegarde dans un fichier** : l'import montre la liste des programmations
-  avant de confirmer et refuse les zones d'un autre robot ou d'une autre carte.
+  avant de confirmer, reprend les versions de zones dans l'historique et refuse
+  les zones d'un autre robot ou d'une autre carte.
+- **Plusieurs étages** : une programmation par pièces ou zones ne part que si
+  sa carte est sélectionnée sur le robot.
+- **Tablette murale** : la carte se met en pause quand l'onglet est caché depuis
+  30 s, et reprend dès qu'il revient.
 
 ## Testé
 

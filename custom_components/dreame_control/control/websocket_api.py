@@ -83,6 +83,9 @@ def ws_subscribe_map(hass: HomeAssistant, connection: websocket_api.ActiveConnec
         vol.Required("type"): "dreame_control/map/history",
         vol.Required("entry_id"): str,
         vol.Required("index"): vol.All(int, vol.Range(min=1)),
+        # Date exacte du nettoyage : l'index seul se décale si deux nettoyages
+        # partagent la même minute (l'attribut du capteur est indexé à la minute).
+        vol.Optional("ts"): vol.Coerce(float),
     }
 )
 @websocket_api.async_response
@@ -98,7 +101,7 @@ async def ws_history_map(hass: HomeAssistant, connection: websocket_api.ActiveCo
     icon_set = entry.options.get(CONF_ICON_SET, 0) if entry else 0
 
     def build() -> str | None:
-        map_data = device.history_map(msg["index"])
+        map_data = device.history_map(history_index(device, msg["index"], msg.get("ts")))
         if not map_data:
             return None
         return build_payload(device, device.get_map_for_render(map_data), icon_set)
@@ -108,6 +111,16 @@ async def ws_history_map(hass: HomeAssistant, connection: websocket_api.ActiveCo
         connection.send_error(msg["id"], ERR_NOT_FOUND, "No map for this cleaning")
         return
     connection.send_message('{"id":%d,"type":"result","success":true,"result":%s}' % (msg["id"], payload))
+
+
+def history_index(device, index: int, ts: float | None) -> int:
+    """Position (1 = le plus récent) du nettoyage daté `ts`, sinon `index`."""
+    if ts is None:
+        return index
+    for position, item in enumerate(getattr(device.status, "_cleaning_history", None) or [], 1):
+        if item.date is not None and abs(item.date.timestamp() - ts) < 1:
+            return position
+    return index
 
 
 @websocket_api.websocket_command({vol.Required("type"): "dreame_control/error", vol.Required("entry_id"): str})

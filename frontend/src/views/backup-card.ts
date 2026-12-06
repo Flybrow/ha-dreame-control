@@ -3,7 +3,7 @@
 
 import { LitElement, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { errorText, listHistory, saveRestrictions, vacuumEntityOf, type DeviceInfo, type Restrictions, type Snapshot } from "../api";
+import { errorText, importHistory, listHistory, saveRestrictions, vacuumEntityOf, type DeviceInfo, type Restrictions, type Snapshot } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import type { MapModel, Polygon } from "../map/model";
@@ -142,7 +142,9 @@ export class DcBackupCard extends LitElement {
     this._busy = true;
     try {
       await saveRestrictions(this.hass, this.device.entry_id, data.restrictions, data.map_id ?? undefined);
-      this._message = { text: this._t("import_done") };
+      // Versions sauvegardées du fichier : reprises dans l'historique (même robot uniquement).
+      const added = data.history?.length ? (await importHistory(this.hass, this.device.entry_id, data.history)).added : 0;
+      this._message = { text: added ? this._t("import_done_history", { count: added }) : this._t("import_done") };
     } catch (err) {
       this._message = { text: this._t("error_prefix", { error: errorText(err, this.hass) }), error: true };
     } finally {

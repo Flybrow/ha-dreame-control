@@ -43,6 +43,8 @@ import "./temp-map-banner";
 /** Nouvel essai d'abonnement à la carte : 2 s, puis de plus en plus espacé (1 min max). */
 const RETRY_MIN = 2000;
 const RETRY_MAX = 60000;
+/** Délai avant de couper la carte d'un onglet caché (un aller-retour rapide ne la coupe pas). */
+const HIDDEN_PAUSE_MS = 30_000;
 
 export abstract class ViewBase extends LitElement {
   @property({ attribute: false }) hass?: HomeAssistant;
@@ -85,6 +87,27 @@ export abstract class ViewBase extends LitElement {
     this._retryTimer = window.setTimeout(() => this._subscribe(true), 1000);
   };
   private _themeKey = "";
+  /**
+   * Onglet caché depuis un moment (tablette murale, écran éteint) : flux de carte
+   * coupé pour ne pas faire interroger le robot en continu ; repris au retour.
+   */
+  private _paused = false;
+  private _hideTimer?: number;
+  private _onVisibility = () => {
+    window.clearTimeout(this._hideTimer);
+    if (document.hidden) {
+      this._hideTimer = window.setTimeout(() => {
+        if (!document.hidden) return;
+        this._paused = true;
+        window.clearTimeout(this._retryTimer);
+        this._retryTimer = undefined;
+        this._unsubscribe();
+      }, HIDDEN_PAUSE_MS);
+    } else if (this._paused) {
+      this._paused = false;
+      this._subscribe(true);
+    }
+  };
   /** Section affichée : même instance tant que l'onglet et le robot ne changent pas. */
   private _sectionCache?: { key: string; el: SectionBase };
 
@@ -94,11 +117,15 @@ export abstract class ViewBase extends LitElement {
 
   connectedCallback(): void {
     super.connectedCallback();
+    document.addEventListener("visibilitychange", this._onVisibility);
     this._subscribe();
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
+    document.removeEventListener("visibilitychange", this._onVisibility);
+    window.clearTimeout(this._hideTimer);
+    this._paused = false;
     this._unsubscribe();
     window.clearTimeout(this._retryTimer);
     this._conn?.removeEventListener("ready", this._onReady);
@@ -210,7 +237,7 @@ export abstract class ViewBase extends LitElement {
   private _subscribe(retry = false): void {
     window.clearTimeout(this._retryTimer);
     this._retryTimer = undefined;
-    if (!this.hass || !this.device || !this.isConnected) return;
+    if (!this.hass || !this.device || !this.isConnected || this._paused) return;
     const entry = this.device.entry_id;
     if (!retry && this._subscribedTo === entry && this._unsub) return;
     if (this._conn !== this.hass.connection) {

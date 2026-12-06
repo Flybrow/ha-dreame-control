@@ -31,7 +31,7 @@ RESTRICTIONS = {
 
 
 def register(hass: HomeAssistant) -> None:
-    for handler in (ws_save_restrictions, ws_history_list, ws_history_restore, ws_rooms_edit):
+    for handler in (ws_save_restrictions, ws_history_list, ws_history_restore, ws_history_import, ws_rooms_edit):
         websocket_api.async_register_command(hass, handler)
 
 
@@ -127,6 +127,35 @@ async def ws_history_restore(hass, connection, msg) -> None:
         return
     await _apply(hass, msg["entry_id"], snapshot["data"], "restore")
     connection.send_result(msg["id"])
+
+
+SNAPSHOT = vol.Schema(
+    {
+        vol.Required("id"): vol.All(str, vol.Match(r"^[0-9a-f]{1,32}$")),
+        vol.Required("ts"): vol.Coerce(float),
+        vol.Required("map_id"): vol.Any(None, int),
+        vol.Required("reason"): vol.In(["edit", "restore"]),
+        vol.Required("data"): RESTRICTIONS,
+    },
+    extra=vol.REMOVE_EXTRA,
+)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "dreame_control/history/import",
+        vol.Required("entry_id"): str,
+        vol.Required("snapshots"): vol.All([SNAPSHOT], vol.Length(max=100)),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_guard
+async def ws_history_import(hass, connection, msg) -> None:
+    """Versions de zones d'un fichier de sauvegarde, ajoutées à l'historique du robot."""
+    get_coordinator(hass, msg["entry_id"])
+    added = await get_history(hass, msg["entry_id"]).async_import(msg["snapshots"])
+    connection.send_result(msg["id"], {"added": added})
 
 
 @websocket_api.websocket_command(

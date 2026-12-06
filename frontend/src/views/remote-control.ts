@@ -1,11 +1,15 @@
 // <dc-remote> : télécommande tactile. On maintient et on fait glisser le
 // bouton central : haut/bas = avancer/reculer, gauche/droite = tourner.
 // Les ordres sont répétés tant que le doigt reste posé ; arrêt au relâchement.
+// Ordres envoyés l'un après l'autre (l'arrêt ne double jamais un mouvement en
+// cours) ; au premier échec, la télécommande s'arrête et le signale.
+// Au clavier : flèches maintenues, arrêt au relâchement.
 
 import { LitElement, css, html } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { callDreame } from "../api";
+import { callDreame, errorText } from "../api";
 import type { HomeAssistant } from "../ha-types";
+import { localize } from "../i18n";
 
 /** Vitesse maximale (mm/s) et rotation maximale (°/s) envoyées au robot. */
 const MAX_VELOCITY = 300;
@@ -20,8 +24,13 @@ export class DcRemote extends LitElement {
 
   @state() private _knob = { x: 0, y: 0 };
   @state() private _active = false;
+  @state() private _error?: string;
 
   private _timer?: number;
+  /** File des ordres : chacun part quand le précédent a répondu. */
+  private _queue: Promise<unknown> = Promise.resolve();
+  /** Un mouvement attend déjà son tour : inutile d'en empiler un autre. */
+  private _pending = false;
   private _origin = { x: 0, y: 0 };
 
   /** Écran éteint ou onglet changé pendant l'appui : on arrête le robot. */
@@ -40,15 +49,57 @@ export class DcRemote extends LitElement {
     this._stop();
   }
 
-  private _send(velocity: number, rotation: number): void {
-    if (this.hass && this.entityId) {
-      callDreame(this.hass, "vacuum_remote_control_move_step", this.entityId, { velocity, rotation }).catch(() => undefined);
+  private _send(velocity: number, rotation: number, stop = false): void {
+    const hass = this.hass;
+    const entityId = this.entityId;
+    if (!hass || !entityId) return;
+    if (!stop) {
+      if (this._pending) return;
+      this._pending = true;
     }
+    this._queue = this._queue
+      .then(async () => {
+        if (!stop) this._pending = false;
+        // Relâché entre-temps : ce mouvement n'a plus lieu d'être.
+        if (!stop && !this._active) return;
+        await callDreame(hass, "vacuum_remote_control_move_step", entityId, { velocity, rotation });
+      })
+      .catch((err) => {
+        if (!stop) this._pending = false;
+        this._error = localize(hass, "remote_failed", { error: errorText(err, hass) });
+        if (this._active) this._stop();
+      });
   }
 
   private _command(): void {
     const { x, y } = this._knob;
     this._send(Math.round((-y / RADIUS) * MAX_VELOCITY), Math.round((-x / RADIUS) * MAX_ROTATION));
+  }
+
+  private _start(): void {
+    this._error = undefined;
+    this._active = true;
+    this._command();
+    this._timer = window.setInterval(() => this._command(), REPEAT_MS);
+  }
+
+  private static readonly KEYS: Record<string, { x: number; y: number }> = {
+    ArrowUp: { x: 0, y: -RADIUS },
+    ArrowDown: { x: 0, y: RADIUS },
+    ArrowLeft: { x: -RADIUS, y: 0 },
+    ArrowRight: { x: RADIUS, y: 0 },
+  };
+
+  private _keyDown(ev: KeyboardEvent): void {
+    const dir = DcRemote.KEYS[ev.key];
+    if (!dir) return;
+    ev.preventDefault();
+    this._knob = dir;
+    if (!this._active) this._start();
+  }
+
+  private _keyUp(ev: KeyboardEvent): void {
+    if (DcRemote.KEYS[ev.key]) this._stop();
   }
 
   private _down(ev: PointerEvent): void {
@@ -58,10 +109,8 @@ export class DcRemote extends LitElement {
     pad.setPointerCapture(ev.pointerId);
     const rect = pad.getBoundingClientRect();
     this._origin = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-    this._active = true;
     this._move(ev);
-    this._command();
-    this._timer = window.setInterval(() => this._command(), REPEAT_MS);
+    this._start();
   }
 
   private _move(ev: PointerEvent): void {
@@ -79,7 +128,7 @@ export class DcRemote extends LitElement {
   private _stop(): void {
     if (this._timer) window.clearInterval(this._timer);
     this._timer = undefined;
-    if (this._active) this._send(0, 0);
+    if (this._active) this._send(0, 0, true);
     this._active = false;
     this._knob = { x: 0, y: 0 };
   }
@@ -93,19 +142,37 @@ export class DcRemote extends LitElement {
         @pointerup=${this._stop}
         @lostpointercapture=${this._stop}
         @pointercancel=${this._stop}
+        @keydown=${this._keyDown}
+        @keyup=${this._keyUp}
+        @blur=${this._stop}
+        tabindex="0"
+        role="application"
+        aria-label=${localize(this.hass, "remote_label")}
       >
         <span class="arrow up">▲</span><span class="arrow down">▼</span>
         <span class="arrow left">◀</span><span class="arrow right">▶</span>
         <div class="knob" style="transform:translate(${this._knob.x}px, ${this._knob.y}px)"></div>
       </div>
+      ${this._error ? html`<div class="error" role="alert">${this._error}</div>` : ""}
     `;
   }
 
   static styles = css`
     :host {
       display: flex;
-      justify-content: center;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
       padding: 8px 0;
+    }
+    .pad:focus-visible {
+      outline: 2px solid var(--primary-color);
+      outline-offset: 2px;
+    }
+    .error {
+      color: var(--error-color);
+      font-size: 13px;
+      text-align: center;
     }
     .pad {
       position: relative;

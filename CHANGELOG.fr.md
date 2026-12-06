@@ -2,6 +2,13 @@
 
 ## Non publié
 
+- Fin de l'audit :
+  - Programmations par pièces ou zones liées à leur carte : sur un autre étage, elles ne partent pas (signalé dans la liste). Sélection du Nettoyage et brouillon de programmation vidés au changement de carte.
+  - Carte suspendue quand l'onglet est caché depuis 30 s (tablette murale, écran éteint) : le robot n'est plus interrogé pour rien ; reprise au retour.
+  - Historique : la carte d'un nettoyage est retrouvée par sa date exacte (deux nettoyages dans la même minute ne décalent plus l'affichage).
+  - Télécommande : ordres envoyés dans l'ordre, arrêt toujours en dernier ; au premier échec elle s'arrête avec un message ; pilotage aux flèches du clavier.
+  - Import d'une sauvegarde : les versions de zones du fichier rejoignent l'historique (même robot).
+  - Programmations : un délai d'attente enregistré autrement par HA (objet, secondes, 1 h 30) n'est plus écrasé à l'enregistrement.
 - Actions (nettoyer des pièces, des zones…) : le choix de l'aspirateur fonctionne de nouveau dans l'éditeur visuel de HA (il cherchait les entités de Dreame Vacuum).
 - Deuxième audit, corrections :
   - Éditeur et cartes : réservés aux administrateurs (message à la place des outils sinon) ; édition abandonnée si la carte change, zones envoyées avec la carte attendue ; sauvegarde avant restauration (modèles compatibles) ; confirmation avant vidange, vidage du réservoir, auto-réparation de la base et sauvegarde de carte ; avertissement avant de quitter un onglet avec des modifications non enregistrées.
