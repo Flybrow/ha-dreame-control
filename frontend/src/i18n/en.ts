@@ -106,4 +106,6 @@ export const en = {
   hist_cruising: "Patrol",
   completed: "Completed",
   interrupted: "Interrupted",
+  room_settings: "Room settings",
+  room_settings_off: "Turn on custom room settings to set suction and passes per room.",
 };

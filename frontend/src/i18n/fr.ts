@@ -108,4 +108,6 @@ export const fr: Strings = {
   hist_cruising: "Patrouille",
   completed: "Terminé",
   interrupted: "Interrompu",
+  room_settings: "Réglages de la pièce",
+  room_settings_off: "Activez les réglages personnalisés pour choisir l'aspiration et les passages de chaque pièce.",
 };

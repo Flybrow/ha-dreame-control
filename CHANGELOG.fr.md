@@ -13,3 +13,4 @@
 - Interface en onglets : Nettoyage, Carte, Programmes. Bundle servi en no-cache (mises à jour sans vider le cache du navigateur).
 - Tests automatiques (parcours de configuration, programmations, historique) en CI.
 - Onglet Réglages (groupés, s'adapte à chaque modèle), onglet Entretien (consommables avec usure et remise à zéro, statistiques), onglet Historique (chaque nettoyage avec sa carte et son trajet sur la carte principale).
+- Réglages par pièce (aspiration / passages personnalisés, ordre de nettoyage) et choix de l'étage pour les cartes multi-étages, dans Carte → Pièces.

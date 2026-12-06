@@ -13,3 +13,4 @@
 - Interface in tabs: Clean, Map, Schedules. Bundle served with no-cache (updates without clearing the browser cache).
 - Automated tests (config flow, schedules, history) in CI.
 - Settings tab (grouped, adapts to each model), Care tab (consumables with wear bars and reset, statistics), History tab (each cleaning with its map and path shown on the main map).
+- Per-room settings (custom suction / passes per room, cleaning order) and floor selection for multi-floor maps, in Map → Rooms.

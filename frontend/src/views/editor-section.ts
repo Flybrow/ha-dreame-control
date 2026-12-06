@@ -19,6 +19,7 @@ import { icon, mdiContentSave, mdiHistory, mdiPlus, mdiUndo } from "../icons";
 import type { MapTapDetail } from "../map/map-view";
 import type { MapModel, Polygon } from "../map/model";
 import { lineAround, newShapeId, normalized, rectAround, type Shape, type ShapeStyle } from "../map/shapes";
+import { entityLabel, isUsable, renderEntityControl } from "./entity-controls";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
 import { sectionStyles } from "./styles";
 
@@ -251,8 +252,37 @@ export class DcEditorSection extends SectionBase {
             <button class="btn" @click=${() => this._startAction(undefined)}>${this.t("cancel")}</button>
           </div>`
         : nothing}
+      ${ids.length === 1 && !action ? this._renderRoomSettings(ids[0]) : nothing}
+      ${!ids.length ? this._renderRoomOptions() : nothing}
       <div class="hint">${this.t("rooms_safety")}</div>
     `;
+  }
+
+  /** Contrôle d'une entité de l'appareil par clé, si elle est utilisable. */
+  private _control(platform: string, key: string) {
+    const id = this.device?.entities[platform]?.[key];
+    const obj = id ? this.hass?.states[id] : undefined;
+    if (!this.hass || !isUsable(obj)) return nothing;
+    return renderEntityControl(this.hass, obj, entityLabel(obj, this.device?.name));
+  }
+
+  /** Réglages propres à une pièce (mode personnalisé de l'appareil). */
+  private _renderRoomSettings(room: number) {
+    const keys = ["suction_level", "water_volume", "cleaning_times", "cleaning_mode", "cleaning_route", "order"];
+    const controls = keys.map((k) => this._control("select", `room_${room}_${k}`)).filter((c) => c !== nothing);
+    return html`
+      <div class="row-label group">${this.t("room_settings")}</div>
+      ${controls.length ? html`<div class="list">${controls}</div>` : html`<div class="hint">${this.t("room_settings_off")}</div>`}
+      <div class="list">${this._control("switch", "customized_cleaning")}</div>
+    `;
+  }
+
+  /** Options générales des pièces : réglages personnalisés, ordre, étages. */
+  private _renderRoomOptions() {
+    return html`<div class="list">
+      ${this._control("switch", "customized_cleaning")} ${this._control("switch", "cleaning_sequence")}
+      ${this._control("select", "selected_map")}
+    </div>`;
   }
 
   // --- Zones et murs ------------------------------------------------------
