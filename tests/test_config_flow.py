@@ -15,7 +15,7 @@ def _patch_setup():
     return (
         patch("custom_components.dreame_control.async_setup", return_value=True),
         patch("custom_components.dreame_control.async_setup_entry", return_value=True),
-        patch("homeassistant.setup.async_process_deps_reqs", return_value=None),
+        patch("homeassistant.config_entries.async_process_deps_reqs", return_value=None),
     )
 
 
