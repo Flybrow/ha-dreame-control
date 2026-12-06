@@ -19,7 +19,7 @@ import {
 } from "../api";
 import { icon, mdiContentSave, mdiHistory, mdiPlus, mdiUndo } from "../icons";
 import type { MapTapDetail } from "../map/map-view";
-import type { MapModel, Polygon } from "../map/model";
+import type { CarpetInfo, MapModel, Polygon } from "../map/model";
 import { lineAround, newShapeId, normalized, rectAround, type Shape, type ShapeStyle } from "../map/shapes";
 import { entityLabel, isUsable, renderEntityControl } from "./entity-controls";
 import type { DcMapsPanel, PreviewDetail } from "./maps-panel";
@@ -477,7 +477,19 @@ export class DcEditorSection extends SectionBase {
 
   /** Réglages propres à une pièce (mode personnalisé de l'appareil). */
   private _renderRoomSettings(room: number) {
-    const keys = ["suction_level", "water_volume", "cleaning_times", "cleaning_mode", "cleaning_route", "order"];
+    // Réglages présents selon le modèle (serpillière, lavage…) : affichés seulement s'ils existent.
+    const keys = [
+      "suction_level",
+      "water_volume",
+      "mop_pad_humidity",
+      "cleaning_times",
+      "cleaning_mode",
+      "cleaning_route",
+      "custom_mopping_route",
+      "mop_pressure",
+      "mop_temperature",
+      "order",
+    ];
     const controls = keys.map((k) => this._control("select", `room_${room}_${k}`)).filter((c) => c !== nothing);
     return html`
       ${this._renderRoomExtras(room)}
@@ -529,6 +541,55 @@ export class DcEditorSection extends SectionBase {
         <button class="btn icon-only" title=${this.t("history")} @click=${this._toggleHistory}>${icon(mdiHistory)}</button>
       </div>
       ${this._history ? this._renderHistory() : nothing}
+      ${this._tool === "carpet" ? this._renderCarpets() : nothing}
+    `;
+  }
+
+  // --- Tapis : type et nettoyage (modèles qui les reconnaissent) ----------------
+
+  /** Pièce où se trouve le tapis : repère pour le retrouver sur la carte. */
+  private _carpetRoom(c: CarpetInfo): string {
+    const model = this.model;
+    if (!model) return "";
+    const [sx, sy] = model.toScreen(c.x, c.y);
+    const room = model.rooms.find((r) => r.id === model.roomAt(sx, sy));
+    return room ? ` · ${room.name}` : "";
+  }
+
+  private _renderCarpets() {
+    const carpets = this.model?.carpetInfo ?? [];
+    const typed = this._cap("carpet_type");
+    const cleaned = this._cap("carpet_recognition");
+    if (!carpets.length || (!typed && !cleaned)) return nothing;
+    const types = [5, 6, 7, ...(this._cap("floor_mats") ? [8] : [])];
+    const cleanings = [0, 1, 2, 3, 4, 5, 6];
+    const select = (label: string, options: number[], value: number | null, prefix: string, change: (v: number) => void) =>
+      html`<label class="item">
+        <span class="grow sub">${label}</span>
+        <select ?disabled=${this._busy} @change=${(e: Event) => change(Number((e.target as HTMLSelectElement).value))}>
+          ${value == null || !options.includes(value) ? html`<option value="" selected disabled>—</option>` : nothing}
+          ${options.map((o) => html`<option value=${o} ?selected=${o === value}>${this.t(`${prefix}${o}` as StringKey)}</option>`)}
+        </select>
+      </label>`;
+    return html`
+      <div class="row-label group">${this.t("carpets_title")}</div>
+      ${carpets.map(
+        (c: CarpetInfo, i) => html`<div class="list">
+          <div class="item">
+            <div class="grow title">${this.t("carpet_n", { n: i + 1 })}${this._carpetRoom(c)}${c.objectType === 0 ? html` <span class="sub">(${this.t("carpet_detected")})</span>` : nothing}</div>
+          </div>
+          ${typed
+            ? select(this.t("carpet_type_label"), types, c.type, "carpet_type_", (v) =>
+                this._vacuumCall("vacuum_set_carpet_type", { id: c.id, object_type: c.objectType, carpet_type: v }),
+              )
+            : nothing}
+          ${cleaned
+            ? select(this.t("carpet_cleaning_label"), cleanings, c.cleaning, "carpet_cleaning_", (v) =>
+                this._vacuumCall("vacuum_set_custom_carpet_cleaning", { id: c.id, object_type: c.objectType, carpet_cleaning: v }),
+              )
+            : nothing}
+        </div>`,
+      )}
     `;
   }
 

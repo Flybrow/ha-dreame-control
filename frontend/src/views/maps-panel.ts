@@ -142,6 +142,22 @@ export class DcMapsPanel extends LitElement {
     }
   }
 
+  /** Cartographie complète : le robot nettoie toute la maison pour créer une nouvelle carte. */
+  private async _fullMapping(): Promise<void> {
+    const button = this.device?.entities.button?.start_mapping;
+    if (!button || !this.hass || !confirm(this._t("full_mapping_confirm"))) return;
+    this._busy = true;
+    this._message = undefined;
+    try {
+      await this.hass.callService("button", "press", { entity_id: button });
+      this._message = { text: this._t("full_mapping_started") };
+    } catch (err) {
+      this._message = { text: this._t("error_prefix", { error: errorText(err, this.hass) }), error: true };
+    } finally {
+      this._busy = false;
+    }
+  }
+
   private async _do(action: MapAction, confirmText?: string, success?: string): Promise<void> {
     if (confirmText && !confirm(confirmText)) return;
     this._busy = true;
@@ -245,6 +261,9 @@ export class DcMapsPanel extends LitElement {
       >
         ${this._t("fast_mapping")}
       </button>
+      ${this.device?.entities.button?.start_mapping
+        ? html`<button class="btn outline" ?disabled=${this._busy || running} @click=${this._fullMapping}>${this._t("full_mapping")}</button>`
+        : nothing}
       ${this._message?.text ? html`<div class="message ${this._message.error ? "error" : ""}">${this._message.text}</div>` : nothing}
     `;
   }

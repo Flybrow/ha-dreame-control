@@ -39,6 +39,10 @@ export {
   mdiRobotVacuum,
   mdiCheckCircle,
   mdiChevronRight,
+  mdiRouterWireless,
+  mdiEyeOff,
+  mdiEye,
+  mdiMagnify,
 } from "@mdi/js";
 
 export const icon = (path: string, size = 20) =>

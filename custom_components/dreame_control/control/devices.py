@@ -86,6 +86,10 @@ CAPABILITIES = (
     "cruising",
     "furnitures",
     "lidar_navigation",
+    "ai_detection",
+    "carpet_type",
+    "floor_mats",
+    "carpet_recognition",
 )
 
 

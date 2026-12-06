@@ -10,7 +10,7 @@ import { customElement, property, query, state } from "lit/decorators.js";
 import { isCleaningPath, MapModel, type Polygon, type Pose } from "./model";
 import type { Palette } from "./palette";
 import { canvasPadding, renderMap, renderSelection } from "./renderer";
-import { robotIcon, chargerIcon } from "./markers";
+import { robotIcon, chargerIcon, routerIcon } from "./markers";
 import { moveHandle, translate, type Shape } from "./shapes";
 
 export interface MapTapDetail {
@@ -831,6 +831,14 @@ export class DcMapView extends LitElement {
           return html`<div class="marker charger" style="transform:translate(${x}px, ${y}px)">${chargerIcon}</div>`;
         })()
       : nothing;
+    // Carte Wi-Fi : position du routeur indiquée par l'utilisateur.
+    const router =
+      model.wifi && model.router
+        ? (() => {
+            const [x, y] = this._project(m, model.router.x, model.router.y);
+            return html`<div class="marker charger" style="transform:translate(${x}px, ${y}px)">${routerIcon}</div>`;
+          })()
+        : nothing;
     const pose = this._pose ?? model.robot;
     const robot = pose ? html`<div class="marker robot" style="transform:${this._robotTransform(pose)}">${robotIcon}</div>` : nothing;
     const obstacles = model.obstacles.map((o) => {
@@ -843,7 +851,7 @@ export class DcMapView extends LitElement {
         @click=${() => this.dispatchEvent(new CustomEvent("obstacle-tap", { detail: o, bubbles: true, composed: true }))}
       ></button>`;
     });
-    return html`${obstacles}${charger}${robot}`;
+    return html`${obstacles}${router}${charger}${robot}`;
   }
 
   render() {

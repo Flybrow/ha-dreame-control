@@ -3,7 +3,7 @@
 
 import { LitElement, css, html, nothing } from "lit";
 import { property, query, state } from "lit/decorators.js";
-import { callDreame, roomNamesOf, subscribeMap, vacuumEntityOf, type DeviceInfo, type MapEvent } from "../api";
+import { callDreame, errorText, isAdmin, roomNamesOf, subscribeMap, vacuumEntityOf, type DeviceInfo, type MapEvent } from "../api";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import {
@@ -14,11 +14,14 @@ import {
   mdiClose,
   mdiCog,
   mdiCrosshairsGps,
+  mdiEye,
+  mdiEyeOff,
   mdiFloorPlan,
   mdiLock,
   mdiLockOpenVariant,
   mdiMapMarker,
   mdiPlus,
+  mdiRouterWireless,
   mdiTimerOutline,
 } from "../icons";
 import type { DcMapView, MapHoldDetail, MapTapDetail, RoomStates } from "../map/map-view";
@@ -189,7 +192,7 @@ export abstract class ViewBase extends LitElement {
     if (this._sectionEl) action(this._sectionEl);
   }
 
-  private _holdAction(kind: "clean" | "select" | "settings" | "goto" | "spot"): void {
+  private _holdAction(kind: "clean" | "select" | "settings" | "goto" | "spot" | "router"): void {
     const hold = this._hold;
     const vac = this._vacuum;
     this._hold = undefined;
@@ -205,6 +208,10 @@ export abstract class ViewBase extends LitElement {
         break;
       case "spot":
         done(callDreame(this.hass, "vacuum_clean_spot", vac.entity_id, { points: [[x, y]], repeats: 1 }));
+        break;
+      case "router":
+        // Position du routeur pour la carte Wi-Fi (refusée par le robot pendant un nettoyage).
+        done(callDreame(this.hass, "vacuum_set_router_position", vac.entity_id, { x, y }));
         break;
       case "select":
         this._withSection("clean", (el) => (el as SectionBase & { selectRoom?(id: number): void }).selectRoom?.(hold.room));
@@ -349,7 +356,42 @@ export abstract class ViewBase extends LitElement {
         <button class="banner-close" @click=${() => (this._obstacle = undefined)}>${icon(mdiClose, 16)}</button>
       </div>
       ${src ? html`<img src=${src} alt="" />` : html`<div class="chip">${this._t("no_photo")}</div>`}
+      ${this._renderObstacleIgnore(o)}
     </div>`;
+  }
+
+  /** Fausse détection : l'obstacle peut être ignoré (ou ne plus l'être) au prochain nettoyage. */
+  private _renderObstacleIgnore(o: Obstacle) {
+    if (!this.device?.capabilities?.ai_detection || !isAdmin(this.hass) || o.ignoreStatus == null) return nothing;
+    if (o.ignoreStatus === 2) return html`<div class="chip">${this._t("obstacle_ignored_auto")}</div>`;
+    if (o.ignoreStatus !== 0 && o.ignoreStatus !== 1) return nothing;
+    const ignored = o.ignoreStatus === 1;
+    return html`<button
+      class="obstacle-ignore"
+      ?disabled=${!isAvailable(this._vacuum) || this._obstacleBusy}
+      @click=${() => this._toggleObstacleIgnore(o, !ignored)}
+    >
+      ${icon(ignored ? mdiEye : mdiEyeOff, 16)} ${this._t(ignored ? "obstacle_unignore" : "obstacle_ignore")}
+    </button>
+    ${this._obstacleError ? html`<div class="chip error">${this._obstacleError}</div>` : nothing}`;
+  }
+
+  @state() private _obstacleBusy = false;
+  @state() private _obstacleError?: string;
+
+  private async _toggleObstacleIgnore(o: Obstacle, ignored: boolean): Promise<void> {
+    const vac = this._vacuum;
+    if (!vac || !this.hass) return;
+    this._obstacleBusy = true;
+    this._obstacleError = undefined;
+    try {
+      await callDreame(this.hass, "vacuum_set_obstacle_ignore", vac.entity_id, { x: o.x, y: o.y, obstacle_ignored: ignored });
+      this._obstacle = undefined;
+    } catch (err) {
+      this._obstacleError = errorText(err, this.hass);
+    } finally {
+      this._obstacleBusy = false;
+    }
   }
 
   private _renderStatus(vac: HassEntity) {
@@ -396,7 +438,10 @@ export abstract class ViewBase extends LitElement {
             @map-tap=${(e: CustomEvent<MapTapDetail>) => this._sectionEl?.onMapTap(e.detail)}
             @shape-change=${(e: CustomEvent<Shape>) => this._sectionEl?.onShapeChange(e.detail)}
             @shape-delete=${(e: CustomEvent<Shape>) => this._sectionEl?.onShapeDelete(e.detail)}
-            @obstacle-tap=${(e: CustomEvent<Obstacle>) => (this._obstacle = e.detail)}
+            @obstacle-tap=${(e: CustomEvent<Obstacle>) => {
+              this._obstacle = e.detail;
+              this._obstacleError = undefined;
+            }}
             @map-hold=${(e: CustomEvent<MapHoldDetail>) => (this._hold = e.detail)}
             .roomStates=${this._roomStates}
           ></dc-map-view>`
@@ -445,6 +490,7 @@ export abstract class ViewBase extends LitElement {
               <div class="hold-sep"></div>`
           : nothing}
         ${item("goto", mdiMapMarker, this._t("go_here"))} ${item("spot", mdiBullseye, this._t("clean_spot"))}
+        ${this.device?.capabilities?.wifi_map && isAdmin(this.hass) ? item("router", mdiRouterWireless, this._t("router_here")) : nothing}
       </div>
     `;
   }
@@ -573,6 +619,27 @@ export const mapLayerStyles = css`
   .popup img {
     width: 100%;
     border-radius: 10px;
+  }
+  .obstacle-ignore {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px 12px;
+    border: 1px solid var(--divider-color);
+    border-radius: 18px;
+    background: transparent;
+    color: var(--primary-text-color);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .obstacle-ignore:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .chip.error {
+    color: var(--error-color);
   }
   .hold-backdrop {
     position: absolute;

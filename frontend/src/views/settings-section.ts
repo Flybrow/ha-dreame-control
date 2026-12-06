@@ -3,7 +3,7 @@
 // clés inconnues tombent dans « Autres » (nouveaux modèles compris).
 
 import { html, nothing } from "lit";
-import { customElement } from "lit/decorators.js";
+import { customElement, state } from "lit/decorators.js";
 import { isAdmin } from "../api";
 import type { StringKey } from "../i18n";
 import { entityLabel, isUsable, renderEntityControl } from "./entity-controls";
@@ -36,24 +36,48 @@ const SETTING_PLATFORMS = ["switch", "select", "number", "time", "button"];
 /** Actions à confirmer : vidange, vidage du réservoir, auto-réparation de la base, sauvegarde de carte. */
 const DANGEROUS = /^(water_tank_draining|empty_water_tank|base_station_self_repair|backup_saved_map)$/;
 
+/** Texte comparable : sans accents ni majuscules. */
+const fold = (text: string) =>
+  text
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .trim();
+
 @customElement("dc-settings-section")
 export class DcSettingsSection extends SectionBase {
+  /** Recherche : seuls les réglages dont le libellé (ou le groupe) contient ce texte. */
+  @state() private _query = "";
+
   render() {
     const hass = this.hass;
     const device = this.device;
     if (!hass || !device) return nothing;
+    const query = fold(this._query);
 
     const grouped = new Map<StringKey, Array<{ key: string; id: string }>>();
     for (const platform of SETTING_PLATFORMS) {
       for (const [key, id] of Object.entries(device.entities[platform] ?? {})) {
         if (EXCLUDED.test(key) || !isUsable(hass.states[id])) continue;
         const group = GROUPS.find((g) => g.match.test(key))!.title;
+        if (query && !fold(`${entityLabel(hass.states[id], device.name)} ${this.t(group)}`).includes(query)) continue;
         if (!grouped.has(group)) grouped.set(group, []);
         grouped.get(group)!.push({ key, id });
       }
     }
 
     return html`
+      <div class="block">
+        <input
+          class="search"
+          type="search"
+          .value=${this._query}
+          placeholder=${this.t("settings_search")}
+          aria-label=${this.t("settings_search")}
+          @input=${(e: Event) => (this._query = (e.target as HTMLInputElement).value)}
+        />
+        ${query && !grouped.size ? html`<div class="hint">${this.t("settings_no_match", { text: this._query.trim() })}</div>` : nothing}
+      </div>
       <dc-migration-card class="block" ?console=${this.hasAttribute("console")} .hass=${hass} .device=${device}></dc-migration-card>
       ${GROUPS.filter((g) => grouped.has(g.title)).map(
         (g) => html`

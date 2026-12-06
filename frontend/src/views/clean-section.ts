@@ -2,8 +2,8 @@
 
 import { html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
-import { callDreame, callVacuum } from "../api";
-import { icon, mdiBroom, mdiBullseye, mdiFan, mdiGamepad, mdiMapMarker, mdiHomeImportOutline, mdiPause, mdiPlay, mdiPlus, mdiRepeat, mdiStop } from "../icons";
+import { callDreame, callVacuum, errorText, isAdmin } from "../api";
+import { icon, mdiDelete, mdiPencil, mdiBroom, mdiBullseye, mdiFan, mdiGamepad, mdiMapMarker, mdiHomeImportOutline, mdiPause, mdiPlay, mdiPlus, mdiRepeat, mdiStop } from "../icons";
 import type { MapTapDetail } from "../map/map-view";
 import { normalized, pointAt, rectAround, type Shape } from "../map/shapes";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
@@ -170,21 +170,54 @@ export class DcCleanSection extends SectionBase {
 
   /** Raccourcis enregistrés dans l'appli (boutons « shortcut_N » des modèles compatibles). */
   private _renderShortcuts() {
-    const buttons = Object.entries(this.device?.entities.button ?? {})
-      .filter(([key]) => /^shortcut_\d+$/.test(key))
-      .map(([, id]) => this.hass?.states[id])
-      .filter(isUsable);
-    if (!buttons.length) return nothing;
+    const shortcuts = Object.entries(this.device?.entities.button ?? {})
+      .map(([key, id]) => ({ id: Number(/^shortcut_(\d+)$/.exec(key)?.[1]), state: this.hass?.states[id] }))
+      .filter((s): s is { id: number; state: NonNullable<typeof s.state> } => Number.isFinite(s.id) && isUsable(s.state));
+    if (!shortcuts.length) return nothing;
+    // Renommer / supprimer : réservé aux administrateurs (comme dans l'appli, au propriétaire).
+    const admin = isAdmin(this.hass);
     return html`
       <div class="row-label">${this.t("shortcuts")}</div>
       <div class="actions">
-        ${buttons.map(
-          (b) => html`<button class="btn outline" @click=${() => this.hass?.callService("button", "press", { entity_id: b.entity_id })}>
-            ${entityLabel(b, this.device?.name)}
-          </button>`,
-        )}
+        ${shortcuts.map(({ id, state }) => {
+          const name = entityLabel(state, this.device?.name);
+          return html`<span class="shortcut">
+            <button class="btn outline" @click=${() => this.hass?.callService("button", "press", { entity_id: state.entity_id })}>${name}</button>
+            ${admin
+              ? html`<button class="btn icon-only" title=${this.t("rename")} aria-label=${`${this.t("rename")} ${name}`} @click=${() => this._renameShortcut(id, name)}>
+                    ${icon(mdiPencil, 16)}
+                  </button>
+                  <button class="btn icon-only" title=${this.t("delete")} aria-label=${`${this.t("delete")} ${name}`} @click=${() => this._deleteShortcut(id, name)}>
+                    ${icon(mdiDelete, 16)}
+                  </button>`
+              : nothing}
+          </span>`;
+        })}
       </div>
+      ${this._shortcutError ? html`<div class="message error">${this._shortcutError}</div>` : nothing}
     `;
+  }
+
+  @state() private _shortcutError?: string;
+
+  private async _shortcutCall(service: string, data: Record<string, unknown>): Promise<void> {
+    const vac = this.vacuum?.entity_id;
+    if (!vac || !this.hass) return;
+    this._shortcutError = undefined;
+    try {
+      await callDreame(this.hass, service, vac, data);
+    } catch (err) {
+      this._shortcutError = this.t("error_prefix", { error: errorText(err, this.hass) });
+    }
+  }
+
+  private _renameShortcut(id: number, name: string): void {
+    const next = prompt(this.t("shortcut_rename_prompt", { name }), name)?.trim();
+    if (next && next !== name) this._shortcutCall("vacuum_rename_shortcut", { shortcut_id: id, shortcut_name: next });
+  }
+
+  private _deleteShortcut(id: number, name: string): void {
+    if (confirm(this.t("shortcut_delete_confirm", { name }))) this._shortcutCall("vacuum_delete_shortcut", { shortcut_id: id });
   }
 
   private _renderRemote() {

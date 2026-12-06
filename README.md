@@ -9,8 +9,9 @@ in your Home Assistant theme.
 
 ![Live map and room cleaning](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/clean-dark.png)
 
-> **Status: beta (0.9).** Every feature is in place; some are not yet
-> confirmed on every model (see [Tested](#tested)). Feedback welcome in the
+> **Version 1.0.** Used daily on a DreameBot D10 Plus; features specific to
+> other models (camera, mop washing, carpet recognition…) are not yet
+> confirmed everywhere (see [Tested](#tested)). Feedback welcome in the
 > [issues](https://github.com/Flybrow/ha-dreame-control/issues).
 
 ## Features
@@ -28,19 +29,25 @@ in your Home Assistant theme.
 - **Map editor**: no-go zones, no-mop zones, virtual walls, carpets and
   thresholds (supported models). Every save keeps the previous version in Home
   Assistant: **one click to restore**.
-- **Rooms**: rename, split, merge, per-room suction / passes, cleaning order,
-  floor selection.
+- **Rooms**: rename, split, merge, hide, type; per-room suction, water,
+  passes, mode, route and mop settings (depending on the model), cleaning
+  order, floor selection.
+- **Carpets** (models that recognise them): type of each carpet and how to
+  clean it (avoid, remove the mop, ignore…).
 - **Maps**: the recovery versions kept by the robot, **previewed on the map**
-  before restoring; rename, delete, fast mapping.
+  before restoring; rename, delete, fast or full mapping; Wi-Fi map with the
+  router position.
 - **Schedules run by Home Assistant** (nothing written to the robot): time,
   days or once, full / rooms / zones, passes, suction, *only when nobody is
   home*, run now. Event `dreame_control_schedule` after each run.
-- **Settings** grouped by theme, adapting to each model (do not disturb, auto
-  empty, carpets, mop, sound, child lock…).
+- **Settings** grouped by theme, with search, adapting to each model (do not
+  disturb, auto empty, carpets, mop, sound, child lock…). App **shortcuts**:
+  run, rename, delete.
 - **Care**: consumables with wear bars and reset, statistics.
 - **History**: every cleaning with **its map and path** on the main map.
 - **Errors**: banner with the explanation, the illustration of the fix and
-  actions; AI obstacles with their photo (camera models).
+  actions; AI obstacles with their photo, which can be ignored when wrongly
+  detected (camera models).
 - Interface in English, French, German, Spanish, Italian and Dutch.
 
 | Map editor | Schedules | Phone |
@@ -51,8 +58,10 @@ in your Home Assistant theme.
 
 ## Installation
 
-1. HACS (or the Home Assistant **Marketplace**) → *Custom repositories* → add
-   `https://github.com/Flybrow/ha-dreame-control`, type *Integration*.
+1. HACS (or the Home Assistant **Marketplace**) → search for **Dreame Control**.
+   If it is not listed yet (inclusion in the default catalogue pending):
+   *Custom repositories* → add `https://github.com/Flybrow/ha-dreame-control`,
+   type *Integration*.
 2. Download **Dreame Control**, restart Home Assistant.
 3. *Settings → Devices & services → Add integration → Dreame Control*.
    - If **Dreame Vacuum** is installed, choose *Import from Dreame Vacuum*:
@@ -99,7 +108,7 @@ else is touched.
 |---|---|
 | Live map, rooms / zone cleaning, settings, care, history, schedules, editor (zones, walls), errors, remote control, new map choice after mapping, recovery map restore | Tested (DreameBot D10 Plus) |
 | Room split / merge, multi-floor | To be confirmed |
-| Carpets, thresholds, furniture, obstacle photos, shortcuts | Models with these features only, to be confirmed |
+| Carpets (type and cleaning per carpet), thresholds, furniture, obstacle photos and ignored obstacles, shortcuts (run, rename, delete), per-room mop settings, router position on the Wi-Fi map, full mapping | Models with these features only, to be confirmed |
 
 ## Known limitations
 
@@ -108,6 +117,8 @@ else is touched.
 - **Low-lying areas** are shown but cannot be edited (not supported by the device backend).
 - **Furniture and curtain editing** is experimental: not yet tested on a real robot (a confirmation is asked before sending).
 - **Voice commands** (Assist): French and English sentences.
+- **Voice packs, patrols and predefined points** (camera models): not offered
+  (no catalogue of packs; patrols are tied to the video).
 
 ## Development
 

@@ -57,6 +57,22 @@ export const sectionStyles = css`
     gap: 8px;
     flex-wrap: wrap;
   }
+  /* Raccourci et ses boutons renommer / supprimer. */
+  .shortcut {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .search {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px 12px;
+    border: 1px solid var(--divider-color);
+    border-radius: 18px;
+    background: transparent;
+    color: var(--primary-text-color);
+    font: inherit;
+  }
   .btn {
     display: inline-flex;
     align-items: center;

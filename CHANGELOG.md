@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 — 2026-12-06
 
+First stable release. Everything below was added or fixed since the 0.9.0 beta.
+
+- App features added (equipped models; not tested on the D10 Plus): type and cleaning of each carpet; wrongly detected obstacle can be ignored (or not); per-room mop settings (humidity, route, pressure, temperature); shortcuts renamed or deleted; new map by full mapping; router position on the Wi-Fi map; settings search.
 - End of the audit:
   - Room or zone schedules tied to their map: on another floor they do not run (shown in the list). Cleaning selection and schedule draft cleared when the map changes.
   - Map paused when the tab has been hidden for 30 s (wall tablet, screen off): the robot is no longer polled for nothing; resumes on return.

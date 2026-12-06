@@ -10,9 +10,10 @@ Assistant.
 
 ![Carte en direct et nettoyage par pièce](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/clean-dark.png)
 
-> **État : bêta (0.9).** Toutes les fonctions sont en place ; certaines ne
-> sont pas encore confirmées sur tous les modèles (voir [Testé](#testé)). Vos
-> retours sont les bienvenus dans les
+> **Version 1.0.** Testée au quotidien sur un DreameBot D10 Plus ; les
+> fonctions propres à d'autres modèles (caméra, lavage des serpillières,
+> reconnaissance des tapis…) ne sont pas encore confirmées partout (voir
+> [Testé](#testé)). Vos retours sont les bienvenus dans les
 > [issues](https://github.com/Flybrow/ha-dreame-control/issues).
 
 ## Fonctions
@@ -31,22 +32,28 @@ Assistant.
 - **Éditeur de carte** : zones interdites, zones sans serpillière, murs
   virtuels, tapis et seuils (modèles compatibles). Chaque enregistrement garde
   la version précédente dans Home Assistant : **restauration en un clic**.
-- **Pièces** : renommer, diviser, fusionner, aspiration / passages par pièce,
-  ordre de nettoyage, choix de l'étage.
+- **Pièces** : renommer, diviser, fusionner, masquer, type ; aspiration,
+  eau, passages, mode, trajet et réglages de serpillière par pièce (selon le
+  modèle), ordre de nettoyage, choix de l'étage.
+- **Tapis** (modèles qui les reconnaissent) : type de chaque tapis et façon de
+  le nettoyer (éviter, retirer la serpillière, ignorer…).
 - **Cartes** : les versions de récupération gardées par le robot, **en aperçu
-  sur la carte** avant restauration ; renommer, supprimer, cartographie rapide.
+  sur la carte** avant restauration ; renommer, supprimer, cartographie rapide
+  ou complète ; carte Wi-Fi avec la position du routeur.
 - **Programmations exécutées par Home Assistant** (rien n'est écrit dans le
   robot) : heure, jours ou une seule fois, complet / pièces / zones, passages,
   aspiration, *seulement si personne n'est à la maison*, lancement immédiat.
   Événement `dreame_control_schedule` après chaque exécution.
-- **Réglages** groupés par thème, adaptés à chaque modèle (ne pas déranger,
-  vidage automatique, tapis, serpillière, son, verrouillage enfant…).
+- **Réglages** groupés par thème, avec recherche, adaptés à chaque modèle (ne
+  pas déranger, vidage automatique, tapis, serpillière, son, verrouillage
+  enfant…). **Raccourcis** de l'appli : lancer, renommer, supprimer.
 - **Entretien** : consommables avec barres d'usure et remise à zéro,
   statistiques.
 - **Historique** : chaque nettoyage avec **sa carte et son trajet** sur la carte
   principale.
 - **Erreurs** : bandeau avec l'explication, l'illustration de la solution et des
-  actions ; obstacles détectés par l'IA avec leur photo (modèles à caméra).
+  actions ; obstacles détectés par l'IA avec leur photo, à ignorer en cas de
+  fausse détection (modèles à caméra).
 - Interface en français, anglais, allemand, espagnol, italien et néerlandais.
 
 | Éditeur de carte | Planning | Téléphone |
@@ -57,8 +64,10 @@ Assistant.
 
 ## Installation
 
-1. HACS (ou le **Marketplace** de Home Assistant) → *Dépôts personnalisés* →
-   ajouter `https://github.com/Flybrow/ha-dreame-control`, type *Intégration*.
+1. HACS (ou le **Marketplace** de Home Assistant) → rechercher
+   **Dreame Control**. S'il n'apparaît pas encore (inclusion au catalogue par
+   défaut en cours de validation) : *Dépôts personnalisés* → ajouter
+   `https://github.com/Flybrow/ha-dreame-control`, type *Intégration*.
 2. Télécharger **Dreame Control**, redémarrer Home Assistant.
 3. *Paramètres → Appareils et services → Ajouter une intégration → Dreame Control*.
    - Si **Dreame Vacuum** est installé, choisir *Importer depuis Dreame
@@ -107,7 +116,7 @@ supprimer Dreame Control, rien d'autre n'est touché.
 |---|---|
 | Carte en direct, nettoyage pièces / zones, réglages, entretien, historique, programmations, éditeur (zones, murs), erreurs, télécommande, choix de la nouvelle carte après cartographie, restauration d'une carte de récupération | Testé (DreameBot D10 Plus) |
 | Division / fusion de pièces, multi-étages | À confirmer |
-| Tapis, seuils, meubles, photos d'obstacles, raccourcis | Modèles équipés uniquement, à confirmer |
+| Tapis (type et nettoyage par tapis), seuils, meubles, photos d'obstacles et obstacles ignorés, raccourcis (lancer, renommer, supprimer), réglages de serpillière par pièce, position du routeur sur la carte Wi-Fi, cartographie complète | Modèles équipés uniquement, à confirmer |
 
 ## Limites connues
 
@@ -116,6 +125,8 @@ supprimer Dreame Control, rien d'autre n'est touché.
 - **Zones basses** : affichées mais non modifiables (non pris en charge par le backend de l'appareil).
 - **Édition des meubles et rideaux** : expérimentale, pas encore testée sur un vrai robot (confirmation demandée avant l'envoi).
 - **Commandes vocales** (Assist) : phrases en français et en anglais.
+- **Packs de voix, patrouilles et points prédéfinis** (modèles à caméra) :
+  non proposés (pas de catalogue des packs ; patrouilles liées à la vidéo).
 
 ## Développement
 

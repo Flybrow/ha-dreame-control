@@ -1,7 +1,10 @@
 # Journal des modifications
 
-## Non publié
+## 1.0.0 — 2026-12-06
 
+Première version stable. Tout ce qui suit a été ajouté ou corrigé depuis la bêta 0.9.0.
+
+- Fonctions de l'appli ajoutées (modèles équipés ; non testées sur le D10 Plus) : type et nettoyage de chaque tapis ; obstacle détecté par erreur à ignorer (ou plus) ; réglages de serpillière par pièce (humidité, trajet, pression, température) ; raccourcis renommés ou supprimés ; nouvelle carte par cartographie complète ; position du routeur sur la carte Wi-Fi ; recherche dans les réglages.
 - Fin de l'audit :
   - Programmations par pièces ou zones liées à leur carte : sur un autre étage, elles ne partent pas (signalé dans la liste). Sélection du Nettoyage et brouillon de programmation vidés au changement de carte.
   - Carte suspendue quand l'onglet est caché depuis 30 s (tablette murale, écran éteint) : le robot n'est plus interrogé pour rien ; reprise au retour.

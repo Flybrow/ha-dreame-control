@@ -32,6 +32,21 @@ export interface RawMap {
   ramps?: number[][] | null;
   furnitures?: number[][] | null;
   curtains?: number[][] | null;
+  detected_carpets?: unknown[][] | null;
+  router_position?: number[] | null;
+}
+
+/** Tapis modifiable : identifiant, origine (0 détecté, 1 créé à la main), type et nettoyage. */
+export interface CarpetInfo {
+  id: number;
+  objectType: 0 | 1;
+  /** 5 poils moyens, 6 poils ras, 7 tapis, 8 tapis de sol fin ; null = inconnu. */
+  type: number | null;
+  /** 0 non défini, 1 éviter, 2 adapter, 3 retirer la serpillière, 4 adapter sans trajet, 5 aspirer et laver, 6 ignorer. */
+  cleaning: number | null;
+  /** Centre (mm) : position du numéro sur la carte. */
+  x: number;
+  y: number;
 }
 
 /** Obstacle détecté (IA) ; `key` sert à demander sa photo. */
@@ -41,6 +56,8 @@ export interface Obstacle {
   y: number;
   type: number;
   hasPicture: boolean;
+  /** 0 non ignoré, 1 ignoré à la main, 2 ignoré automatiquement, 4 masqué ; null = inconnu. */
+  ignoreStatus: number | null;
 }
 
 /** Meuble : centre, taille (mm), angle et données d'origine (renvoyées telles quelles). */
@@ -159,6 +176,10 @@ export class MapModel {
   readonly obstacles: Obstacle[];
   /** `null` = élément non géré par le modèle (outil d'édition masqué). */
   readonly carpets: Polygon[] | null;
+  /** Tapis (créés à la main puis détectés) avec leurs réglages. */
+  readonly carpetInfo: CarpetInfo[];
+  /** Routeur Wi-Fi placé par l'utilisateur (carte Wi-Fi). */
+  readonly router: Pose | null;
   readonly virtualThresholds: number[][] | null;
   readonly passableThresholds: number[][];
   readonly impassableThresholds: number[][];
@@ -258,8 +279,28 @@ export class MapModel {
       y: Number(o[2]),
       type: Number(o[3]),
       hasPicture: Number(o[6] ?? 0) > 0,
+      ignoreStatus: o[5] == null ? null : Number(o[5]),
     }));
     this.carpets = raw.carpets ? raw.carpets.map((c) => toPolygon(c.slice(0, 8))) : null;
+    const info = (c: unknown[], objectType: 0 | 1): CarpetInfo | null => {
+      if (c.length < 9 || c[8] == null) return null;
+      const xs = [0, 2, 4, 6].map((i) => Number(c[i]));
+      const ys = [1, 3, 5, 7].map((i) => Number(c[i]));
+      return {
+        id: Number(c[8]),
+        objectType,
+        type: c[12] == null ? null : Number(c[12]),
+        cleaning: c[10] == null ? null : Number(c[10]),
+        x: xs.reduce((a, b) => a + b, 0) / 4,
+        y: ys.reduce((a, b) => a + b, 0) / 4,
+      };
+    };
+    this.carpetInfo = [
+      ...(raw.carpets ?? []).map((c) => info(c, 1)),
+      ...(raw.detected_carpets ?? []).filter((c) => c[13] !== true).map((c) => info(c, 0)),
+    ].filter((c): c is CarpetInfo => !!c);
+    const router = raw.router_position;
+    this.router = router && router.length >= 2 ? { x: Number(router[0]), y: Number(router[1]), angle: 0 } : null;
     this.virtualThresholds = raw.virtual_thresholds ?? null;
     this.passableThresholds = raw.passable_thresholds ?? [];
     this.impassableThresholds = raw.impassable_thresholds ?? [];
