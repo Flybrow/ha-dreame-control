@@ -148,7 +148,9 @@ def async_setup_assist(hass: HomeAssistant) -> CALLBACK_TYPE | None:
             vacuums = _vacuums(hass)
             if not vacuums:
                 return answers["none"]
-            if len(vacuums) > 1:
+            # Phrase générique (« l'aspirateur ») : ambiguë dès qu'il y a un autre
+            # aspirateur dans HA, même d'une autre marque.
+            if len(vacuums) > 1 or len(hass.states.async_entity_ids("vacuum")) > 1:
                 return answers["several"]
             return await call(answers, "vacuum", service, {"entity_id": vacuums[0]}, answers[key])
 

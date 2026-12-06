@@ -26,6 +26,8 @@ from .robot_ops import RobotError, backup_map, check_response, map_change
 # Actions dont le robot renvoie une réponse à vérifier (les autres partent en
 # envoi asynchrone côté amont, ou ne répondent pas toujours).
 CHECKED_ACTIONS = {"restore": "restore map", "delete": "delete map", "select": "select map"}
+# Paramètres obligatoires par action.
+REQUIRED = {"restore": ("index",), "rename": ("map_id",), "delete": ("map_id",), "select": ("map_id",)}
 
 
 def register(hass: HomeAssistant) -> None:
@@ -125,8 +127,9 @@ async def ws_maps_action(hass, connection, msg) -> None:
     if device is None:
         return
     op = msg["op"]
-    if op == "restore" and "index" not in msg:
-        connection.send_error(msg["id"], "invalid_format", "Missing: index")
+    missing = [k for k in REQUIRED.get(op, ()) if k not in msg]
+    if missing:
+        connection.send_error(msg["id"], "invalid_format", f"Missing: {', '.join(missing)}")
         return
     calls = {
         "rename": lambda: device.rename_map(msg["map_id"], msg.get("name", "")),

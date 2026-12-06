@@ -32,7 +32,8 @@ class DreameControlFlowHandler(DreameVacuumFlowHandler, domain=DOMAIN):
         return [
             e
             for e in self.hass.config_entries.async_entries(TASSHACK_DOMAIN)
-            if e.unique_id not in configured and e.data
+            # Sans identifiant, impossible d'éviter un doublon : non proposé.
+            if e.unique_id and e.unique_id not in configured and e.data
         ]
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> FlowResult:
