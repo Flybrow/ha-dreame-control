@@ -21,8 +21,6 @@ export interface CardConfig {
   tabs?: Section[];
 }
 
-const DEFAULT_HEIGHT: Record<Variant, string> = { full: "640px", map: "360px", compact: "420px" };
-
 @customElement("dreame-control-card")
 export class DreameControlCard extends LitElement {
   @property({ attribute: false }) hass?: HomeAssistant;
@@ -49,6 +47,8 @@ export class DreameControlCard extends LitElement {
 
   getGridOptions() {
     const variant = this._config?.variant ?? "full";
+    // Sans hauteur fixée, la carte prend la hauteur de son contenu.
+    if (!this._config?.height) return { columns: variant === "full" ? 12 : 6, rows: "auto", min_columns: 3 };
     return variant === "full"
       ? { columns: 12, rows: 8, min_columns: 6, min_rows: 5 }
       : { columns: 6, rows: variant === "map" ? 4 : 5, min_columns: 3, min_rows: 3 };
@@ -69,8 +69,15 @@ export class DreameControlCard extends LitElement {
     const device = devices.find((d) => d.entry_id === config?.entry_id) ?? devices[0];
     const variant = config?.variant ?? "full";
     return html`
-      <ha-card style="height:${config?.height || DEFAULT_HEIGHT[variant]}">
-        <dc-vacuum-view .hass=${this.hass} .device=${device} .variant=${variant} .tabs=${config?.tabs}></dc-vacuum-view>
+      <ha-card style=${config?.height ? `height:${config.height}` : ""}>
+        <dc-vacuum-view
+          .hass=${this.hass}
+          .device=${device}
+          .variant=${variant}
+          .tabs=${config?.tabs}
+          .autoHeight=${!config?.height}
+          .cooperative=${true}
+        ></dc-vacuum-view>
       </ha-card>
     `;
   }
@@ -90,13 +97,12 @@ export class DreameControlCard extends LitElement {
 export const registerCard = () => {
   const w = window as unknown as { customCards?: Array<Record<string, unknown>> };
   w.customCards ??= [];
-  if (!w.customCards.some((c) => c.type === "dreame-control-card")) {
-    w.customCards.push({
-      type: "dreame-control-card",
-      name: localize(undefined, "card_name"),
-      description: localize(undefined, "card_description"),
-      preview: false,
-    });
+  const cards = [
+    { type: "dreame-control-card", name: localize(undefined, "card_name"), description: localize(undefined, "card_description") },
+    { type: "dreame-control-tile-card", name: localize(undefined, "tile_card_name"), description: localize(undefined, "tile_card_description") },
+  ];
+  for (const card of cards) {
+    if (!w.customCards.some((c) => c.type === card.type)) w.customCards.push({ ...card, preview: false });
   }
 };
 

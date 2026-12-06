@@ -18,6 +18,8 @@ import {
   mdiHistoryTab,
   mdiHomeImportOutline,
   mdiMapMarkerPath,
+  mdiLock,
+  mdiLockOpenVariant,
   mdiPause,
   mdiPlay,
   mdiStop,
@@ -60,6 +62,12 @@ export class DcVacuumView extends LitElement {
   @property({ attribute: false }) tabs?: Section[];
   /** full = tout ; map = carte seule ; compact = carte + boutons principaux. */
   @property() variant: Variant = "full";
+  /** Hauteur automatique (carte Lovelace sans hauteur) : tout s'affiche, la page défile. */
+  @property({ type: Boolean, reflect: true, attribute: "auto-height" }) autoHeight = false;
+  /** Dans une page qui défile : un doigt fait défiler, deux doigts déplacent la carte. */
+  @property({ type: Boolean }) cooperative = false;
+
+  @state() private _locked = false;
 
   @state() private _model?: MapModel;
   @state() private _error = false;
@@ -105,11 +113,21 @@ export class DcVacuumView extends LitElement {
     if (this._map !== this._mapView) this._mapView = this._map;
   }
 
+  private get _lockKey(): string {
+    return `dreame_control.lock.${this.device?.entry_id}`;
+  }
+
+  private _toggleLock(): void {
+    this._locked = !this._locked;
+    localStorage.setItem(this._lockKey, this._locked ? "1" : "0");
+  }
+
   private _subscribe(): void {
     if (!this.hass || !this.device || !this.isConnected) return;
     if (this._subscribedTo === this.device.entry_id) return;
     this._unsubscribe();
     this._subscribedTo = this.device.entry_id;
+    this._locked = localStorage.getItem(this._lockKey) === "1";
     this._model = undefined;
     this._error = false;
     this._unsub = subscribeMap(this.hass, this.device.entry_id, 0, (ev: MapEvent) => {
@@ -215,7 +233,7 @@ export class DcVacuumView extends LitElement {
     const model = mapState.override?.model ?? this._model;
     return html`
       <div class="layout" @map-state-changed=${() => this.requestUpdate()}>
-        <div class="map-area">
+        <div class="map-area" style=${this.autoHeight && model && !model.empty ? `aspect-ratio:${model.bounds.w} / ${model.bounds.h + 12}` : ""}>
           ${model && !model.empty
             ? html`<dc-map-view
                 .model=${model}
@@ -224,6 +242,10 @@ export class DcVacuumView extends LitElement {
                 .shapes=${mapState.shapes}
                 .hideRestrictions=${mapState.hideRestrictions}
                 .showOrder=${this._showOrder}
+                .cooperative=${this.cooperative}
+                .locked=${this._locked}
+                .hintTouch=${this._t("hint_two_fingers")}
+                .hintWheel=${this._t("hint_ctrl_wheel")}
                 @map-tap=${(e: CustomEvent<MapTapDetail>) => this._sectionEl?.onMapTap(e.detail)}
                 @shape-change=${(e: CustomEvent<Shape>) => this._sectionEl?.onShapeChange(e.detail)}
                 @shape-delete=${(e: CustomEvent<Shape>) => this._sectionEl?.onShapeDelete(e.detail)}
@@ -243,7 +265,10 @@ export class DcVacuumView extends LitElement {
                 </div>`
               : nothing}
           ${this._obstacle ? this._renderObstacle(this._obstacle) : nothing}
-          <button class="fab" title=${this._t("reset_view")} @click=${() => this._map?.resetView()}>${icon(mdiCrosshairsGps)}</button>
+          <button class="fab" title=${this._t("locate_robot")} @click=${() => this._map?.locate()}>${icon(mdiCrosshairsGps)}</button>
+          <button class="fab lock ${this._locked ? "on" : ""}" title=${this._t(this._locked ? "unlock_map" : "lock_map")} @click=${this._toggleLock}>
+            ${icon(this._locked ? mdiLock : mdiLockOpenVariant)}
+          </button>
         </div>
         ${this.variant === "map"
           ? nothing
@@ -261,7 +286,7 @@ export class DcVacuumView extends LitElement {
             )}
           </nav>`
             : nothing}
-          ${vac ? this._renderSection() : nothing}
+          <div class="scroll">${vac ? this._renderSection() : nothing}</div>
         </div>`}
       </div>
     `;
@@ -407,15 +432,39 @@ export class DcVacuumView extends LitElement {
       box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
       cursor: pointer;
     }
+    .fab.lock {
+      top: 56px;
+    }
+    .fab.lock.on {
+      background: var(--primary-color);
+      color: var(--text-primary-color, #fff);
+    }
     .controls {
       display: flex;
       flex-direction: column;
-      gap: 12px;
-      padding: 8px 16px 16px;
       border-top: 1px solid var(--divider-color);
       max-height: 55%;
-      overflow-y: auto;
+      min-height: 0;
       box-sizing: border-box;
+    }
+    /* Onglets fixes : seul le contenu de l'onglet défile. */
+    .scroll {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 12px 16px 16px;
+    }
+    /* Hauteur automatique : la carte suit la forme du logement, tout s'affiche. */
+    :host([auto-height]) .map-area {
+      flex: none;
+      min-height: 260px;
+      max-height: 70vh;
+    }
+    :host([auto-height]) .controls {
+      max-height: none;
+    }
+    :host([auto-height]) .scroll {
+      overflow: visible;
     }
     .compact {
       display: flex;
@@ -445,9 +494,9 @@ export class DcVacuumView extends LitElement {
     }
     .tabs {
       display: flex;
+      flex-shrink: 0;
       gap: 4px;
       border-bottom: 1px solid var(--divider-color);
-      margin: 0 -16px;
       padding: 0 8px;
     }
     .tabs button {
@@ -482,6 +531,13 @@ export class DcVacuumView extends LitElement {
     @container (min-width: 820px) {
       .layout {
         flex-direction: row;
+      }
+      :host([auto-height]) .layout {
+        align-items: flex-start;
+      }
+      :host([auto-height]) .map-area {
+        flex: 1;
+        max-height: none;
       }
       .controls {
         width: 400px;

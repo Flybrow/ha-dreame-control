@@ -34,6 +34,9 @@ export {
   mdiOpenInNew,
   mdiMapMarker,
   mdiBullseye,
+  mdiLock,
+  mdiLockOpenVariant,
+  mdiRobotVacuum,
 } from "@mdi/js";
 
 export const icon = (path: string, size = 20) =>

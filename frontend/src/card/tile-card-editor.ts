@@ -1,0 +1,67 @@
+// <dreame-control-tile-card-editor> : configuration visuelle de la tuile.
+
+import { LitElement, html, nothing } from "lit";
+import { customElement, property, state } from "lit/decorators.js";
+import { fetchDevices, type DeviceInfo } from "../api";
+import type { HomeAssistant } from "../ha-types";
+import { localize, type StringKey } from "../i18n";
+import { TILE_BUTTONS, type TileConfig } from "./tile-card";
+
+@customElement("dreame-control-tile-card-editor")
+export class DreameControlTileCardEditor extends LitElement {
+  @property({ attribute: false }) hass?: HomeAssistant;
+  @state() private _config?: TileConfig;
+  @state() private _devices: DeviceInfo[] = [];
+  private _loaded = false;
+
+  setConfig(config: TileConfig): void {
+    this._config = config;
+  }
+
+  protected willUpdate(): void {
+    if (this.hass && !this._loaded) {
+      this._loaded = true;
+      fetchDevices(this.hass)
+        .then((d) => (this._devices = d))
+        .catch(() => undefined);
+    }
+  }
+
+  private _t(key: StringKey) {
+    return localize(this.hass, key);
+  }
+
+  private _schema() {
+    return [
+      ...(this._devices.length > 1
+        ? [{ name: "entry_id", selector: { select: { mode: "dropdown", options: this._devices.map((d) => ({ value: d.entry_id, label: d.name })) } } }]
+        : []),
+      { name: "name", selector: { text: {} } },
+      {
+        name: "buttons",
+        selector: { select: { multiple: true, mode: "list", options: TILE_BUTTONS.map((b) => ({ value: b.id, label: this._t(b.label) })) } },
+      },
+    ];
+  }
+
+  private _labels = (f: { name: string }) =>
+    ({ entry_id: this._t("editor_device"), name: this._t("editor_name"), buttons: this._t("editor_buttons") })[f.name] ?? f.name;
+
+  private _changed(ev: CustomEvent<{ value: TileConfig }>): void {
+    const config = { ...ev.detail.value };
+    if (!config.entry_id) delete config.entry_id;
+    if (!config.name) delete config.name;
+    this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
+  }
+
+  render() {
+    if (!this.hass || !this._config) return nothing;
+    return html`<ha-form
+      .hass=${this.hass}
+      .data=${{ buttons: ["start_pause", "stop", "dock", "locate"], ...this._config }}
+      .schema=${this._schema()}
+      .computeLabel=${this._labels}
+      @value-changed=${this._changed}
+    ></ha-form>`;
+  }
+}

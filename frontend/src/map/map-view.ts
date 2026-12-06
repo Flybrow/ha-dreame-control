@@ -41,6 +41,15 @@ export class DcMapView extends LitElement {
   @property({ type: Boolean }) hideRestrictions = false;
   /** Affiche l'ordre de nettoyage des pièces sur leurs étiquettes. */
   @property({ type: Boolean }) showOrder = false;
+  /** Carte dans une page qui défile : un doigt fait défiler, deux doigts déplacent / zooment. */
+  @property({ type: Boolean, reflect: true }) cooperative = false;
+  /** Carte figée : ni déplacement ni zoom ; les touches (pièces, formes) restent actives. */
+  @property({ type: Boolean, reflect: true }) locked = false;
+
+  @state() private _hint?: string;
+  private _hintTimer?: number;
+  private _touch?: { mid: { x: number; y: number }; dist: number };
+  private _located = false;
 
   @state() private _scale = 1;
   @state() private _tx = 0;
@@ -78,6 +87,24 @@ export class DcMapView extends LitElement {
     super.disconnectedCallback();
     this._resize?.disconnect();
     cancelAnimationFrame(this._raf);
+  }
+
+  /** 1er appui : centre et zoome sur le robot ; 2e appui : vue d'ensemble. */
+  locate(): void {
+    const pose = this._pose ?? this.model?.robot;
+    if (!pose || this._located) {
+      this._located = false;
+      this.resetView();
+      return;
+    }
+    const scale = Math.max(this._scale, this._fit * 2.5);
+    this._scale = scale;
+    // Place le robot au centre : on recalcule la translation à partir de sa position projetée.
+    const [x, y] = this._project(this._matrix(), pose.x, pose.y);
+    this._tx += this.clientWidth / 2 - x;
+    this._ty += (this.clientHeight + TOP_RESERVED) / 2 - y;
+    this._userMoved = true;
+    this._located = true;
   }
 
   /** Recentre et adapte la carte à la place disponible. */
@@ -159,8 +186,19 @@ export class DcMapView extends LitElement {
     this._userMoved = true;
   }
 
+  /** Le doigt (ou le verrou) ne déplace pas la carte : seuls les appuis comptent. */
+  private _tapOnly(ev: PointerEvent): boolean {
+    return this.locked || (this.cooperative && ev.pointerType === "touch");
+  }
+
+  private _showHint(text: string): void {
+    this._hint = text;
+    window.clearTimeout(this._hintTimer);
+    this._hintTimer = window.setTimeout(() => (this._hint = undefined), 1600);
+  }
+
   private _onPointerDown(ev: PointerEvent): void {
-    (ev.currentTarget as Element).setPointerCapture(ev.pointerId);
+    if (!this._tapOnly(ev)) (ev.currentTarget as Element).setPointerCapture(ev.pointerId);
     const p = this._local(ev);
     this._pointers.set(ev.pointerId, p);
     if (this._pointers.size === 1) {
@@ -179,7 +217,13 @@ export class DcMapView extends LitElement {
     if (this._tapStart && Math.hypot(p.x - this._tapStart.x, p.y - this._tapStart.y) > TAP_TOLERANCE) {
       this._tapStart = undefined;
     }
+    if (this._tapOnly(ev)) {
+      this._pointers.set(ev.pointerId, p);
+      if (!this._tapStart && this.cooperative && !this.locked && this._pointers.size === 1) this._showHint(this.hintTouch);
+      return;
+    }
     this._gesture = true;
+    this._located = false;
     if (this._pointers.size === 1) {
       this._tx += p.x - prev.x;
       this._ty += p.y - prev.y;
@@ -205,6 +249,43 @@ export class DcMapView extends LitElement {
     const detail: MapTapDetail = { room: this.model.roomAt(sx, sy), mm: this.model.toMm(sx, sy) };
     this.dispatchEvent(new CustomEvent("map-tap", { detail, bubbles: true, composed: true }));
   }
+
+  private _touchInfo(ev: TouchEvent) {
+    const rect = this.getBoundingClientRect();
+    const [a, b] = [ev.touches[0], ev.touches[1]];
+    return {
+      mid: { x: (a.clientX + b.clientX) / 2 - rect.left, y: (a.clientY + b.clientY) / 2 - rect.top },
+      dist: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+    };
+  }
+
+  private _touchHandler = {
+    passive: false,
+    handleEvent: (ev: TouchEvent) => {
+      if (!this.cooperative || this.locked) return;
+      if (ev.type === "touchend" || ev.type === "touchcancel" || ev.touches.length < 2) {
+        this._touch = undefined;
+        if (ev.touches.length === 0) this._gesture = false;
+        return;
+      }
+      // Deux doigts : la carte se déplace et zoome, la page ne défile pas.
+      ev.preventDefault();
+      const info = this._touchInfo(ev);
+      if (this._touch) {
+        this._gesture = true;
+        this._located = false;
+        this._tx += info.mid.x - this._touch.mid.x;
+        this._ty += info.mid.y - this._touch.mid.y;
+        if (this._touch.dist > 0) this._zoomAt(info.dist / this._touch.dist, info.mid.x, info.mid.y);
+        this._userMoved = true;
+      }
+      this._touch = info;
+    },
+  };
+
+  /** Textes d'aide (fournis par la vue, traduits). */
+  @property({ attribute: false }) hintTouch = "Use two fingers to move the map";
+  @property({ attribute: false }) hintWheel = "Ctrl + scroll to zoom the map";
 
   // --- Formes éditables ----------------------------------------------------
 
@@ -290,7 +371,14 @@ export class DcMapView extends LitElement {
   }
 
   private _onWheel(ev: WheelEvent): void {
+    if (this.locked) return;
+    // Dans une page qui défile, la molette fait défiler ; Ctrl + molette zoome.
+    if (this.cooperative && !ev.ctrlKey) {
+      this._showHint(this.hintWheel);
+      return;
+    }
     ev.preventDefault();
+    this._located = false;
     const p = this._local(ev);
     this._zoomAt(Math.exp(-ev.deltaY * 0.0015), p.x, p.y);
   }
@@ -510,13 +598,18 @@ export class DcMapView extends LitElement {
         @pointerup=${this._onPointerUp}
         @pointercancel=${this._onPointerUp}
         @wheel=${this._onWheel}
-        @dblclick=${() => this.resetView()}
+        @touchstart=${this._touchHandler}
+        @touchmove=${this._touchHandler}
+        @touchend=${this._touchHandler}
+        @touchcancel=${this._touchHandler}
+        @dblclick=${() => !this.locked && this.resetView()}
       >
         <div class="stage" style="width:${w}px;height:${h}px;transform:${this._matrix().toString()}">
           <canvas></canvas>
           ${this._overlay()}
         </div>
         <div class="markers">${this._markers()}</div>
+        ${this._hint ? html`<div class="hint">${this._hint}</div>` : nothing}
         ${this._renderShapes()}
       </div>
     `;
@@ -530,6 +623,35 @@ export class DcMapView extends LitElement {
       touch-action: none;
       user-select: none;
       -webkit-user-select: none;
+    }
+    /* Page qui défile ou carte verrouillée : le navigateur garde le défilement à un doigt. */
+    :host([cooperative]),
+    :host([locked]) {
+      touch-action: pan-x pan-y;
+    }
+    :host([locked]) .viewport {
+      cursor: default;
+    }
+    .shapes .body,
+    .shapes .handle,
+    .shapes .target,
+    .shapes .delete {
+      touch-action: none;
+    }
+    .hint {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      text-align: center;
+      font-size: 16px;
+      font-weight: 500;
+      color: #fff;
+      background: rgba(0, 0, 0, 0.45);
+      pointer-events: none;
+      z-index: 4;
     }
     .viewport {
       position: absolute;
