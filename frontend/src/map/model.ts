@@ -60,6 +60,9 @@ export interface Room {
   colorIndex: number;
   order: number;
   hidden: boolean;
+  /** 0 aucun, 1 parquet, 2 carrelage… ; orientation des lames (0 / 90). */
+  floorMaterial: number;
+  floorDirection: number | null;
 }
 
 export interface Pose {
@@ -194,6 +197,8 @@ export class MapModel {
         colorIndex: Number(seg[6] ?? id),
         order: Number(seg[12] ?? 0),
         hidden: seg[10] === false,
+        floorMaterial: Number(seg[8] ?? 0),
+        floorDirection: seg[9] == null ? null : Number(seg[9]),
       };
     });
 

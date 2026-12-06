@@ -24,6 +24,8 @@ import { entityLabel, isUsable, renderEntityControl } from "./entity-controls";
 import type { DcMapsPanel, PreviewDetail } from "./maps-panel";
 import "./maps-panel";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
+import { renderChoice, renderSwitch } from "./widgets";
+import type { StringKey } from "../i18n";
 import { sectionStyles } from "./styles";
 
 type Tool = "no-go" | "no-mop" | "wall" | "carpet" | "threshold" | "rooms" | "maps";
@@ -295,11 +297,80 @@ export class DcEditorSection extends SectionBase {
   }
 
   /** Contrôle d'une entité de l'appareil par clé, si elle est utilisable. */
-  private _control(platform: string, key: string) {
+  private _control(platform: string, key: string, label?: string) {
     const id = this.device?.entities[platform]?.[key];
     const obj = id ? this.hass?.states[id] : undefined;
     if (!this.hass || !isUsable(obj)) return nothing;
-    return renderEntityControl(this.hass, obj, entityLabel(obj, this.device?.name));
+    return renderEntityControl(this.hass, obj, label ?? entityLabel(obj, this.device?.name));
+  }
+
+  private _cap(name: string): boolean {
+    return !!this.device?.capabilities?.[name];
+  }
+
+  private _vacuumCall(service: string, data: Record<string, unknown>): void {
+    const vac = this.vacuum?.entity_id;
+    if (!vac || !this.hass) return;
+    this._run(() => callDreame(this.hass!, service, vac, data), this.t("room_sent"));
+  }
+
+  /** Masquer / afficher une pièce (liste complète des pièces masquées envoyée). */
+  private _toggleHidden(room: number): void {
+    const hidden = new Set((this.model?.rooms ?? []).filter((r) => r.hidden).map((r) => r.id));
+    hidden.has(room) ? hidden.delete(room) : hidden.add(room);
+    this._vacuumCall("vacuum_set_hidden_segments", { segments: [...hidden] });
+  }
+
+  /** Type de sol d'une pièce ; les autres pièces gardent le leur. */
+  private _setFloor(room: number, material: number, direction: number | null): void {
+    const map: Record<string, number[]> = {};
+    for (const r of this.model?.rooms ?? []) {
+      const [m, d] = r.id === room ? [material, direction] : [r.floorMaterial, r.floorDirection];
+      if (m) map[String(r.id)] = [m, d ?? 0];
+    }
+    this._vacuumCall("vacuum_set_floor_material", { material: map });
+  }
+
+  private _renderRoomExtras(room: number) {
+    const r = this.model?.rooms.find((x) => x.id === room);
+    if (!r) return nothing;
+    const floors: Array<[number, StringKey]> = [
+      [0, "floor_none"],
+      [1, "floor_wood"],
+      [2, "floor_tile"],
+    ];
+    return html`
+      <div class="list">
+        ${this._control("select", `room_${room}_name`, this.t("room_type"))}
+        ${this._cap("segment_visibility")
+          ? html`<div class="item">
+              <div class="grow title">${this.t("hide_room")}</div>
+              ${renderSwitch(r.hidden, () => this._toggleHidden(room))}
+            </div>`
+          : nothing}
+      </div>
+      ${this._cap("floor_material")
+        ? html`${renderChoice(
+            nothing,
+            this.t("floor_type"),
+            floors.map(([v, k]) => ({ value: v, label: this.t(k) })),
+            r.floorMaterial,
+            (m) => this._setFloor(room, m, r.floorDirection),
+          )}
+          ${r.floorMaterial === 1 && this._cap("floor_direction_cleaning")
+            ? renderChoice(
+                nothing,
+                this.t("floor_direction"),
+                [
+                  { value: 0, label: this.t("floor_horizontal") },
+                  { value: 90, label: this.t("floor_vertical") },
+                ],
+                r.floorDirection ?? 0,
+                (d) => this._setFloor(room, 1, d),
+              )
+            : nothing}`
+        : nothing}
+    `;
   }
 
   /** Réglages propres à une pièce (mode personnalisé de l'appareil). */
@@ -307,6 +378,7 @@ export class DcEditorSection extends SectionBase {
     const keys = ["suction_level", "water_volume", "cleaning_times", "cleaning_mode", "cleaning_route", "order"];
     const controls = keys.map((k) => this._control("select", `room_${room}_${k}`)).filter((c) => c !== nothing);
     return html`
+      ${this._renderRoomExtras(room)}
       <div class="row-label group">${this.t("room_settings")}</div>
       ${controls.length ? html`<div class="list">${controls}</div>` : html`<div class="hint">${this.t("room_settings_off")}</div>`}
       <div class="list">${this._control("switch", "customized_cleaning")}</div>

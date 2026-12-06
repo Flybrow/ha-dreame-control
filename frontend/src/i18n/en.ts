@@ -191,4 +191,13 @@ export const en = {
   point_ready: "Move the marker if needed, then choose.",
   go_here: "Go here",
   clean_spot: "Clean around",
+  hide_room: "Hide this room",
+  floor_type: "Floor",
+  floor_none: "Not set",
+  floor_wood: "Wood",
+  floor_tile: "Tile",
+  floor_direction: "Board direction",
+  floor_horizontal: "Horizontal",
+  floor_vertical: "Vertical",
+  room_type: "Room type",
 };

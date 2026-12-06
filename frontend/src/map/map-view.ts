@@ -39,6 +39,8 @@ export class DcMapView extends LitElement {
   @property({ attribute: false }) shapes: Shape[] = [];
   /** Masque les zones et murs enregistrés (affichés en formes par l'éditeur). */
   @property({ type: Boolean }) hideRestrictions = false;
+  /** Affiche l'ordre de nettoyage des pièces sur leurs étiquettes. */
+  @property({ type: Boolean }) showOrder = false;
 
   @state() private _scale = 1;
   @state() private _tx = 0;
@@ -474,7 +476,8 @@ export class DcMapView extends LitElement {
       .map((room) => {
         const [x, y] = this._project(m, room.x, room.y);
         const sel = this.selected.has(room.id);
-        return html`<div class="label ${sel ? "selected" : ""}" style="transform:translate(${x}px, ${y}px) translate(-50%, -50%)">${room.name}</div>`;
+        const order = this.showOrder && room.order > 0 ? html`<span class="order">${room.order}</span>` : nothing;
+        return html`<div class="label ${sel ? "selected" : ""}" style="transform:translate(${x}px, ${y}px) translate(-50%, -50%)">${order}${room.name}</div>`;
       });
     const charger = model.charger
       ? (() => {
@@ -651,6 +654,18 @@ export class DcMapView extends LitElement {
       color: var(--primary-text-color);
       background: color-mix(in srgb, var(--card-background-color, #fff) 80%, transparent);
       box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+    }
+    .order {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 16px;
+      height: 16px;
+      margin-right: 5px;
+      border-radius: 8px;
+      font-size: 11px;
+      background: var(--primary-color);
+      color: var(--text-primary-color, #fff);
     }
     .label.selected {
       color: var(--text-primary-color, #fff);

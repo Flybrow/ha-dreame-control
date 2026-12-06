@@ -167,6 +167,12 @@ export class DcVacuumView extends LitElement {
   /** Section affichée : même instance tant que l'onglet ne change pas. */
   private _sectionCache?: { tag: string; el: SectionBase };
 
+  /** Ordre de nettoyage activé sur le robot : numéros sur les étiquettes. */
+  private get _showOrder(): boolean {
+    const id = this.device?.entities.switch?.cleaning_sequence;
+    return !!id && this.hass?.states[id]?.state === "on";
+  }
+
   private get _sections() {
     const allowed = this.tabs?.length ? SECTIONS.filter((s) => this.tabs!.includes(s.id)) : SECTIONS;
     return allowed.length ? allowed : SECTIONS;
@@ -217,6 +223,7 @@ export class DcVacuumView extends LitElement {
                 .selected=${mapState.selected}
                 .shapes=${mapState.shapes}
                 .hideRestrictions=${mapState.hideRestrictions}
+                .showOrder=${this._showOrder}
                 @map-tap=${(e: CustomEvent<MapTapDetail>) => this._sectionEl?.onMapTap(e.detail)}
                 @shape-change=${(e: CustomEvent<Shape>) => this._sectionEl?.onShapeChange(e.detail)}
                 @shape-delete=${(e: CustomEvent<Shape>) => this._sectionEl?.onShapeDelete(e.detail)}

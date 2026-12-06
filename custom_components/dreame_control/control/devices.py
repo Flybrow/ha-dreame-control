@@ -45,6 +45,7 @@ def describe_devices(hass: HomeAssistant) -> list[dict[str, Any]]:
                 # Appareils du même robot (Dreame Control et, le cas échéant, Dreame Vacuum) :
                 # sert à retrouver toutes les automatisations qui le concernent.
                 "device_ids": _robot_device_ids(hass, entry_id, device.mac),
+                "capabilities": _capabilities(device),
             }
         )
     return result
@@ -56,3 +57,23 @@ def _robot_device_ids(hass: HomeAssistant, entry_id: str, mac: str) -> list[str]
         e.entry_id for e in hass.config_entries.async_entries("dreame_vacuum") if (e.unique_id or "").lower() == mac.lower()
     ]
     return [d.id for eid in entry_ids for d in dr.async_entries_for_config_entry(devices, eid)]
+
+
+# Capacités utiles à l'interface (fonctions affichées seulement si le robot les gère).
+CAPABILITIES = (
+    "floor_material",
+    "floor_direction_cleaning",
+    "segment_visibility",
+    "wifi_map",
+    "shortcuts",
+    "backup_map",
+    "camera_streaming",
+    "cruising",
+    "furnitures",
+    "lidar_navigation",
+)
+
+
+def _capabilities(device) -> dict[str, bool]:
+    cap = device.capability
+    return {name: bool(getattr(cap, name, False)) for name in CAPABILITIES}

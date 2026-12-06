@@ -193,4 +193,13 @@ export const fr: Strings = {
   point_ready: "Déplacez le repère si besoin, puis choisissez.",
   go_here: "Aller ici",
   clean_spot: "Nettoyer autour",
+  hide_room: "Masquer cette pièce",
+  floor_type: "Sol",
+  floor_none: "Non défini",
+  floor_wood: "Parquet",
+  floor_tile: "Carrelage",
+  floor_direction: "Sens des lames",
+  floor_horizontal: "Horizontal",
+  floor_vertical: "Vertical",
+  room_type: "Type de pièce",
 };

@@ -14,6 +14,8 @@ export interface DeviceInfo {
   entities: Record<string, Record<string, string>>;
   /** Appareils HA du robot (Dreame Control et Dreame Vacuum) : automatisations liées. */
   device_ids?: string[];
+  /** Fonctions gérées par le robot (floor_material, segment_visibility, wifi_map…). */
+  capabilities?: Record<string, boolean>;
 }
 
 export interface MapEvent {
