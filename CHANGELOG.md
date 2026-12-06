@@ -6,3 +6,9 @@
   card), import from Dreame Vacuum, sidebar panel and Lovelace card with live
   map, full / room cleaning and basic controls.
 - Zone cleaning like the app: add up to 5 zones, move and resize them on the map, 1 to 3 passes (also for rooms). Controls in a side column on wide screens.
+- Smooth robot movement: interpolated between positions at the measured update rate, path follows the robot.
+- Map editor: no-go zones, no-mop zones, virtual walls (add, move, resize, delete, save); every save keeps the previous version in Home Assistant, restorable from the history.
+- Rooms: rename, split (dashed line), merge two rooms; map backup by the robot first when supported.
+- Schedules run by Home Assistant: time, days or once, full / rooms / zones, passes, suction, "only when nobody is home"; run now, enable / disable. Event `dreame_control_schedule` after each run.
+- Interface in tabs: Clean, Map, Schedules. Bundle served with no-cache (updates without clearing the browser cache).
+- Automated tests (config flow, schedules, history) in CI.

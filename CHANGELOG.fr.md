@@ -6,3 +6,9 @@
   payante), import depuis Dreame Vacuum, panneau latéral et carte Lovelace avec
   carte en direct, nettoyage complet / par pièce et commandes de base.
 - Nettoyage par zone comme dans l'appli : jusqu'à 5 zones, déplacées et redimensionnées sur la carte, 1 à 3 passages (aussi pour les pièces). Commandes en colonne latérale sur grand écran.
+- Déplacement fluide du robot : interpolé entre deux positions à la cadence mesurée, le tracé suit le robot.
+- Éditeur de carte : zones interdites, zones sans serpillière, murs virtuels (ajout, déplacement, redimensionnement, suppression, enregistrement) ; chaque enregistrement garde la version précédente dans Home Assistant, restaurable depuis l'historique.
+- Pièces : renommer, diviser (ligne pointillée), fusionner deux pièces ; sauvegarde de la carte par le robot d'abord quand il le permet.
+- Programmations exécutées par Home Assistant : heure, jours ou une seule fois, complet / pièces / zones, passages, aspiration, « seulement si personne n'est à la maison » ; lancement immédiat, activation / désactivation. Événement `dreame_control_schedule` après chaque exécution.
+- Interface en onglets : Nettoyage, Carte, Programmes. Bundle servi en no-cache (mises à jour sans vider le cache du navigateur).
+- Tests automatiques (parcours de configuration, programmations, historique) en CI.
