@@ -2,6 +2,8 @@ export const en = {
   title: "Dreame Control",
   no_device: "No Dreame Control device configured.",
   loading_map: "Loading map…",
+  view_3d: "3D view",
+  view_2d: "Top view",
   loading: "Loading…",
   backup_failed_confirm: "The robot could not back up its map ({error}). Apply the change anyway, without a backup?",
   empty_map: "No map available yet.",

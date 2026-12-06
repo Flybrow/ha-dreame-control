@@ -31,6 +31,28 @@ const TOP_RESERVED = 48;
 const MIN_ZOOM = 0.6;
 const MAX_ZOOM = 14;
 
+/** Nombre de paliers d'opacité du trajet (du plus ancien au plus récent). */
+const PATH_FADE_STEPS = 6;
+
+/** Chemin SVG lissé : courbes passant par les milieux des segments (coins arrondis). */
+const smoothPath = (p: number[][]): string => {
+  if (p.length < 3) return `M${p.map((q) => q.join(",")).join(" L")}`;
+  let d = `M${p[0][0]},${p[0][1]}`;
+  for (let i = 1; i < p.length - 1; i++) {
+    d += ` Q${p[i][0]},${p[i][1]} ${(p[i][0] + p[i + 1][0]) / 2},${(p[i][1] + p[i + 1][1]) / 2}`;
+  }
+  const end = p[p.length - 1];
+  return `${d} L${end[0]},${end[1]}`;
+};
+
+/** Inclinaison de la vue 3D (degrés) et réduction pour garder la carte entière à l'écran. */
+const TILT = 42;
+const TILT_SCALE = 0.86;
+/** Hauteur affichée des murs en 3D (mm) : décorative, pas la hauteur réelle. */
+const WALL_RELIEF_MM = 220;
+/** Largeur nettoyée de part et d'autre du trajet (mm, brosse + aspiration). */
+const CLEAN_WIDTH_MM = 240;
+
 @customElement("dc-map-view")
 export class DcMapView extends LitElement {
   @property({ attribute: false }) model?: MapModel;
@@ -46,6 +68,9 @@ export class DcMapView extends LitElement {
   @property({ type: Boolean, reflect: true }) cooperative = false;
   /** Carte figée : ni déplacement ni zoom ; les touches (pièces, formes) restent actives. */
   @property({ type: Boolean, reflect: true }) locked = false;
+
+  /** Vue inclinée en perspective (3D), murs en relief. */
+  @property({ type: Boolean, reflect: true }) tilted = false;
 
   /** Hauteur (px) masquée en bas par un panneau : le cadrage l'évite. */
   @property({ type: Number }) insetBottom = 0;
@@ -181,7 +206,37 @@ export class DcMapView extends LitElement {
 
   private _local(ev: PointerEvent | WheelEvent | MouseEvent): { x: number; y: number } {
     const rect = this.getBoundingClientRect();
-    return { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
+    return this._toFlat(ev.clientX - rect.left, ev.clientY - rect.top);
+  }
+
+  /**
+   * Inclinaison de la vue 3D (px du composant → px à l'écran), autour du centre.
+   * Les gestes sont ramenés dans le plan à plat avec `_toFlat`.
+   */
+  private _tiltMatrix(): DOMMatrix | undefined {
+    if (!this.tilted) return undefined;
+    const cx = this.clientWidth / 2;
+    const cy = this.clientHeight / 2;
+    const perspective = new DOMMatrix();
+    perspective.m34 = -1 / Math.max(600, this.clientHeight * 1.6);
+    // Légèrement remontée : l'inclinaison rapproche le fond du centre.
+    return new DOMMatrix()
+      .translate(cx, cy - this.clientHeight * 0.07)
+      .multiply(perspective)
+      .rotate(TILT, 0, 0)
+      .scale(TILT_SCALE, TILT_SCALE)
+      .translate(-cx, -cy);
+  }
+
+  /** Point à l'écran → point du plan à plat (inverse de l'inclinaison pour z = 0). */
+  private _toFlat(x: number, y: number): { x: number; y: number } {
+    const t = this._tiltMatrix();
+    if (!t) return { x, y };
+    const [a, b, c, d, e, f, g, h, i] = [t.m11, t.m21, t.m41, t.m12, t.m22, t.m42, t.m14, t.m24, t.m44];
+    const X = (e * i - f * h) * x - (b * i - c * h) * y + (b * f - c * e);
+    const Y = -(d * i - f * g) * x + (a * i - c * g) * y - (a * f - c * d);
+    const W = (d * h - e * g) * x - (a * h - b * g) * y + (a * e - b * d);
+    return { x: X / W, y: Y / W };
   }
 
   private _zoomAt(factor: number, cx: number, cy: number): void {
@@ -264,7 +319,7 @@ export class DcMapView extends LitElement {
     const rect = this.getBoundingClientRect();
     const [a, b] = [ev.touches[0], ev.touches[1]];
     return {
-      mid: { x: (a.clientX + b.clientX) / 2 - rect.left, y: (a.clientY + b.clientY) / 2 - rect.top },
+      mid: this._toFlat((a.clientX + b.clientX) / 2 - rect.left, (a.clientY + b.clientY) / 2 - rect.top),
       dist: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
     };
   }
@@ -483,10 +538,10 @@ export class DcMapView extends LitElement {
   protected updated(): void {
     if (!this.model || !this.palette || !this._canvas) return;
     // Le canvas n'est redessiné que si les cases, la sélection ou le thème changent.
-    const key = `${this.model.layersKey}:${this.model.rooms.map((r) => r.colorIndex).join(",")}:${[...this.selected].join(",")}:${this.palette.primary}:${this.palette.text}`;
+    const key = `${this.model.layersKey}:${this.model.rooms.map((r) => r.colorIndex).join(",")}:${[...this.selected].join(",")}:${this.palette.primary}:${this.palette.text}:${this.tilted}`;
     if (key === this._drawnKey && this._canvas.width > 1) return;
     this._drawnKey = key;
-    renderMap(this._canvas, this.model, this.palette, this.selected);
+    renderMap(this._canvas, this.model, this.palette, this.selected, this.tilted ? WALL_RELIEF_MM / this.model.grid : 0);
   }
 
   private _polygon(points: Polygon): string {
@@ -544,47 +599,88 @@ export class DcMapView extends LitElement {
         })}`;
   }
 
-  /** Tracé du robot ; pendant l'animation, il s'arrête au robot affiché. */
+  /**
+   * Tracé du robot : courbes lissées, plus marqué vers la fin (le plus récent),
+   * et surface nettoyée en clair dessous. Pendant l'animation, il s'arrête au robot affiché.
+   */
   private _renderPath(pt: (x: number, y: number) => string, color: string) {
     const model = this.model!;
+    const pal = this.palette!;
     let budget = this._pathShown;
-    let last: string | undefined;
-    const lines = model.path.map((line) => {
-      const pts: string[] = [];
+    const lines: Array<{ cleaning: boolean; pts: number[][] }> = [];
+    for (const line of model.path) {
+      const pts: number[][] = [];
       for (let i = 0; i + 1 < line.points.length && budget > 0; i += 2, budget--) {
-        pts.push(pt(line.points[i], line.points[i + 1]));
+        pts.push(pt(line.points[i], line.points[i + 1]).split(",").map(Number));
       }
-      if (pts.length) last = pts[pts.length - 1];
-      return pts.length < 2
-        ? nothing
-        : svg`<polyline points=${pts.join(" ")} fill="none" stroke=${color}
-            stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"
-            stroke-dasharray=${line.type === 1 ? "none" : "4 3"} />`;
+      if (pts.length) lines.push({ cleaning: line.type === 1, pts });
+    }
+    const total = lines.reduce((n, l) => n + l.pts.length, 0);
+    const lastLine = lines[lines.length - 1];
+    const last = lastLine?.pts[lastLine.pts.length - 1];
+
+    // Surface nettoyée : traits larges opaques dans un groupe translucide (pas de cumul aux croisements).
+    const width = CLEAN_WIDTH_MM / model.grid;
+    const cleaned = svg`<g opacity=${pal.cleanedOpacity}>
+      ${lines
+        .filter((l) => l.cleaning && l.pts.length > 1)
+        .map((l) => svg`<path d=${smoothPath(l.pts)} fill="none" stroke=${pal.cleaned} stroke-width=${width}
+          stroke-linejoin="round" stroke-linecap="round" />`)}
+    </g>`;
+
+    // Trajet : morceaux de plus en plus opaques du début à la fin.
+    let index = 0;
+    const chunk = Math.max(8, Math.ceil(total / PATH_FADE_STEPS));
+    const strokes = lines.flatMap((l) => {
+      const out = [];
+      for (let i = 0; i < l.pts.length - 1; i += chunk) {
+        const part = l.pts.slice(i, i + chunk + 1);
+        const opacity = 0.3 + 0.7 * Math.min(1, (index + i + part.length) / Math.max(1, total));
+        out.push(svg`<path d=${smoothPath(part)} fill="none" stroke=${color} stroke-opacity=${opacity.toFixed(2)}
+          stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"
+          stroke-dasharray=${l.cleaning ? "none" : "4 3"} />`);
+      }
+      index += l.pts.length;
+      return out;
     });
     const pose = this._pose;
     const tail =
       this._anim && last && pose
         ? (() => {
-            const [x1, y1] = last.split(",");
             const [x2, y2] = pt(pose.x, pose.y).split(",");
-            return svg`<line class="tail" x1=${x1} y1=${y1} x2=${x2} y2=${y2} stroke=${color}
+            return svg`<line class="tail" x1=${last[0]} y1=${last[1]} x2=${x2} y2=${y2} stroke=${color}
               stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linecap="round" />`;
           })()
         : nothing;
-    return svg`${lines}${tail}`;
+    return svg`${cleaned}${strokes}${tail}`;
   }
 
-  private _markers() {
+  /**
+   * Noms des pièces : hors du plan incliné (toujours droits et nets en 3D),
+   * placés au point où la vue inclinée montre le centre de la pièce.
+   */
+  private _labels() {
     const model = this.model!;
     const m = this._matrix();
-    const labels = model.rooms
+    const tilt = this._tiltMatrix();
+    return model.rooms
       .filter((r) => !r.hidden)
       .map((room) => {
-        const [x, y] = this._project(m, room.x, room.y);
+        let [x, y] = this._project(m, room.x, room.y);
+        if (tilt) {
+          const p = tilt.transformPoint(new DOMPoint(x, y, 0, 1));
+          [x, y] = [p.x / p.w, p.y / p.w];
+        }
         const sel = this.selected.has(room.id);
         const order = this.showOrder && room.order > 0 ? html`<span class="order">${room.order}</span>` : nothing;
         return html`<div class="label ${sel ? "selected" : ""}" style="transform:translate(${x}px, ${y}px) translate(-50%, -50%)">${order}${room.name}</div>`;
       });
+  }
+
+  /** Robot, base et obstacles : posés sur le plan (inclinés avec lui en 3D). */
+  private _markers() {
+    const model = this.model!;
+    const m = this._matrix();
     const charger = model.charger
       ? (() => {
           const [x, y] = this._project(m, model.charger.x, model.charger.y);
@@ -602,7 +698,7 @@ export class DcMapView extends LitElement {
         @click=${() => this.dispatchEvent(new CustomEvent("obstacle-tap", { detail: o, bubbles: true, composed: true }))}
       ></button>`;
     });
-    return html`${labels}${obstacles}${charger}${robot}`;
+    return html`${obstacles}${charger}${robot}`;
   }
 
   render() {
@@ -622,13 +718,16 @@ export class DcMapView extends LitElement {
         @touchcancel=${this._touchHandler}
         @dblclick=${() => !this.locked && this.resetView()}
       >
-        <div class="stage" style="width:${w}px;height:${h}px;transform:${this._matrix().toString()}">
-          <canvas></canvas>
-          ${this._overlay()}
+        <div class="world" style="transform:${this._tiltMatrix()?.toString() ?? "none"}">
+          <div class="stage" style="width:${w}px;height:${h}px;transform:${this._matrix().toString()}">
+            <canvas></canvas>
+            ${this._overlay()}
+          </div>
+          <div class="markers">${this._markers()}</div>
+          ${this._renderShapes()}
         </div>
-        <div class="markers">${this._markers()}</div>
+        <div class="markers labels">${this._labels()}</div>
         ${this._hint ? html`<div class="hint">${this._hint}</div>` : nothing}
-        ${this._renderShapes()}
       </div>
     `;
   }
@@ -678,6 +777,12 @@ export class DcMapView extends LitElement {
     }
     .viewport.gesture {
       cursor: grabbing;
+    }
+    .world {
+      position: absolute;
+      inset: 0;
+      transform-origin: 0 0;
+      transition: transform 0.35s ease;
     }
     .stage {
       position: absolute;

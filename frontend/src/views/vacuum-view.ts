@@ -1,11 +1,12 @@
 // <dc-vacuum-view> : disposition « classique » (carte Lovelace) — carte du logement
 // puis onglets (ou colonne à droite sur grand écran), variantes compacte et carte seule.
 
+import { vacuumActions } from "./vacuum-actions";
 import { css, html, nothing } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { callVacuum } from "../api";
 import type { HassEntity } from "../ha-types";
-import { icon, mdiHomeImportOutline, mdiPause, mdiPlay, mdiStop } from "../icons";
+import { icon, mdiHomeImportOutline, mdiStop } from "../icons";
 import type { Variant } from "./sections";
 import { mapLayerStyles, ViewBase } from "./view-base";
 
@@ -21,13 +22,17 @@ export class DcVacuumView extends ViewBase {
   /** Barre compacte : démarrer / pause, arrêt, base. */
   private _renderCompact(vac: HassEntity) {
     const hass = this.hass!;
-    const cleaning = vac.state === "cleaning";
+    const a = vacuumActions(vac);
     return html`<div class="compact">
-      <button class="cbtn main" @click=${() => callVacuum(hass, cleaning ? "pause" : "start", vac.entity_id)}>
-        ${icon(cleaning ? mdiPause : mdiPlay)} ${this._t(cleaning ? "pause" : vac.state === "paused" ? "resume" : "start")}
+      <button class="cbtn main" ?disabled=${!a.main.enabled} @click=${() => callVacuum(hass, a.main.service, vac.entity_id)}>
+        ${icon(a.main.icon)} ${this._t(a.main.label)}
       </button>
-      <button class="cbtn" title=${this._t("stop")} @click=${() => callVacuum(hass, "stop", vac.entity_id)}>${icon(mdiStop)}</button>
-      <button class="cbtn" title=${this._t("dock")} @click=${() => callVacuum(hass, "return_to_base", vac.entity_id)}>${icon(mdiHomeImportOutline)}</button>
+      <button class="cbtn" title=${this._t("stop")} ?disabled=${!a.stop.enabled} @click=${() => callVacuum(hass, "stop", vac.entity_id)}>${icon(mdiStop)}</button>
+      ${a.dock.visible
+        ? html`<button class="cbtn" title=${this._t("dock")} ?disabled=${!a.dock.enabled} @click=${() => callVacuum(hass, "return_to_base", vac.entity_id)}>
+            ${icon(mdiHomeImportOutline)}
+          </button>`
+        : nothing}
     </div>`;
   }
 
@@ -134,6 +139,10 @@ export class DcVacuumView extends ViewBase {
         cursor: pointer;
         background: color-mix(in srgb, var(--primary-text-color) 9%, transparent);
         color: var(--primary-text-color);
+      }
+      .cbtn[disabled] {
+        opacity: 0.38;
+        cursor: default;
       }
       .cbtn.main {
         flex: 1;

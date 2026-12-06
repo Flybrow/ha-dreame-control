@@ -2,6 +2,11 @@
 
 export interface Palette {
   wall: string;
+  /** Côté des murs en vue 3D. */
+  wallSide: string;
+  /** Surface déjà nettoyée (trace large sous le trajet) : couleur et opacité. */
+  cleaned: string;
+  cleanedOpacity: number;
   floor: string;
   carpet: string;
   rooms: string[];
@@ -14,9 +19,10 @@ export interface Palette {
   background: string;
 }
 
-// Couleurs nommées que HA définit dans tous ses thèmes.
-const ROOM_VARS = ["--blue-color", "--green-color", "--orange-color", "--purple-color", "--cyan-color", "--pink-color", "--lime-color", "--indigo-color"];
-const ROOM_FALLBACKS = ["#2196f3", "#4caf50", "#ff9800", "#9c27b0", "#00bcd4", "#e91e63", "#cddc39", "#3f51b5"];
+// Pièces : teintes pastel douces (bleu ciel, sauge, lavande, pêche, sable, menthe, rose, tilleul),
+// plus profondes en thème sombre pour garder le contraste du texte.
+const ROOMS_LIGHT = ["#b9d4ee", "#c4dfc0", "#d5c9ee", "#f5cdb3", "#ecdfb4", "#b7e0d6", "#f1c4d1", "#dbe6b4"];
+const ROOMS_DARK = ["#3f6188", "#43705a", "#5e548c", "#85594a", "#7a6c44", "#3b706d", "#7c4c66", "#5f7244"];
 
 const cssVar = (style: CSSStyleDeclaration, name: string, fallback: string) =>
   style.getPropertyValue(name).trim() || fallback;
@@ -43,12 +49,14 @@ export const withAlpha = (color: string, alpha: number): string => {
 export const readPalette = (host: Element, dark: boolean): Palette => {
   const style = getComputedStyle(host);
   const text = cssVar(style, "--primary-text-color", dark ? "#e1e1e1" : "#212121");
-  const roomAlpha = dark ? 0.42 : 0.32;
   return {
-    wall: withAlpha(text, 0.8),
+    wall: dark ? "#d5dae1" : "#5d6775",
+    wallSide: dark ? "#5b616b" : "#a3acb8",
+    cleaned: "#ffffff",
+    cleanedOpacity: dark ? 0.14 : 0.45,
     floor: withAlpha(cssVar(style, "--secondary-text-color", "#727272"), 0.16),
     carpet: withAlpha(text, 0.18),
-    rooms: ROOM_VARS.map((name, i) => withAlpha(cssVar(style, name, ROOM_FALLBACKS[i]), roomAlpha)),
+    rooms: dark ? ROOMS_DARK : ROOMS_LIGHT,
     selected: withAlpha(cssVar(style, "--primary-color", "#03a9f4"), 0.72),
     primary: cssVar(style, "--primary-color", "#03a9f4"),
     error: cssVar(style, "--error-color", "#db4437"),

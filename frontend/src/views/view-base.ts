@@ -43,6 +43,7 @@ export abstract class ViewBase extends LitElement {
   @state() protected _mapView?: DcMapView;
   @state() protected _obstacle?: Obstacle;
   @state() protected _locked = false;
+  @state() protected _tilted = false;
 
   @query("dc-map-view") protected _map?: DcMapView;
   @query(".section") protected _sectionEl?: SectionBase;
@@ -111,6 +112,15 @@ export abstract class ViewBase extends LitElement {
     localStorage.setItem(this._lockKey, this._locked ? "1" : "0");
   }
 
+  private get _tiltKey(): string {
+    return `dreame_control.tilt.${this.device?.entry_id}`;
+  }
+
+  protected _toggleTilt(): void {
+    this._tilted = !this._tilted;
+    localStorage.setItem(this._tiltKey, this._tilted ? "1" : "0");
+  }
+
   /** @param retry nouvel essai pour le même robot : la dernière carte reste affichée. */
   private _subscribe(retry = false): void {
     window.clearTimeout(this._retryTimer);
@@ -128,6 +138,7 @@ export abstract class ViewBase extends LitElement {
     this._subscribedTo = entry;
     if (!sameRobot) {
       this._locked = localStorage.getItem(this._lockKey) === "1";
+      this._tilted = localStorage.getItem(this._tiltKey) === "1";
       this._model = undefined;
       this._obstacle = undefined;
       this._error = false;
@@ -258,6 +269,7 @@ export abstract class ViewBase extends LitElement {
             .showOrder=${this._showOrder}
             .cooperative=${this.cooperative}
             .locked=${this._locked}
+            .tilted=${this._tilted}
             .hintTouch=${this._t("hint_two_fingers")}
             .hintWheel=${this._t("hint_ctrl_wheel")}
             @map-tap=${(e: CustomEvent<MapTapDetail>) => this._sectionEl?.onMapTap(e.detail)}
@@ -289,6 +301,9 @@ export abstract class ViewBase extends LitElement {
       <button class=${cls} title=${this._t("locate_robot")} @click=${() => this._map?.locate()}>${icon(mdiCrosshairsGps)}</button>
       <button class="${cls} lock ${this._locked ? "on" : ""}" title=${this._t(this._locked ? "unlock_map" : "lock_map")} @click=${this._toggleLock}>
         ${icon(this._locked ? mdiLock : mdiLockOpenVariant)}
+      </button>
+      <button class="${cls} tilt ${this._tilted ? "on" : ""}" title=${this._t(this._tilted ? "view_2d" : "view_3d")} @click=${this._toggleTilt}>
+        <span class="tilt-text">${this._tilted ? "2D" : "3D"}</span>
       </button>
     `;
   }
@@ -425,6 +440,15 @@ export const mapLayerStyles = css`
   .fab.lock {
     top: 56px;
   }
+  .fab.tilt {
+    top: 104px;
+  }
+  .tilt-text {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+  }
+  .fab.tilt.on,
   .fab.lock.on {
     background: var(--primary-color);
     color: var(--text-primary-color, #fff);

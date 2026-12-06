@@ -1,5 +1,12 @@
 # Journal des modifications
 
+## Non publié
+
+- Carte : couleurs pastel douces (thèmes clair et sombre), trajet lissé et plus marqué vers la fin, surface déjà nettoyée affichée en clair.
+- Vue 3D (bouton 2D / 3D, mémorisé par robot) : carte inclinée en perspective, murs en relief, noms des pièces toujours droits ; gestes et édition fonctionnent aussi en 3D.
+- Boutons de commande selon l'état du robot (tuile, carte Lovelace, page) : Arrêter grisé sans tâche en cours, Base masqué à la station et grisé pendant le retour, Pause pendant un retour, tout grisé si le robot est indisponible. Tuile : pièce en cours et surface pendant le nettoyage, ⚡ en charge, pas de double appui.
+- Audit : nombreuses corrections (changement de robot, reconnexion de la carte après un redémarrage de HA, notifications de fin de nettoyage, sauvegarde avant fusion / division, programmations modifiées dans HA conservées, fuseau horaire, mémoire).
+
 ## 0.9.0 (bêta) — 2026-12-06
 
 Première bêta publique.

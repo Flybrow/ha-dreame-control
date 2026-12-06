@@ -111,12 +111,16 @@ const drawSmooth = (target: CanvasRenderingContext2D, layers: number[][], model:
   target.drawImage(big, x0 * s, y0 * s);
 };
 
-/** Dessine les couches dans l'ordre : sols et pièces, tapis, puis murs par-dessus. */
+/**
+ * Dessine les couches dans l'ordre : sols et pièces, tapis, puis murs par-dessus.
+ * @param relief hauteur des murs en cases (vue 3D) ; 0 = vue de dessus.
+ */
 export const renderMap = (
   canvas: HTMLCanvasElement,
   model: MapModel,
   palette: Palette,
   selected: ReadonlySet<number>,
+  relief = 0,
 ): void => {
   const { w, h } = model.bounds;
   const s = model.scale;
@@ -144,9 +148,29 @@ export const renderMap = (
   for (const [color, layers] of floors) drawSmooth(ctx, layers, model, color);
   const carpet = model.layers.get(PX_CARPET);
   if (carpet) drawCarpet(ctx, carpet, model, palette.carpet);
-  if (walls.length) drawSmooth(ctx, walls, model, palette.wall);
+  if (walls.length && relief > 0) drawRelief(ctx, walls, model, palette, relief);
+  else if (walls.length) drawSmooth(ctx, walls, model, palette.wall);
   // Libère la mémoire des canvas de travail (ils gardaient la plus grande image).
   for (const c of [maskCanvas, bigCanvas]) if (c) c.width = c.height = 0;
+};
+
+/**
+ * Murs en relief pour la vue inclinée : le côté est empilé vers le haut de la
+ * carte (le fond, une fois inclinée), puis le dessus est posé à la hauteur du mur.
+ */
+const drawRelief = (ctx: CanvasRenderingContext2D, walls: number[][], model: MapModel, palette: Palette, relief: number) => {
+  const layer = document.createElement("canvas");
+  layer.width = ctx.canvas.width;
+  layer.height = ctx.canvas.height;
+  const lctx = layer.getContext("2d")!;
+  drawSmooth(lctx, walls, model, palette.wallSide);
+  const height = Math.round(relief * model.scale);
+  for (let i = 0; i < height; i++) ctx.drawImage(layer, 0, -i);
+  lctx.globalCompositeOperation = "source-in";
+  lctx.fillStyle = palette.wall;
+  lctx.fillRect(0, 0, layer.width, layer.height);
+  ctx.drawImage(layer, 0, -height);
+  layer.width = layer.height = 0;
 };
 
 /** Tapis : cases rayées en diagonale. */

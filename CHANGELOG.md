@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Map: soft pastel colours (light and dark themes), smoothed path that gets stronger towards the end, cleaned area shown in a lighter tone.
+- 3D view (2D / 3D button, remembered per robot): perspective map, raised walls, room names always upright; gestures and editing also work in 3D.
+- Control buttons follow the robot state (tile, Lovelace card, page): Stop greyed out with no task running, Dock hidden at the station and greyed out while returning, Pause while returning, everything greyed out when the robot is unavailable. Tile: current room and area while cleaning, ⚡ while charging, no double press.
+- Audit: many fixes (switching robots, map reconnection after an HA restart, cleaning-finished notifications, backup before merge / split, schedules edited in HA kept, time zone, memory).
+
 ## 0.9.0 (beta) — 2026-12-06
 
 First public beta.

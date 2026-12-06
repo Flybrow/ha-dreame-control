@@ -4,6 +4,8 @@ export const de: Strings = {
   title: "Dreame Control",
   no_device: "Kein Dreame Control-Gerät eingerichtet.",
   loading_map: "Karte wird geladen…",
+  view_3d: "3D-Ansicht",
+  view_2d: "Draufsicht",
   loading: "Wird geladen…",
   backup_failed_confirm: "Der Roboter konnte seine Karte nicht sichern ({error}). Änderung trotzdem ohne Sicherung anwenden?",
   empty_map: "Noch keine Karte verfügbar.",

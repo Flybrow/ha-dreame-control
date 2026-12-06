@@ -7,6 +7,7 @@ import { icon, mdiBroom, mdiBullseye, mdiFan, mdiGamepad, mdiMapMarker, mdiHomeI
 import type { MapTapDetail } from "../map/map-view";
 import { normalized, pointAt, rectAround, type Shape } from "../map/shapes";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
+import { vacuumActions } from "./vacuum-actions";
 import { sectionStyles } from "./styles";
 import { renderChoice, renderRepeats } from "./widgets";
 import { entityLabel, isUsable } from "./entity-controls";
@@ -171,8 +172,8 @@ export class DcCleanSection extends SectionBase {
   render() {
     const vac = this.vacuum;
     if (!vac) return nothing;
-    const cleaning = vac.state === "cleaning";
-    const paused = vac.state === "paused";
+    const actions = vacuumActions(vac);
+    const paused = vac.state === "paused" || vac.state === "error";
     const count = this._mode === "zone" ? this._zones.length : this._selected.size;
     const ready = paused || this._mode === "all" || (this._mode !== "point" && count > 0);
     const startLabel = paused
@@ -213,11 +214,15 @@ export class DcCleanSection extends SectionBase {
         : nothing}
       ${this._mode !== "all" ? renderRepeats(icon(mdiRepeat, 18), this.t("passes"), this._repeats, (n) => (this._repeats = n)) : nothing}
       <div class="actions" style="flex-wrap:nowrap">
-        ${cleaning
-          ? html`<button class="btn primary big" @click=${() => this._call("pause")}>${icon(mdiPause)} ${this.t("pause")}</button>`
-          : html`<button class="btn primary big" ?disabled=${!ready} @click=${this._start}>${icon(mdiPlay)} ${startLabel}</button>`}
-        <button class="btn icon-only" title=${this.t("stop")} @click=${() => this._call("stop")}>${icon(mdiStop)}</button>
-        <button class="btn icon-only" title=${this.t("dock")} @click=${() => this._call("return_to_base")}>${icon(mdiHomeImportOutline)}</button>
+        ${actions.main.service === "pause"
+          ? html`<button class="btn primary big" ?disabled=${!actions.main.enabled} @click=${() => this._call("pause")}>${icon(mdiPause)} ${this.t("pause")}</button>`
+          : html`<button class="btn primary big" ?disabled=${!ready || !actions.main.enabled} @click=${this._start}>${icon(mdiPlay)} ${startLabel}</button>`}
+        <button class="btn icon-only" title=${this.t("stop")} ?disabled=${!actions.stop.enabled} @click=${() => this._call("stop")}>${icon(mdiStop)}</button>
+        ${actions.dock.visible
+          ? html`<button class="btn icon-only" title=${this.t("dock")} ?disabled=${!actions.dock.enabled} @click=${() => this._call("return_to_base")}>
+              ${icon(mdiHomeImportOutline)}
+            </button>`
+          : nothing}
       </div>
       </div>
       ${settings.length

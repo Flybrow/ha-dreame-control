@@ -83,7 +83,9 @@ export class DcErrorBanner extends LitElement {
               <div class="actions">
                 ${vacuum
                   ? html`<button class="btn primary" @click=${() => callVacuum(hass, "start", vacuum)}>${this._t("resume")}</button>
-                      <button class="btn" @click=${() => callVacuum(hass, "return_to_base", vacuum)}>${this._t("dock")}</button>`
+                      ${hass.states[vacuum]?.state !== "docked"
+                        ? html`<button class="btn" @click=${() => callVacuum(hass, "return_to_base", vacuum)}>${this._t("dock")}</button>`
+                        : nothing}`
                   : nothing}
                 ${clear && clear.state !== "unavailable"
                   ? html`<button class="btn" @click=${() => hass.callService("button", "press", { entity_id: clear.entity_id })}>${this._t("clear_warning")}</button>`

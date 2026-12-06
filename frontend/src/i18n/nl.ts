@@ -4,6 +4,8 @@ export const nl: Strings = {
   title: "Dreame Control",
   no_device: "Geen Dreame Control-apparaat geconfigureerd.",
   loading_map: "Kaart laden…",
+  view_3d: "3D-weergave",
+  view_2d: "Bovenaanzicht",
   loading: "Laden…",
   backup_failed_confirm: "De robot kon zijn kaart niet back-uppen ({error}). Wijziging toch toepassen, zonder back-up?",
   empty_map: "Nog geen kaart beschikbaar.",

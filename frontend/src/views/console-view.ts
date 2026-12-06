@@ -232,6 +232,7 @@ export class DcConsoleView extends ViewBase {
       .hbtn:hover {
         background: color-mix(in srgb, var(--primary-text-color) 8%, transparent);
       }
+      .hbtn.tilt.on,
       .hbtn.lock.on {
         color: var(--primary-color);
         background: color-mix(in srgb, var(--primary-color) 14%, transparent);

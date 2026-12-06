@@ -4,6 +4,8 @@ export const it: Strings = {
   title: "Dreame Control",
   no_device: "Nessun dispositivo Dreame Control configurato.",
   loading_map: "Caricamento mappa…",
+  view_3d: "Vista 3D",
+  view_2d: "Vista dall’alto",
   loading: "Caricamento…",
   backup_failed_confirm: "Il robot non è riuscito a salvare la mappa ({error}). Applicare comunque la modifica, senza backup?",
   empty_map: "Nessuna mappa ancora disponibile.",

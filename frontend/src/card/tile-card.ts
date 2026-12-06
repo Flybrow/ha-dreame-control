@@ -5,11 +5,15 @@ import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { pickDevice, vacuumEntityOf, type DeviceInfo } from "../api";
 import { DevicesController } from "../devices-controller";
-import type { HomeAssistant } from "../ha-types";
+import type { HassEntity, HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
-import { icon, mdiHomeImportOutline, mdiMapMarker, mdiPause, mdiPlay, mdiRobotVacuum, mdiStop } from "../icons";
+import { icon, mdiHomeImportOutline, mdiMapMarker, mdiRobotVacuum, mdiStop } from "../icons";
+import { vacuumActions, type ButtonState } from "../views/vacuum-actions";
 import { openPopup, type DcPopup } from "./popup";
 import "./tile-card-editor";
+
+/** Boutons grisés après un appui, le temps que le robot réagisse (ms). */
+const SEND_LOCK_MS = 1500;
 
 export type TileButton = "start_pause" | "stop" | "dock" | "locate";
 export const TILE_BUTTONS: Array<{ id: TileButton; label: StringKey }> = [
@@ -32,6 +36,7 @@ export class DreameControlTileCard extends LitElement {
   @state() private _config?: TileConfig;
   private _list = new DevicesController(this);
   private _popup?: DcPopup;
+  @state() private _sending = false;
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
@@ -84,10 +89,26 @@ export class DreameControlTileCard extends LitElement {
     if (this.hass && device) this._popup = openPopup(this.hass, device, this._config?.name || device.name);
   }
 
-  private _press(ev: Event, button: TileButton, vacuum: string, cleaning: boolean): void {
+  private _press(ev: Event, service: string, vacuum: string): void {
     ev.stopPropagation();
-    const service = { start_pause: cleaning ? "pause" : "start", stop: "stop", dock: "return_to_base", locate: "locate" }[button];
+    // Le temps que le robot change d'état : pas de double appui.
+    this._sending = true;
+    window.setTimeout(() => (this._sending = false), SEND_LOCK_MS);
     this.hass?.callService("vacuum", service, { entity_id: vacuum }).catch(() => undefined);
+  }
+
+  /** Ligne d'état : état, pièce en cours et surface pendant un nettoyage, batterie (⚡ en charge). */
+  private _status(vac: HassEntity, device: DeviceInfo): string {
+    const a = vac.attributes;
+    const parts = [this.hass?.formatEntityState?.(vac) ?? vac.state];
+    if (vac.state === "cleaning") {
+      const roomId = device.entities.sensor?.current_room;
+      const room = roomId ? this.hass?.states[roomId]?.state : undefined;
+      if (room && !["unknown", "unavailable", "none"].includes(room)) parts.push(room);
+      if (a.cleaned_area) parts.push(`${a.cleaned_area} m²`);
+    }
+    if (a.battery_level != null) parts.push(`${a.charging || a.status === "charging" ? "⚡ " : ""}${a.battery_level} %`);
+    return parts.join(" · ");
   }
 
   render() {
@@ -97,30 +118,35 @@ export class DreameControlTileCard extends LitElement {
     if (!vac) return html`<ha-card class="empty">${this._t(this._devices?.length && !device ? "device_not_found" : "no_device")}</ha-card>`;
     const cleaning = vac.state === "cleaning";
     const error = vac.state === "error";
-    const buttons = this._config?.buttons ?? ["start_pause", "stop", "dock", "locate"];
-    const icons: Record<TileButton, string> = {
-      start_pause: cleaning ? mdiPause : mdiPlay,
-      stop: mdiStop,
-      dock: mdiHomeImportOutline,
-      locate: mdiMapMarker,
+    const actions = vacuumActions(vac);
+    const defs: Record<TileButton, { service: string; icon: string; label: StringKey; state: ButtonState }> = {
+      start_pause: { service: actions.main.service, icon: actions.main.icon, label: actions.main.label, state: { visible: true, enabled: actions.main.enabled } },
+      stop: { service: "stop", icon: mdiStop, label: "stop", state: actions.stop },
+      dock: { service: "return_to_base", icon: mdiHomeImportOutline, label: "dock", state: actions.dock },
+      locate: { service: "locate", icon: mdiMapMarker, label: "locate_sound", state: actions.locate },
     };
-    const status = this.hass?.formatEntityState?.(vac) ?? vac.state;
+    const buttons = (this._config?.buttons ?? ["start_pause", "stop", "dock", "locate"]).filter((b) => defs[b]?.state.visible);
     return html`
       <ha-card @click=${this._open} class=${cleaning ? "active" : error ? "error" : ""}>
         <div class="head">
           <div class="badge">${icon(mdiRobotVacuum, 22)}</div>
           <div class="text">
             <div class="name">${this._config?.name || device!.name}</div>
-            <div class="state">${status}${vac.attributes.battery_level != null ? ` · ${vac.attributes.battery_level} %` : ""}</div>
+            <div class="state">${this._status(vac, device!)}</div>
           </div>
         </div>
         ${buttons.length
           ? html`<div class="buttons">
-              ${buttons.map(
-                (b) => html`<button title=${this._t(TILE_BUTTONS.find((x) => x.id === b)!.label)} @click=${(e: Event) => this._press(e, b, vac.entity_id, cleaning)}>
-                  ${icon(icons[b], 20)}
-                </button>`,
-              )}
+              ${buttons.map((b) => {
+                const d = defs[b];
+                return html`<button
+                  title=${this._t(d.label)}
+                  ?disabled=${!d.state.enabled || this._sending}
+                  @click=${(e: Event) => this._press(e, d.service, vac.entity_id)}
+                >
+                  ${icon(d.icon, 20)}
+                </button>`;
+              })}
             </div>`
           : nothing}
       </ha-card>
@@ -185,6 +211,10 @@ export class DreameControlTileCard extends LitElement {
     .buttons {
       display: flex;
       gap: 8px;
+    }
+    .buttons button[disabled] {
+      opacity: 0.38;
+      cursor: default;
     }
     .buttons button {
       flex: 1;
