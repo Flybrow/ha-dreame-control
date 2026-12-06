@@ -3,7 +3,7 @@
 
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
-import { subscribeMap, vacuumEntityOf, type DeviceInfo, type MapEvent } from "../api";
+import { roomNamesOf, subscribeMap, vacuumEntityOf, type DeviceInfo, type MapEvent } from "../api";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import {
@@ -100,7 +100,7 @@ export class DcVacuumView extends LitElement {
     this._model = undefined;
     this._error = false;
     this._unsub = subscribeMap(this.hass, this.device.entry_id, 0, (ev: MapEvent) => {
-      this._model = new MapModel(ev.map, { ...ev.names, ...this._roomNames() });
+      this._model = new MapModel(ev.map, { ...ev.names, ...roomNamesOf(this._vacuum) });
     });
     this._unsub.catch(() => {
       this._error = true;
@@ -118,14 +118,6 @@ export class DcVacuumView extends LitElement {
   private get _vacuum(): HassEntity | undefined {
     const id = this.device && vacuumEntityOf(this.device);
     return id ? this.hass?.states[id] : undefined;
-  }
-
-  /** Noms des pièces traduits par l'intégration (attribut « rooms » de l'aspirateur). */
-  private _roomNames(): Record<string, string> {
-    const rooms = this._vacuum?.attributes.rooms as Record<string, Array<{ id: number; name: string }>> | undefined;
-    const names: Record<string, string> = {};
-    for (const list of Object.values(rooms ?? {})) for (const r of list) names[String(r.id)] = r.name;
-    return names;
   }
 
   // --- Rendu --------------------------------------------------------------

@@ -3,7 +3,7 @@
 
 import { html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
-import { errorText, fetchHistoryMap } from "../api";
+import { errorText, fetchHistoryMap, roomNamesOf } from "../api";
 import type { StringKey } from "../i18n";
 import { MapModel } from "../map/model";
 import { DEFAULT_MAP_STATE, SectionBase, type MapState } from "./section";
@@ -80,7 +80,7 @@ export class DcHistorySection extends SectionBase {
     try {
       const ev = await fetchHistoryMap(this.hass, this.device.entry_id, entry.index);
       if (this._selected !== entry.index) return;
-      this._override = { model: new MapModel(ev.map, ev.names), label: `${this._status(entry.status)} · ${this._date(entry.timestamp)}` };
+      this._override = { model: new MapModel(ev.map, { ...ev.names, ...roomNamesOf(this.vacuum) }), label: `${this._status(entry.status)} · ${this._date(entry.timestamp)}` };
     } catch (err) {
       this._error = this.t("error_prefix", { error: errorText(err) });
       this._selected = undefined;

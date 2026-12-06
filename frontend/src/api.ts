@@ -1,6 +1,6 @@
 // Accès au backend : commandes WebSocket dreame_control/* et services.
 
-import type { HomeAssistant } from "./ha-types";
+import type { HassEntity, HomeAssistant } from "./ha-types";
 import type { RawMap } from "./map/model";
 
 export const DOMAIN = "dreame_control";
@@ -52,6 +52,14 @@ export const entityOf = (
 };
 
 export const vacuumEntityOf = (device: DeviceInfo) => entityOf(device, "vacuum", undefined, true);
+
+/** Noms des pièces traduits par l'intégration (attribut « rooms » de l'aspirateur). */
+export const roomNamesOf = (vacuum?: HassEntity): Record<string, string> => {
+  const rooms = vacuum?.attributes.rooms as Record<string, Array<{ id: number; name: string }>> | undefined;
+  const names: Record<string, string> = {};
+  for (const list of Object.values(rooms ?? {})) for (const r of list) names[String(r.id)] = r.name;
+  return names;
+};
 
 export const callVacuum = (hass: HomeAssistant, service: string, entityId: string) =>
   hass.callService("vacuum", service, { entity_id: entityId });
