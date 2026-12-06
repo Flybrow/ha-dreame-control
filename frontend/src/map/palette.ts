@@ -4,6 +4,10 @@ export interface Palette {
   wall: string;
   /** Côté des murs en vue 3D. */
   wallSide: string;
+  /** Petits obstacles détectés (pieds de meubles…) : taches discrètes, jamais en relief. */
+  speck: string;
+  /** Tranche du plancher en vue 3D (épaisseur sous les pièces). */
+  slab: string;
   /** Surface déjà nettoyée (trace large sous le trajet) : couleur et opacité. */
   cleaned: string;
   cleanedOpacity: number;
@@ -51,7 +55,9 @@ export const readPalette = (host: Element, dark: boolean): Palette => {
   const text = cssVar(style, "--primary-text-color", dark ? "#e1e1e1" : "#212121");
   return {
     wall: dark ? "#d5dae1" : "#5d6775",
-    wallSide: dark ? "#5b616b" : "#a3acb8",
+    wallSide: dark ? "#454b55" : "#8f99a7",
+    speck: dark ? "rgba(255, 255, 255, 0.28)" : "rgba(40, 50, 65, 0.32)",
+    slab: dark ? "#15181c" : "#b9c0ca",
     cleaned: "#ffffff",
     cleanedOpacity: dark ? 0.14 : 0.45,
     floor: withAlpha(cssVar(style, "--secondary-text-color", "#727272"), 0.16),

@@ -34,7 +34,10 @@ export class DreameControlTileCardEditor extends LitElement {
   private _schema() {
     return [
       ...(this._devices.length > 1
-        ? [{ name: "entry_id", selector: { select: { mode: "dropdown", options: this._devices.map((d) => ({ value: d.entry_id, label: d.name })) } } }]
+        ? [
+            { name: "entry_id", selector: { select: { mode: "dropdown", options: this._devices.map((d) => ({ value: d.entry_id, label: d.name })) } } },
+            { name: "selector", selector: { boolean: {} } },
+          ]
         : []),
       { name: "name", selector: { text: {} } },
       {
@@ -45,12 +48,13 @@ export class DreameControlTileCardEditor extends LitElement {
   }
 
   private _labels = (f: { name: string }) =>
-    ({ entry_id: this._t("editor_device"), name: this._t("editor_name"), buttons: this._t("editor_buttons") })[f.name] ?? f.name;
+    ({ entry_id: this._t("editor_device"), selector: this._t("editor_selector"), name: this._t("editor_name"), buttons: this._t("editor_buttons") })[f.name] ?? f.name;
 
   private _changed(ev: CustomEvent<{ value: TileConfig }>): void {
     const config = { ...ev.detail.value };
     if (!config.entry_id) delete config.entry_id;
     if (!config.name) delete config.name;
+    if (config.selector !== false) delete config.selector;
     this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
   }
 
@@ -58,7 +62,7 @@ export class DreameControlTileCardEditor extends LitElement {
     if (!this.hass || !this._config) return nothing;
     return html`<ha-form
       .hass=${this.hass}
-      .data=${{ buttons: ["start_pause", "stop", "dock", "locate"], ...this._config }}
+      .data=${{ buttons: ["start_pause", "stop", "dock", "locate"], selector: true, ...this._config }}
       .schema=${this._schema()}
       .computeLabel=${this._labels}
       @value-changed=${this._changed}

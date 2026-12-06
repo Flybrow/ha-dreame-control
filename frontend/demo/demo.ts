@@ -109,6 +109,12 @@ const hass: HomeAssistant = {
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
     subscribeMessage: async <T,>(cb: (msg: T) => void) => {
+      // ?map=fichier.json : carte enregistrée (essai local d'une vraie carte, jamais publiée).
+      const file = params.get("map");
+      if (file) {
+        cb((await (await fetch(file)).json()) as T);
+        return async () => undefined;
+      }
       let step = 0;
       cb({ map: fakeMap(true, step), names: roomNames } as T);
       if (params.get("static") === "1") return async () => undefined;
@@ -141,10 +147,11 @@ const hass: HomeAssistant = {
 };
 
 document.body.classList.toggle("dark", dark);
-if (params.get("card") === "1") {
-  // ?card=1 : la carte Lovelace complète au lieu du panneau.
-  const card = document.createElement("dreame-control-card") as HTMLElement & { hass: HomeAssistant; setConfig(c: object): void };
-  card.setConfig({ type: "custom:dreame-control-card", variant: "full" });
+if (params.get("card") === "1" || params.get("tile") === "1") {
+  // ?card=1 : la carte Lovelace complète ; ?tile=1 : la tuile (au lieu du panneau).
+  const tag = params.get("tile") === "1" ? "dreame-control-tile-card" : "dreame-control-card";
+  const card = document.createElement(tag) as HTMLElement & { hass: HomeAssistant; setConfig(c: object): void };
+  card.setConfig({ type: `custom:${tag}`, variant: "full" });
   card.hass = hass;
   card.style.cssText = "display:block;max-width:520px;margin:16px";
   document.body.append(card);

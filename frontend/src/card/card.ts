@@ -2,7 +2,7 @@
 
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { pickDevice } from "../api";
+import { RobotChoice } from "./robot-choice";
 import { DevicesController } from "../devices-controller";
 import type { HomeAssistant } from "../ha-types";
 import { icon, mdiRobotVacuum } from "../icons";
@@ -25,25 +25,14 @@ export interface CardConfig {
   selector?: boolean;
 }
 
-const CHOICE_KEY = "dreame_control.card.robot";
 
 @customElement("dreame-control-card")
 export class DreameControlCard extends LitElement {
   @property({ attribute: false }) hass?: HomeAssistant;
   @state() private _config?: CardConfig;
-  /** Robot choisi avec le sélecteur (sinon celui de la configuration). */
-  @state() private _chosen?: string;
   private _list = new DevicesController(this);
-
-  /** Choix mémorisé par appareil (navigateur), pour chaque robot par défaut de carte. */
-  private get _choiceKey(): string {
-    return `${CHOICE_KEY}.${this._config?.entry_id ?? "default"}`;
-  }
-
-  private _choose(entryId: string): void {
-    this._chosen = entryId;
-    localStorage.setItem(this._choiceKey, entryId);
-  }
+  /** Robot choisi avec le sélecteur (sinon celui de la configuration). */
+  private _choice = new RobotChoice("card", () => this.requestUpdate());
 
   private get _devices() {
     return this._list.devices;
@@ -53,7 +42,7 @@ export class DreameControlCard extends LitElement {
     if (!config) throw new Error("Invalid configuration");
     if (config.variant && !["full", "map", "compact"].includes(config.variant)) throw new Error("variant must be full, map or compact");
     this._config = config;
-    this._chosen = localStorage.getItem(this._choiceKey) ?? undefined;
+    this._choice.load(config.entry_id);
   }
 
   static getStubConfig(): Partial<CardConfig> {
@@ -80,8 +69,7 @@ export class DreameControlCard extends LitElement {
   render() {
     const config = this._config;
     const devices = this._devices ?? [];
-    const chosen = devices.find((d) => d.entry_id === this._chosen);
-    const device = chosen ?? pickDevice(devices, config?.entry_id);
+    const device = this._choice.pick(devices);
     const variant = config?.variant ?? "full";
     const selector = config?.selector !== false && devices.length > 1;
     if (this._devices && !device) return html`<ha-card class="missing">${localize(this.hass, this._devices.length ? "device_not_found" : "no_device")}</ha-card>`;
@@ -94,7 +82,7 @@ export class DreameControlCard extends LitElement {
                   role="tab"
                   aria-selected=${d === device}
                   class=${d === device ? "on" : ""}
-                  @click=${() => this._choose(d.entry_id)}
+                  @click=${() => this._choice.choose(d.entry_id)}
                 >
                   ${icon(mdiRobotVacuum, 18)}<span>${d.name}</span>
                 </button>`,

@@ -3,13 +3,14 @@
 
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { pickDevice, vacuumEntityOf, type DeviceInfo } from "../api";
+import { vacuumEntityOf, type DeviceInfo } from "../api";
 import { DevicesController } from "../devices-controller";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
-import { icon, mdiHomeImportOutline, mdiMapMarker, mdiRobotVacuum, mdiStop } from "../icons";
+import { icon, mdiChevronDown, mdiHomeImportOutline, mdiMapMarker, mdiRobotVacuum, mdiStop } from "../icons";
 import { vacuumActions, type ButtonState } from "../views/vacuum-actions";
 import { openPopup, type DcPopup } from "./popup";
+import { RobotChoice } from "./robot-choice";
 import "./tile-card-editor";
 
 /** Boutons grisés après un appui, le temps que le robot réagisse (ms). */
@@ -28,6 +29,8 @@ export interface TileConfig {
   entry_id?: string;
   name?: string;
   buttons?: TileButton[];
+  /** Menu de choix du robot sur le nom (s'il y en a plusieurs) ; défaut : oui. */
+  selector?: boolean;
 }
 
 @customElement("dreame-control-tile-card")
@@ -35,6 +38,7 @@ export class DreameControlTileCard extends LitElement {
   @property({ attribute: false }) hass?: HomeAssistant;
   @state() private _config?: TileConfig;
   private _list = new DevicesController(this);
+  private _choice = new RobotChoice("tile", () => this.requestUpdate());
   private _popup?: DcPopup;
   @state() private _sending = false;
 
@@ -48,6 +52,7 @@ export class DreameControlTileCard extends LitElement {
   setConfig(config: TileConfig): void {
     if (!config) throw new Error("Invalid configuration");
     this._config = config;
+    this._choice.load(config.entry_id);
   }
 
   static getStubConfig(): Partial<TileConfig> {
@@ -76,7 +81,7 @@ export class DreameControlTileCard extends LitElement {
   }
 
   private get _device(): DeviceInfo | undefined {
-    return pickDevice(this._devices ?? [], this._config?.entry_id);
+    return this._choice.pick(this._devices ?? []);
   }
 
   private _t(key: StringKey) {
@@ -95,6 +100,23 @@ export class DreameControlTileCard extends LitElement {
     this._sending = true;
     window.setTimeout(() => (this._sending = false), SEND_LOCK_MS);
     this.hass?.callService("vacuum", service, { entity_id: vacuum }).catch(() => undefined);
+  }
+
+  /** Nom du robot ; avec plusieurs robots, un menu pour en choisir un autre (sans ouvrir la fenêtre). */
+  private _renderName(device: DeviceInfo) {
+    const devices = this._devices ?? [];
+    const name = this._config?.name && devices.length < 2 ? this._config.name : device.name;
+    if (this._config?.selector === false || devices.length < 2) return html`<div class="name">${name}</div>`;
+    const stop = (e: Event) => e.stopPropagation();
+    return html`<label class="name pick" @click=${stop} @pointerdown=${stop}>
+      <span>${name}</span>${icon(mdiChevronDown, 18)}
+      <select
+        aria-label=${this._t("device")}
+        @change=${(e: Event) => this._choice.choose((e.target as HTMLSelectElement).value)}
+      >
+        ${devices.map((d) => html`<option value=${d.entry_id} ?selected=${d === device}>${d.name}</option>`)}
+      </select>
+    </label>`;
   }
 
   /** Ligne d'état : état, pièce en cours et surface pendant un nettoyage, batterie (⚡ en charge). */
@@ -131,7 +153,7 @@ export class DreameControlTileCard extends LitElement {
         <div class="head">
           <div class="badge">${icon(mdiRobotVacuum, 22)}</div>
           <div class="text">
-            <div class="name">${this._config?.name || device!.name}</div>
+            ${this._renderName(device!)}
             <div class="state">${this._status(vac, device!)}</div>
           </div>
         </div>
@@ -200,6 +222,25 @@ export class DreameControlTileCard extends LitElement {
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+    }
+    .pick {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      max-width: 100%;
+      cursor: pointer;
+    }
+    .pick span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .pick select {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      opacity: 0;
+      cursor: pointer;
     }
     .state {
       font-size: 12px;

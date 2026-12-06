@@ -146,12 +146,106 @@ export const renderMap = (
     floors.get(color)!.push(runs);
   }
   for (const [color, layers] of floors) drawSmooth(ctx, layers, model, color);
+  if (relief > 0) drawSlab(ctx, model, palette);
   const carpet = model.layers.get(PX_CARPET);
   if (carpet) drawCarpet(ctx, carpet, model, palette.carpet);
-  if (walls.length && relief > 0) drawRelief(ctx, walls, model, palette, relief);
-  else if (walls.length) drawSmooth(ctx, walls, model, palette.wall);
+  // Murs : la structure d'un côté, les petites taches isolées (pieds de meubles) de l'autre.
+  const { structure, specks } = splitWalls(walls, model);
+  if (specks.length) drawSmooth(ctx, [specks], model, palette.speck);
+  if (structure.length && relief > 0) drawRelief(ctx, [structure], model, palette, relief);
+  else if (structure.length) drawSmooth(ctx, [structure], model, palette.wall);
   // Libère la mémoire des canvas de travail (ils gardaient la plus grande image).
   for (const c of [maskCanvas, bigCanvas]) if (c) c.width = c.height = 0;
+};
+
+/** Taille (cases) sous laquelle un morceau de mur isolé est un obstacle (pied de chaise, de table…). */
+const SPECK_MAX_CELLS = 12;
+
+/**
+ * Sépare les murs en « structure » (morceaux assez grands) et en petites taches
+ * isolées, par composantes connexes (8 voisins) sur la grille des cases.
+ * Les deux sorties sont au format des couches : [x, y, longueur, …].
+ */
+const splitWalls = (walls: number[][], model: MapModel): { structure: number[]; specks: number[] } => {
+  const { x: bx, y: by, w, h } = model.bounds;
+  const grid = new Uint8Array(w * h);
+  for (const runs of walls) {
+    for (let i = 0; i + 2 < runs.length; i += 3) {
+      const gy = model.height - 1 - runs[i + 1] - by;
+      if (gy < 0 || gy >= h) continue;
+      for (let c = 0; c < runs[i + 2]; c++) {
+        const gx = runs[i] + c - bx;
+        if (gx >= 0 && gx < w) grid[gy * w + gx] = 1;
+      }
+    }
+  }
+  // 0 = vide, 1 = mur non classé, 2 = structure, 3 = tache.
+  const stack: number[] = [];
+  const cells: number[] = [];
+  for (let start = 0; start < grid.length; start++) {
+    if (grid[start] !== 1) continue;
+    cells.length = 0;
+    stack.push(start);
+    grid[start] = 4;
+    while (stack.length) {
+      const k = stack.pop()!;
+      cells.push(k);
+      const kx = k % w;
+      const ky = (k - kx) / w;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = kx + dx;
+          const ny = ky + dy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const n = ny * w + nx;
+          if (grid[n] === 1) {
+            grid[n] = 4;
+            stack.push(n);
+          }
+        }
+      }
+    }
+    const kind = cells.length <= SPECK_MAX_CELLS ? 3 : 2;
+    for (const k of cells) grid[k] = kind;
+  }
+  const toRuns = (kind: number) => {
+    const out: number[] = [];
+    for (let gy = 0; gy < h; gy++) {
+      let gx = 0;
+      while (gx < w) {
+        if (grid[gy * w + gx] !== kind) {
+          gx++;
+          continue;
+        }
+        const startX = gx;
+        while (gx < w && grid[gy * w + gx] === kind) gx++;
+        out.push(startX + bx, model.height - 1 - (gy + by), gx - startX);
+      }
+    }
+    return out;
+  };
+  return { structure: toRuns(2), specks: toRuns(3) };
+};
+
+/**
+ * Vue 3D : épaisseur du plancher, visible à l'avant (sous les pièces), pour
+ * détacher le logement du fond comme une maquette.
+ */
+const drawSlab = (ctx: CanvasRenderingContext2D, model: MapModel, palette: Palette) => {
+  const floor = document.createElement("canvas");
+  floor.width = ctx.canvas.width;
+  floor.height = ctx.canvas.height;
+  const fctx = floor.getContext("2d")!;
+  fctx.drawImage(ctx.canvas, 0, 0);
+  fctx.globalCompositeOperation = "source-in";
+  fctx.fillStyle = palette.slab;
+  fctx.fillRect(0, 0, floor.width, floor.height);
+  const depth = Math.max(2, Math.round(model.scale * 1.5));
+  ctx.save();
+  ctx.globalCompositeOperation = "destination-over";
+  for (let i = 1; i <= depth; i++) ctx.drawImage(floor, 0, i);
+  ctx.restore();
+  floor.width = floor.height = 0;
 };
 
 /**
@@ -165,6 +259,22 @@ const drawRelief = (ctx: CanvasRenderingContext2D, walls: number[][], model: Map
   const lctx = layer.getContext("2d")!;
   drawSmooth(lctx, walls, model, palette.wallSide);
   const height = Math.round(relief * model.scale);
+  // Ombre douce au pied des murs, côté avant : donne la profondeur et sépare murs et sol.
+  ctx.save();
+  ctx.filter = `blur(${Math.max(1, model.scale)}px)`;
+  ctx.globalAlpha = 0.35;
+  ctx.globalCompositeOperation = "source-atop";
+  const shade = document.createElement("canvas");
+  shade.width = layer.width;
+  shade.height = layer.height;
+  const sctx = shade.getContext("2d")!;
+  sctx.drawImage(layer, 0, 0);
+  sctx.globalCompositeOperation = "source-in";
+  sctx.fillStyle = "#000";
+  sctx.fillRect(0, 0, shade.width, shade.height);
+  ctx.drawImage(shade, model.scale, model.scale * 1.5);
+  ctx.restore();
+  shade.width = shade.height = 0;
   for (let i = 0; i < height; i++) ctx.drawImage(layer, 0, -i);
   lctx.globalCompositeOperation = "source-in";
   lctx.fillStyle = palette.wall;
