@@ -373,7 +373,7 @@ export class DcMapView extends LitElement {
   protected updated(): void {
     if (!this.model || !this.palette || !this._canvas) return;
     // Le canvas n'est redessiné que si les cases, la sélection ou le thème changent.
-    const key = `${this.model.mapId}:${this.model.frameId}:${[...this.selected].join(",")}:${this.palette.primary}:${this.palette.text}`;
+    const key = `${this.model.layersKey}:${this.model.rooms.map((r) => r.colorIndex).join(",")}:${[...this.selected].join(",")}:${this.palette.primary}:${this.palette.text}`;
     if (key === this._drawnKey && this._canvas.width > 1) return;
     this._drawnKey = key;
     renderMap(this._canvas, this.model, this.palette, this.selected);

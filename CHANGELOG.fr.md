@@ -14,3 +14,4 @@
 - Tests automatiques (parcours de configuration, programmations, historique) en CI.
 - Onglet Réglages (groupés, s'adapte à chaque modèle), onglet Entretien (consommables avec usure et remise à zéro, statistiques), onglet Historique (chaque nettoyage avec sa carte et son trajet sur la carte principale).
 - Réglages par pièce (aspiration / passages personnalisés, ordre de nettoyage) et choix de l'étage pour les cartes multi-étages, dans Carte → Pièces.
+- Gestion des cartes (versions de récupération avec aperçu et restauration, renommer, supprimer, choisir, cartographie rapide), télécommande, raccourcis, tapis / seuils / meubles / obstacles IA avec photo (modèles compatibles). Rendu lissé de la carte (contours arrondis, diagonales nettes), redessiné seulement quand la carte change vraiment.

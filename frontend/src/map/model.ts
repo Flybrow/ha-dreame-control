@@ -131,6 +131,8 @@ export class MapModel {
   readonly path: PathLine[];
   readonly mapId: number;
   readonly frameId: number;
+  /** Empreinte des cases : le dessin n'est refait que si elles changent. */
+  readonly layersKey: string;
   readonly docked: boolean;
   readonly obstacles: Obstacle[];
   /** `null` = élément non géré par le modèle (outil d'édition masqué). */
@@ -160,6 +162,12 @@ export class MapModel {
 
     this.layers = new Map();
     this.roomGrid = new Uint8Array(width * height);
+    let hash = 0;
+    for (const [key, runs] of Object.entries(raw.data ?? {})) {
+      hash = (hash * 31 + Number(key)) | 0;
+      for (let i = 0; i < runs.length; i++) hash = (hash * 31 + runs[i]) | 0;
+    }
+    this.layersKey = `${width}x${height}:${left},${top}:${hash}`;
     for (const [key, runs] of Object.entries(raw.data ?? {})) {
       const type = Number(key);
       this.layers.set(type, runs);

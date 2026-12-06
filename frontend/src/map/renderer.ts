@@ -3,8 +3,8 @@
 import { MapModel, PX_CARPET, PX_FLOOR, PX_NEW_SEGMENT, PX_OBSTACLE_WALL, PX_UNKNOWN, PX_WALL, roomOfPixel } from "./model";
 import type { Palette } from "./palette";
 
-/** Pixels de canvas par case : assez pour un rendu net une fois zoomé. */
-export const RENDER_SCALE = 4;
+/** Pixels de canvas par case : assez pour des contours lisses une fois zoomé. */
+export const RENDER_SCALE = 6;
 
 const colorForType = (
   type: number,
@@ -32,6 +32,83 @@ const colorForType = (
   }
 };
 
+// Canvas de travail réutilisés d'un rendu à l'autre.
+let maskCanvas: HTMLCanvasElement | undefined;
+let bigCanvas: HTMLCanvasElement | undefined;
+
+const toRgba = (color: string): [number, number, number, number] => {
+  const ctx = (maskCanvas ??= document.createElement("canvas")).getContext("2d")!;
+  ctx.fillStyle = "#000";
+  ctx.fillStyle = color;
+  const v = String(ctx.fillStyle);
+  if (v.startsWith("#")) {
+    const n = parseInt(v.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255, 255];
+  }
+  const [r, g, b, a = "1"] = (v.match(/rgba?\(([^)]+)\)/)?.[1] ?? "0,0,0,1").split(",").map((s) => s.trim());
+  return [Number(r), Number(g), Number(b), Math.round(Number(a) * 255)];
+};
+
+/**
+ * Dessine un ensemble de cases d'une même couleur avec des contours lisses :
+ * masque à 1 px par case, agrandi avec interpolation, puis seuil à 50 %.
+ * Les marches d'escalier deviennent des diagonales, les angles s'arrondissent.
+ */
+const drawSmooth = (target: CanvasRenderingContext2D, layers: number[][], model: MapModel, color: string): void => {
+  const { x: bx, y: by } = model.bounds;
+  const s = RENDER_SCALE;
+  // Zone utile de la couche (marge d'une case pour l'interpolation).
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const runs of layers) {
+    for (let i = 0; i + 2 < runs.length; i += 3) {
+      const sy = model.height - 1 - runs[i + 1] - by;
+      const sx = runs[i] - bx;
+      x0 = Math.min(x0, sx); x1 = Math.max(x1, sx + runs[i + 2]);
+      y0 = Math.min(y0, sy); y1 = Math.max(y1, sy + 1);
+    }
+  }
+  if (x0 === Infinity) return;
+  x0 -= 1; y0 -= 1; x1 += 1; y1 += 1;
+  const w = x1 - x0;
+  const h = y1 - y0;
+
+  const mask = (maskCanvas ??= document.createElement("canvas"));
+  mask.width = w;
+  mask.height = h;
+  const mctx = mask.getContext("2d")!;
+  mctx.fillStyle = "#fff";
+  for (const runs of layers) {
+    for (let i = 0; i + 2 < runs.length; i += 3) {
+      const sy = model.height - 1 - runs[i + 1] - by;
+      mctx.fillRect(runs[i] - bx - x0, sy - y0, runs[i + 2], 1);
+    }
+  }
+
+  const big = (bigCanvas ??= document.createElement("canvas"));
+  big.width = w * s;
+  big.height = h * s;
+  const bctx = big.getContext("2d", { willReadFrequently: true })!;
+  bctx.imageSmoothingEnabled = true;
+  bctx.imageSmoothingQuality = "high";
+  bctx.drawImage(mask, 0, 0, w * s, h * s);
+
+  const [r, g, b, a] = toRgba(color);
+  const img = bctx.getImageData(0, 0, big.width, big.height);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] >= 128) {
+      d[i] = r;
+      d[i + 1] = g;
+      d[i + 2] = b;
+      d[i + 3] = a;
+    } else {
+      d[i + 3] = 0;
+    }
+  }
+  bctx.putImageData(img, 0, 0);
+  target.drawImage(big, x0 * s, y0 * s);
+};
+
 /** Dessine les couches dans l'ordre : sols et pièces, tapis, puis murs par-dessus. */
 export const renderMap = (
   canvas: HTMLCanvasElement,
@@ -39,7 +116,7 @@ export const renderMap = (
   palette: Palette,
   selected: ReadonlySet<number>,
 ): void => {
-  const { x: bx, y: by, w, h } = model.bounds;
+  const { w, h } = model.bounds;
   const s = RENDER_SCALE;
   canvas.width = w * s;
   canvas.height = h * s;
@@ -48,25 +125,24 @@ export const renderMap = (
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
   const roomColors = new Map(model.rooms.map((r) => [r.id, r.colorIndex]));
-  const order = [...model.layers.keys()].sort((a, b) => {
-    const rank = (t: number) => (t === PX_WALL || t === PX_OBSTACLE_WALL ? 3 : t === PX_CARPET ? 2 : 1);
-    return rank(a) - rank(b);
-  });
-
-  for (const type of order) {
-    const runs = model.layers.get(type)!;
-    if (type === PX_CARPET) {
-      drawCarpet(ctx, runs, model, palette.carpet);
+  // Regroupement par couleur : une passe de lissage par couleur.
+  const floors = new Map<string, number[][]>();
+  const walls: number[][] = [];
+  for (const [type, runs] of model.layers) {
+    if (type === PX_CARPET) continue;
+    if (type === PX_WALL || type === PX_OBSTACLE_WALL) {
+      walls.push(runs);
       continue;
     }
     const color = colorForType(type, model, palette, selected, roomColors);
     if (!color) continue;
-    ctx.fillStyle = color;
-    for (let i = 0; i + 2 < runs.length; i += 3) {
-      const sy = model.height - 1 - runs[i + 1] - by;
-      ctx.fillRect((runs[i] - bx) * s, sy * s, runs[i + 2] * s, s);
-    }
+    if (!floors.has(color)) floors.set(color, []);
+    floors.get(color)!.push(runs);
   }
+  for (const [color, layers] of floors) drawSmooth(ctx, layers, model, color);
+  const carpet = model.layers.get(PX_CARPET);
+  if (carpet) drawCarpet(ctx, carpet, model, palette.carpet);
+  if (walls.length) drawSmooth(ctx, walls, model, palette.wall);
 };
 
 /** Tapis : cases rayées en diagonale. */
