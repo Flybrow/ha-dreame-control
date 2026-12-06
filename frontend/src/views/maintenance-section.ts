@@ -7,6 +7,7 @@ import { customElement } from "lit/decorators.js";
 import { entityLabel, isUsable } from "./entity-controls";
 import { SectionBase } from "./section";
 import { sectionStyles } from "./styles";
+import "./stats-chart";
 
 const levelColor = (pct: number) =>
   pct > 30 ? "var(--success-color, #43a047)" : pct > 10 ? "var(--warning-color, #ffa600)" : "var(--error-color, #db4437)";
@@ -75,7 +76,8 @@ export class DcMaintenanceSection extends SectionBase {
   }
 
   render() {
-    return html`${this._renderConsumables()}${this._renderStats()}`;
+    return html`${this._renderConsumables()}${this._renderStats()}
+      <dc-stats-chart .hass=${this.hass} .device=${this.device}></dc-stats-chart>`;
   }
 
   static styles = sectionStyles;

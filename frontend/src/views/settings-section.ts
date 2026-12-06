@@ -9,6 +9,7 @@ import { entityLabel, isUsable, renderEntityControl } from "./entity-controls";
 import { SectionBase } from "./section";
 import { sectionStyles } from "./styles";
 import "./migration-card";
+import "./backup-card";
 
 interface Group {
   title: StringKey;
@@ -67,6 +68,7 @@ export class DcSettingsSection extends SectionBase {
           </div>
         `,
       )}
+      <dc-backup-card .hass=${hass} .device=${device} .model=${this.model}></dc-backup-card>
     `;
   }
 
