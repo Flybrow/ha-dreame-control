@@ -37,8 +37,12 @@ class DreameControlFlowHandler(DreameVacuumFlowHandler, domain=DOMAIN):
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         if user_input is None and not self._start_done and self._import_candidates():
-            return self.async_show_menu(step_id="start", menu_options=["import_tasshack", "account"])
+            return await self.async_step_start()
         return await super().async_step_user(user_input)
+
+    async def async_step_start(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        """Menu : importer depuis Dreame Vacuum ou se connecter avec un compte."""
+        return self.async_show_menu(step_id="start", menu_options=["import_tasshack", "account"])
 
     async def async_step_account(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         self._start_done = True
