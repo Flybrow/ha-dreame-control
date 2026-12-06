@@ -104,7 +104,7 @@ export class DcVacuumView extends LitElement {
     this._model = undefined;
     this._error = false;
     this._unsub = subscribeMap(this.hass, this.device.entry_id, 0, (ev: MapEvent) => {
-      this._model = new MapModel(ev.map, { ...ev.names, ...roomNamesOf(this._vacuum) });
+      this._model = new MapModel(ev.map, { ...ev.names, ...roomNamesOf(this._vacuum) }, this._vacuum?.state === "docked");
     });
     this._unsub.catch(() => {
       this._error = true;

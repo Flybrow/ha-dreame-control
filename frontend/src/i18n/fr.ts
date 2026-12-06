@@ -127,7 +127,7 @@ export const fr: Strings = {
   fast_mapping_started: "Cartographie rapide lancée.",
   shortcuts: "Raccourcis",
   remote_control: "Télécommande",
-  remote_hint: "Maintenez et faites glisser le bouton : haut/bas pour avancer/reculer, gauche/droite pour tourner. Relâchez pour arrêter.",
+  remote_hint: "Maintenez et faites glisser le bouton : haut/bas pour avancer/reculer, gauche/droite pour tourner. Relâchez pour arrêter. Le robot n'envoie pas sa position pendant le pilotage manuel : la carte se remet à jour au prochain nettoyage.",
   no_photo: "Pas de photo pour cet obstacle.",
   tool_carpet: "Tapis",
   tool_threshold: "Seuils",

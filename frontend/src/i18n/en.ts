@@ -125,7 +125,7 @@ export const en = {
   fast_mapping_started: "Fast mapping started.",
   shortcuts: "Shortcuts",
   remote_control: "Remote control",
-  remote_hint: "Hold and drag the button: up/down to move, left/right to turn. Release to stop.",
+  remote_hint: "Hold and drag the button: up/down to move, left/right to turn. Release to stop. The robot does not report its position while driven by hand: the map updates again at the next cleaning.",
   no_photo: "No photo for this obstacle.",
   tool_carpet: "Carpets",
   tool_threshold: "Thresholds",

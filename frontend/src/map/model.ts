@@ -144,7 +144,11 @@ export class MapModel {
   readonly furnitures: Furniture[];
   private readonly roomGrid: Uint8Array;
 
-  constructor(raw: RawMap, names: Record<string, string>) {
+  /**
+   * @param robotAtDock robot sur sa base selon l'appareil : si la carte n'a pas
+   *   de position (robot à l'arrêt, carte restaurée), on le place sur la base.
+   */
+  constructor(raw: RawMap, names: Record<string, string>, robotAtDock = false) {
     const size = raw.size;
     this.empty = !!raw.empty_map || !size || !raw.data;
     const [left, top, , , width, height, grid, rotation, crop] = size ?? [0, 0, 0, 0, 1, 1, 50, 0, [0, 0, 0, 0]];
@@ -194,8 +198,8 @@ export class MapModel {
     });
 
     const pose = (p?: number[] | null): Pose | null => (p && p.length >= 2 ? { x: p[0], y: p[1], angle: p[2] ?? 0 } : null);
-    this.robot = pose(raw.robot_position);
     this.charger = pose(raw.charger_position);
+    this.robot = pose(raw.robot_position) ?? (robotAtDock && this.charger ? { ...this.charger } : null);
     this.walls = raw.virtual_walls ?? [];
     this.noGo = (raw.no_go ?? []).map(toPolygon);
     this.noMop = (raw.no_mop ?? []).map(toPolygon);
