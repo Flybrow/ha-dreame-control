@@ -1,7 +1,7 @@
 vacuum_clean_segment:
   target:
     entity:
-      integration: dreame_vacuum
+      integration: dreame_control
       domain: vacuum
   fields:
     segments:
@@ -34,7 +34,7 @@ vacuum_clean_segment:
 vacuum_clean_zone:
   target:
     entity:
-      integration: dreame_vacuum
+      integration: dreame_control
       domain: vacuum
   fields:
     zone:
@@ -67,7 +67,7 @@ vacuum_clean_zone:
 vacuum_clean_spot:
   target:
     entity:
-      integration: dreame_vacuum
+      integration: dreame_control
       domain: vacuum
   fields:
     points:
@@ -100,7 +100,7 @@ vacuum_clean_spot:
 vacuum_goto:
   target:
     entity:
-      integration: dreame_vacuum
+      integration: dreame_control
       domain: vacuum
   fields:
     x:
@@ -119,7 +119,7 @@ vacuum_goto:
 vacuum_follow_path:
   target:
     entity:
-      integration: dreame_vacuum
+      integration: dreame_control
       domain: vacuum
   fields:
     points:
@@ -131,7 +131,7 @@ vacuum_follow_path:
 vacuum_start_shortcut:
   target:
     entity:
-      integration: dreame_vacuum
+      integration: dreame_control
       domain: vacuum
   fields:
     shortcut_id:
@@ -146,7 +146,7 @@ vacuum_start_shortcut:
 vacuum_remote_control_move_step:
   target:
     entity:
-      integration: dreame_vacuum
+      integration: dreame_control
       domain: vacuum
   fields:
     rotation:
@@ -169,7 +169,7 @@ vacuum_remote_control_move_step:
 vacuum_install_voice_pack:
   target:
     entity:
-      integration: dreame_vacuum
+      integration: dreame_control
       domain: vacuum
   fields:
     lang_id:
@@ -198,13 +198,13 @@ vacuum_install_voice_pack:
 vacuum_request_map:
   target:
     entity:
-      integration: dreame_vacuum
+      integration: dreame_control
       domain: vacuum
 
 vacuum_select_map:
   target:
     entity:
-      integration: dreame_vacuum
+      integration: dreame_control
       domain: vacuum
   fields:
     map_id:
@@ -217,7 +217,7 @@ vacuum_select_map:
 vacuum_delete_map:
   target:
     entity:
-      integration: dreame_vacuum
+      integration: dreame_control
       domain: vacuum
   fields:
     map_id:
@@ -230,19 +230,19 @@ vacuum_delete_map:
 vacuum_save_temporary_map:
   target:
     entity:
-      integration: dreame_vacuum
+      integration: dreame_control
       domain: vacuum
 
 vacuum_discard_temporary_map:
   target:
     entity:
-      integration: dreame_vacuum
+      integration: dreame_control
       domain: vacuum
 
 vacuum_replace_temporary_map:
   target:
     entity:
-      integration: dreame_vacuum
+      integration: dreame_control
       domain: vacuum
   fields:
     map_id:
@@ -255,7 +255,7 @@ vacuum_replace_temporary_map:
 vacuum_rename_map:
   target:
     entity:
-      integration: dreame_vacuum
+      integration: dreame_control
       domain: vacuum
   fields:
     map_id:
@@ -273,7 +273,7 @@ vacuum_rename_map:
 vacuum_restore_map:
   target:
     entity:
-      integration: dreame_vacuum
+      integration: dreame_control
       domain: vacuum
   fields:
     recovery_map_index:
@@ -293,7 +293,7 @@ vacuum_restore_map:
 vacuum_restore_map_from_file:
   target:
     entity:
-      integration: dreame_vacuum
+      integration: dreame_control
       domain: vacuum
   fields:
     file_url:
@@ -312,7 +312,7 @@ vacuum_restore_map_from_file:
 vacuum_backup_map:
   target:
     entity:
-      integration: dreame_vacuum
+      integration: dreame_control
       domain: vacuum
   fields:
     map_id:
@@ -325,7 +325,7 @@ vacuum_backup_map:
 vacuum_rename_segment:
   target:
     entity:
-      integration: dreame_vacuum
+      integration: dreame_control
       domain: vacuum
   fields:
     segment_id:
@@ -345,7 +345,7 @@ vacuum_rename_segment:
 vacuum_set_cleaning_sequence:
   target:
     entity:
-      integration: dreame_vacuum
+      integration: dreame_control
       domain: vacuum
   fields:
     cleaning_sequence:
@@ -357,7 +357,7 @@ vacuum_set_cleaning_sequence:
 vacuum_set_custom_cleaning:
   target:
     entity:
-      integration: dreame_vacuum
+      integration: dreame_control
       domain: vacuum
   fields:
     segment_id:
@@ -404,7 +404,7 @@ vacuum_set_custom_cleaning:
 vacuum_reset_consumable:
   target:
     entity:
-      integration: dreame_vacuum
+      integration: dreame_control
       domain: vacuum
   fields:
     consumable:
@@ -434,7 +434,7 @@ vacuum_reset_consumable:
 vacuum_rename_shortcut:
   target:
     entity:
-      integration: dreame_vacuum
+      integration: dreame_control
       domain: vacuum
   fields:
     shortcut_id:
@@ -452,7 +452,7 @@ vacuum_rename_shortcut:
 vacuum_delete_shortcut:
   target:
     entity:
-      integration: dreame_vacuum
+      integration: dreame_control
       domain: vacuum
   fields:
     shortcut_id:
@@ -465,7 +465,7 @@ vacuum_delete_shortcut:
 vacuum_set_obstacle_ignore:
   target:
     entity:
-      integration: dreame_vacuum
+      integration: dreame_control
       domain: vacuum
   fields:
     x:

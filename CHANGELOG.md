@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Actions (clean rooms, zones…): choosing the vacuum works again in the HA visual editor (it was looking for Dreame Vacuum entities).
 - Second audit, fixes:
   - Editor and maps: admins only (a message replaces the tools otherwise); edit dropped if the map changes, zones sent with the expected map; backup before restore (supported models); confirmation before draining, emptying the tank, base self-repair and map backup; warning before leaving a tab with unsaved changes.
   - Map: hidden rooms neither drawn nor clickable, framing without them; mopping paths recognised as cleaning; selection drawn on its own layer and path cached (smoother gestures); the view no longer drifts when the map grows and resets on a floor change; 3D walls no longer cut at the edges; gesture fixes (double click, stylus, three fingers, interrupted shape drag, shape deleted on click).

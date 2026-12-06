@@ -160,6 +160,16 @@ def patch_init() -> None:
     edit(WORK / "__init__.py", fn)
 
 
+def patch_services() -> None:
+    # Cibles des actions : nos entités, sinon le sélecteur d'entité de l'éditeur reste vide.
+    edit(
+        WORK / "services.yaml",
+        lambda t: regex_sub(
+            t, rf"(?m)integration: {UPSTREAM_DOMAIN}$", f"integration: {DOMAIN}", "services.yaml", 10
+        ),
+    )
+
+
 def write_flow_base(upstream_src: Path) -> None:
     # Le flux amont devient une base ; notre config_flow.py l'étend (import Tasshack).
     shutil.copy2(upstream_src / "config_flow.py", WORK / "flow_base.py")
@@ -252,6 +262,7 @@ def main() -> None:
         patch_const()
         patch_camera()
         patch_init()
+        patch_services()
         patch_translations()
         write_manifest(upstream_manifest, tag)
         swap()

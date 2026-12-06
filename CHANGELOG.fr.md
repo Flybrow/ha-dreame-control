@@ -2,6 +2,7 @@
 
 ## Non publié
 
+- Actions (nettoyer des pièces, des zones…) : le choix de l'aspirateur fonctionne de nouveau dans l'éditeur visuel de HA (il cherchait les entités de Dreame Vacuum).
 - Deuxième audit, corrections :
   - Éditeur et cartes : réservés aux administrateurs (message à la place des outils sinon) ; édition abandonnée si la carte change, zones envoyées avec la carte attendue ; sauvegarde avant restauration (modèles compatibles) ; confirmation avant vidange, vidage du réservoir, auto-réparation de la base et sauvegarde de carte ; avertissement avant de quitter un onglet avec des modifications non enregistrées.
   - Carte : pièces masquées ni dessinées ni cliquables, cadrage sans elles ; trajets avec serpillière reconnus comme nettoyage ; sélection dans un calque séparé et trajet mémorisé (gestes plus fluides) ; la vue ne dérive plus quand la carte s'agrandit, et revient à l'ensemble au changement d'étage ; murs 3D plus coupés aux bords ; gestes corrigés (double-clic, stylet, trois doigts, geste interrompu sur une forme, suppression d'une forme au clic).
