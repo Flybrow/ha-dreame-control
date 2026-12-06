@@ -54,6 +54,10 @@ in your Home Assistant theme.
 |---|---|---|
 | ![Editor](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/editor-dark.png) | ![Schedules](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/planning-light.png) | ![Phone](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/phone-light.png) |
 
+| 3D view | Settings (with search) | Dashboard tile |
+|---|---|---|
+| ![3D view](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/3d-dark.png) | ![Settings](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/settings-dark.png) | ![Tile](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/tile-light.png) |
+
 *Screenshots use a fictitious home (demo mode).*
 
 ## Installation

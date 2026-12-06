@@ -175,7 +175,8 @@ const deep = (root: ParentNode, selector: string): HTMLElement | null => {
   return null;
 };
 setTimeout(() => {
-  if (tab) deep(document, `.tabs button:nth-child(${tab + 1})`)?.click();
+  // Onglets repérés par leur rôle : la page (page-tabs) et la carte (tabs) n'ont pas la même classe.
+  if (tab) deep(document, `[role="tablist"] [role="tab"]:nth-child(${tab + 1})`)?.click();
   setTimeout(() => {
     const tool = params.get("tool");
     if (tool) deep(document, `dc-editor-section`)?.shadowRoot?.querySelector<HTMLElement>(`.segmented button:nth-child(${tool})`)?.click();

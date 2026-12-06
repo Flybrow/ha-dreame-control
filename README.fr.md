@@ -60,6 +60,10 @@ Assistant.
 |---|---|---|
 | ![Éditeur](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/editor-dark.png) | ![Planning](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/planning-light.png) | ![Téléphone](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/phone-light.png) |
 
+| Vue 3D | Réglages (avec recherche) | Tuile de tableau de bord |
+|---|---|---|
+| ![Vue 3D](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/3d-dark.png) | ![Réglages](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/settings-dark.png) | ![Tuile](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/tile-light.png) |
+
 *Les captures montrent un logement fictif (mode démo).*
 
 ## Installation
