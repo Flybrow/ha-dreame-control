@@ -35,7 +35,10 @@ export class DreameControlCardEditor extends LitElement {
   private _schema() {
     return [
       ...(this._devices.length > 1
-        ? [{ name: "entry_id", selector: { select: { mode: "dropdown", options: this._devices.map((d) => ({ value: d.entry_id, label: d.name })) } } }]
+        ? [
+            { name: "entry_id", selector: { select: { mode: "dropdown", options: this._devices.map((d) => ({ value: d.entry_id, label: d.name })) } } },
+            { name: "selector", selector: { boolean: {} } },
+          ]
         : []),
       {
         name: "variant",
@@ -63,16 +66,19 @@ export class DreameControlCardEditor extends LitElement {
   }
 
   private _labels = (field: { name: string }) =>
-    ({ entry_id: this._t("editor_device"), variant: this._t("editor_variant"), tabs: this._t("editor_tabs"), height: this._t("editor_height") })[field.name] ?? field.name;
+    ({ entry_id: this._t("editor_device"), selector: this._t("editor_selector"), variant: this._t("editor_variant"), tabs: this._t("editor_tabs"), height: this._t("editor_height") })[field.name] ?? field.name;
 
   private _helpers = (field: { name: string }) =>
-    ({ tabs: this._t("editor_tabs_help"), height: this._t("editor_height_help") })[field.name as "tabs" | "height"];
+    ({ tabs: this._t("editor_tabs_help"), height: this._t("editor_height_help"), selector: this._t("editor_selector_help") })[
+      field.name as "tabs" | "height" | "selector"
+    ];
 
   private _changed(ev: CustomEvent<{ value: CardConfig }>): void {
     const config = { ...ev.detail.value };
     // Valeurs vides retirées pour garder un YAML propre.
     for (const key of ["entry_id", "height"] as const) if (!config[key]) delete config[key];
     if (!config.tabs?.length || config.variant !== "full") delete config.tabs;
+    if (config.selector !== false) delete config.selector;
     this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
   }
 
@@ -80,7 +86,7 @@ export class DreameControlCardEditor extends LitElement {
     if (!this.hass || !this._config) return nothing;
     return html`<ha-form
       .hass=${this.hass}
-      .data=${{ variant: "full", ...this._config }}
+      .data=${{ variant: "full", selector: true, ...this._config }}
       .schema=${this._schema()}
       .computeLabel=${this._labels}
       .computeHelper=${this._helpers}

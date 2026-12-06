@@ -4,6 +4,7 @@
 import type { ReactiveController, ReactiveControllerHost } from "lit";
 import { DEVICES_CHANGED, devicesStale, loadDevices, type DeviceInfo } from "./api";
 import type { HomeAssistant } from "./ha-types";
+import { watchUpdates } from "./update-check";
 
 /** Délai minimal entre deux rechargements dus à une liste périmée (ms). */
 const STALE_CHECK = 15_000;
@@ -30,6 +31,7 @@ export class DevicesController implements ReactiveController {
 
   hostUpdate(): void {
     const hass = this._host.hass;
+    if (hass) watchUpdates(hass);
     if (!hass || this._loading) return;
     if (!this.devices || (Date.now() - this._loadedAt > STALE_CHECK && devicesStale(hass, this.devices))) this._load();
   }

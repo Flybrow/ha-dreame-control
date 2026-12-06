@@ -119,7 +119,8 @@ const hass: HomeAssistant = {
   callWS: async <T,>(msg: Record<string, unknown>): Promise<T> => {
     switch (msg.type) {
       case "dreame_control/devices":
-        return [device] as T;
+        // ?robots=2 : deux robots (sélecteurs).
+        return (params.get("robots") === "2" ? [device, { ...device, entry_id: "demo2", name: "Robot étage" }] : [device]) as T;
       case "search/related":
         return { automation: Object.keys(automations) } as T;
       case "automation/config":
@@ -139,11 +140,20 @@ const hass: HomeAssistant = {
   formatEntityState: (obj, state) => LABELS[state ?? obj.state] ?? state ?? obj.state,
 };
 
-const panel = document.createElement("dreame-control-panel") as HTMLElement & { hass: HomeAssistant; narrow: boolean };
-panel.hass = hass;
-panel.narrow = params.get("narrow") === "1";
 document.body.classList.toggle("dark", dark);
-document.body.append(panel);
+if (params.get("card") === "1") {
+  // ?card=1 : la carte Lovelace complète au lieu du panneau.
+  const card = document.createElement("dreame-control-card") as HTMLElement & { hass: HomeAssistant; setConfig(c: object): void };
+  card.setConfig({ type: "custom:dreame-control-card", variant: "full" });
+  card.hass = hass;
+  card.style.cssText = "display:block;max-width:520px;margin:16px";
+  document.body.append(card);
+} else {
+  const panel = document.createElement("dreame-control-panel") as HTMLElement & { hass: HomeAssistant; narrow: boolean };
+  panel.hass = hass;
+  panel.narrow = params.get("narrow") === "1";
+  document.body.append(panel);
+}
 
 // Mise en situation : onglet et sélection voulus pour la capture.
 const deep = (root: ParentNode, selector: string): HTMLElement | null => {
