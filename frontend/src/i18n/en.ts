@@ -148,4 +148,5 @@ export const en = {
   obs_other: "Obstacle",
   how_to_fix: "How to fix",
   clear_warning: "Clear",
+  recovery_auto: "Automatic copy",
 };

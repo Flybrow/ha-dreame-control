@@ -150,4 +150,5 @@ export const fr: Strings = {
   obs_other: "Obstacle",
   how_to_fix: "Comment résoudre",
   clear_warning: "Effacer",
+  recovery_auto: "Copie automatique",
 };

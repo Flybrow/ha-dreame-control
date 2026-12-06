@@ -160,7 +160,7 @@ export class DcMapsPanel extends LitElement {
                 return html`<div class="item clickable ${active ? "active" : ""}" @click=${() => this._togglePreview(map, rec)}>
                   <div class="grow">
                     <div class="title">${this._date(rec.ts)}</div>
-                    <div class="sub">${this._t(rec.type === "original" ? "recovery_original" : "recovery_edited")}</div>
+                    <div class="sub">${this._t(rec.type === "original" ? "recovery_original" : rec.type === "edited" ? "recovery_edited" : "recovery_auto")}</div>
                   </div>
                   ${active
                     ? html`<button
