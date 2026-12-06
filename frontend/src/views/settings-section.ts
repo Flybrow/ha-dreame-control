@@ -8,6 +8,7 @@ import type { StringKey } from "../i18n";
 import { entityLabel, isUsable, renderEntityControl } from "./entity-controls";
 import { SectionBase } from "./section";
 import { sectionStyles } from "./styles";
+import "./migration-card";
 
 interface Group {
   title: StringKey;
@@ -49,6 +50,7 @@ export class DcSettingsSection extends SectionBase {
     }
 
     return html`
+      <dc-migration-card .hass=${hass} .device=${device}></dc-migration-card>
       ${GROUPS.filter((g) => grouped.has(g.title)).map(
         (g) => html`
           <div class="row-label group">${this.t(g.title)}</div>

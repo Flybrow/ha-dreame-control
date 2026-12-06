@@ -157,4 +157,11 @@ export const fr: Strings = {
   temp_map_discard: "Revenir à l'ancienne carte",
   temp_map_keep_confirm: "Garder la nouvelle carte ? Elle remplace définitivement la précédente (pièces, noms, zones et murs à refaire).",
   temp_map_discard_confirm: "Supprimer la nouvelle carte et revenir à la précédente ?",
+  migration_title: "Remplacer Dreame Vacuum",
+  migration_text: "« {source} » pilote encore ce robot. La bascule le supprime et donne ses {count} identifiants d'entités (avec noms, icônes, pièces et étiquettes) à Dreame Control : vos automatisations, scripts et tableaux de bord continuent de fonctionner sans rien modifier.",
+  migration_show: "Voir les entités",
+  migration_hide: "Masquer les entités",
+  migration_run: "Basculer sur Dreame Control",
+  migration_confirm: "Supprimer l'intégration Dreame Vacuum pour ce robot et donner ses identifiants d'entités à Dreame Control ? Pour revenir en arrière, il faudrait rajouter Dreame Vacuum.",
+  migration_done: "Bascule terminée : {count} entités renommées ({failed} échec(s)). Vous pouvez maintenant désinstaller Dreame Vacuum depuis HACS / le Marketplace.",
 };

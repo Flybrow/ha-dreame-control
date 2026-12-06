@@ -155,4 +155,11 @@ export const en = {
   temp_map_discard: "Back to the previous map",
   temp_map_keep_confirm: "Keep the new map? It replaces the previous map for good (rooms, names, zones and walls must be set again).",
   temp_map_discard_confirm: "Discard the new map and go back to the previous one?",
+  migration_title: "Replace Dreame Vacuum",
+  migration_text: "“{source}” still controls this robot. Switching removes it and gives its {count} entity IDs (with names, icons, areas and labels) to Dreame Control: your automations, scripts and dashboards keep working without any change.",
+  migration_show: "Show the entities",
+  migration_hide: "Hide the entities",
+  migration_run: "Switch to Dreame Control",
+  migration_confirm: "Remove the Dreame Vacuum integration for this robot and give its entity IDs to Dreame Control? To go back, you would have to add Dreame Vacuum again.",
+  migration_done: "Switch done: {count} entities renamed ({failed} failure(s)). You can now uninstall Dreame Vacuum from HACS / the Marketplace.",
 };
