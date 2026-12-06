@@ -15,6 +15,8 @@ import {
   mdiHomeImportOutline,
   mdiPause,
   mdiPlay,
+  mdiPlus,
+  mdiRepeat,
   mdiStop,
   mdiTimerOutline,
 } from "../icons";
@@ -22,8 +24,13 @@ import type { DcMapView, MapTapDetail } from "../map/map-view";
 import "../map/map-view";
 import { MapModel } from "../map/model";
 import { readPalette, type Palette } from "../map/palette";
+import { normalized, rectAround, type Shape } from "../map/shapes";
 
-type Mode = "all" | "rooms";
+type Mode = "all" | "rooms" | "zone";
+
+/** Nombre maximal de zones d'un nettoyage, comme dans l'appli. */
+const MAX_ZONES = 5;
+const DEFAULT_ZONE_SIZE = 1500;
 
 @customElement("dc-vacuum-view")
 export class DcVacuumView extends LitElement {
@@ -34,6 +41,8 @@ export class DcVacuumView extends LitElement {
   @state() private _error = false;
   @state() private _mode: Mode = "all";
   @state() private _selected: Set<number> = new Set();
+  @state() private _zones: Shape[] = [];
+  @state() private _repeats = 1;
   @state() private _palette?: Palette;
 
   @query("dc-map-view") private _map?: DcMapView;
@@ -125,18 +134,44 @@ export class DcVacuumView extends LitElement {
 
   private _setMode(mode: Mode): void {
     this._mode = mode;
-    if (mode === "all") this._selected = new Set();
+    if (mode !== "rooms") this._selected = new Set();
+    if (mode !== "zone") this._zones = [];
+    if (mode === "zone" && !this._zones.length) this._addZone();
+  }
+
+  private _addZone(): void {
+    if (!this._map || this._zones.length >= MAX_ZONES) return;
+    const [x, y] = this._map.centerMm();
+    // Décalage léger pour ne pas empiler les zones exactement.
+    const shift = this._zones.length * 300;
+    this._zones = [...this._zones, rectAround(x + shift, y - shift, DEFAULT_ZONE_SIZE, "zone")];
+  }
+
+  private _onShapeChange(ev: CustomEvent<Shape>): void {
+    this._zones = this._zones.map((z) => (z.id === ev.detail.id ? ev.detail : z));
+  }
+
+  private _onShapeDelete(ev: CustomEvent<Shape>): void {
+    this._zones = this._zones.filter((z) => z.id !== ev.detail.id);
   }
 
   private async _start(): Promise<void> {
     const vac = this._vacuum;
     if (!vac || !this.hass) return;
-    if (vac.state === "paused" || this._mode === "all" || !this._selected.size) {
+    if (vac.state === "paused" || this._mode === "all") {
       await callVacuum(this.hass, "start", vac.entity_id);
-      return;
+    } else if (this._mode === "zone" && this._zones.length) {
+      await callDreame(this.hass, "vacuum_clean_zone", vac.entity_id, {
+        zone: this._zones.map(normalized),
+        repeats: this._repeats,
+      });
+    } else if (this._mode === "rooms" && this._selected.size) {
+      // Ordre de nettoyage = ordre de sélection.
+      await callDreame(this.hass, "vacuum_clean_segment", vac.entity_id, {
+        segments: [...this._selected],
+        repeats: this._repeats,
+      });
     }
-    // Ordre de nettoyage = ordre de sélection.
-    await callDreame(this.hass, "vacuum_clean_segment", vac.entity_id, { segments: [...this._selected] });
   }
 
   private _call(service: string): void {
@@ -180,26 +215,56 @@ export class DcVacuumView extends LitElement {
     `;
   }
 
+  private _renderZoneTools() {
+    return html`
+      <div class="zone-tools">
+        <span class="hint">${this._t("zone_hint")}</span>
+        <button class="chip-button" ?disabled=${this._zones.length >= MAX_ZONES} @click=${this._addZone}>
+          ${icon(mdiPlus, 18)} ${this._t("add_zone")}
+        </button>
+      </div>
+    `;
+  }
+
+  private _renderRepeats() {
+    return html`
+      <div class="row">
+        <span class="row-label">${icon(mdiRepeat, 18)} ${this._t("passes")}</span>
+        <div class="segmented">
+          ${[1, 2, 3].map(
+            (n) => html`<button class=${this._repeats === n ? "on" : ""} @click=${() => (this._repeats = n)}>${n}×</button>`,
+          )}
+        </div>
+      </div>
+    `;
+  }
+
   private _renderControls(vac: HassEntity) {
     const cleaning = vac.state === "cleaning";
     const paused = vac.state === "paused";
-    const count = this._selected.size;
+    const count = this._mode === "zone" ? this._zones.length : this._selected.size;
+    const ready = paused || this._mode === "all" || count > 0;
     const startLabel = paused
       ? this._t("resume")
       : this._mode === "rooms" && count
         ? this._t("clean_rooms", { count })
-        : this._t("start");
+        : this._mode === "zone" && count
+          ? this._t("clean_zones", { count })
+          : this._t("start");
     return html`
       <div class="controls">
         <div class="segmented modes">
           <button class=${this._mode === "all" ? "on" : ""} @click=${() => this._setMode("all")}>${this._t("mode_all")}</button>
           <button class=${this._mode === "rooms" ? "on" : ""} @click=${() => this._setMode("rooms")}>${this._t("mode_rooms")}</button>
+          <button class=${this._mode === "zone" ? "on" : ""} @click=${() => this._setMode("zone")}>${this._t("mode_zone")}</button>
         </div>
         ${this._mode === "rooms" && !count ? html`<div class="hint">${this._t("select_rooms")}</div>` : nothing}
+        ${this._mode === "zone" ? this._renderZoneTools() : nothing}
+        ${this._mode !== "all" ? this._renderRepeats() : nothing}
         <div class="actions">
           ${cleaning
             ? html`<button class="main" @click=${() => this._call("pause")}>${icon(mdiPause)} ${this._t("pause")}</button>`
-            : html`<button class="main" ?disabled=${this._mode === "rooms" && !count && !paused} @click=${this._start}>
+            : html`<button class="main" ?disabled=${!ready} @click=${this._start}>
                 ${icon(mdiPlay)} ${startLabel}
               </button>`}
           <button class="secondary" title=${this._t("stop")} @click=${() => this._call("stop")}>${icon(mdiStop)}</button>
@@ -215,14 +280,24 @@ export class DcVacuumView extends LitElement {
     const vac = this._vacuum;
     const model = this._model;
     return html`
+      <div class="layout">
       <div class="map-area">
         ${model && !model.empty
-          ? html`<dc-map-view .model=${model} .palette=${this._palette} .selected=${this._selected} @map-tap=${this._onTap}></dc-map-view>`
+          ? html`<dc-map-view
+              .model=${model}
+              .palette=${this._palette}
+              .selected=${this._selected}
+              .shapes=${this._zones}
+              @map-tap=${this._onTap}
+              @shape-change=${this._onShapeChange}
+              @shape-delete=${this._onShapeDelete}
+            ></dc-map-view>`
           : html`<div class="message">${this._error ? this._t("map_error") : model ? this._t("empty_map") : this._t("loading_map")}</div>`}
         ${vac ? this._renderStatus(vac) : nothing}
         <button class="fab" title=${this._t("reset_view")} @click=${() => this._map?.resetView()}>${icon(mdiCrosshairsGps)}</button>
       </div>
       ${vac ? this._renderControls(vac) : nothing}
+      </div>
     `;
   }
 
@@ -232,6 +307,27 @@ export class DcVacuumView extends LitElement {
       flex-direction: column;
       min-height: 0;
       color: var(--primary-text-color);
+      container-type: inline-size;
+    }
+    .layout {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    /* Écran large (PC, tablette paysage) : commandes en colonne à droite. */
+    @container (min-width: 820px) {
+      .layout {
+        flex-direction: row;
+      }
+      .controls {
+        width: 340px;
+        flex-shrink: 0;
+        border-top: none;
+        border-left: 1px solid var(--divider-color);
+        overflow-y: auto;
+        justify-content: flex-start;
+      }
     }
     .map-area {
       position: relative;
@@ -302,6 +398,33 @@ export class DcVacuumView extends LitElement {
       font-size: 13px;
       color: var(--secondary-text-color);
       text-align: center;
+    }
+    .zone-tools {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .zone-tools .hint {
+      text-align: left;
+    }
+    .chip-button {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+      padding: 6px 12px;
+      border-radius: 16px;
+      border: 1px solid var(--primary-color);
+      background: transparent;
+      color: var(--primary-color);
+      font: inherit;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .chip-button[disabled] {
+      opacity: 0.4;
+      cursor: default;
     }
     .segmented {
       display: flex;

@@ -12,6 +12,8 @@ export {
   mdiTimerOutline,
   mdiFloorPlan,
   mdiFan,
+  mdiPlus,
+  mdiRepeat,
 } from "@mdi/js";
 
 export const icon = (path: string, size = 20) =>

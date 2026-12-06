@@ -10,10 +10,19 @@ import { MapModel, type Polygon } from "./model";
 import type { Palette } from "./palette";
 import { RENDER_SCALE, renderMap } from "./renderer";
 import { robotIcon, chargerIcon } from "./markers";
+import { moveHandle, translate, type Shape } from "./shapes";
 
 export interface MapTapDetail {
   room: number;
   mm: [number, number];
+}
+
+/** Glissement en cours d'une forme : déplacement ou poignée 0 / 1. */
+interface ShapeDrag {
+  pointerId: number;
+  mode: "move" | 0 | 1;
+  start: [number, number];
+  original: Shape;
 }
 
 const TAP_TOLERANCE = 8;
@@ -25,11 +34,14 @@ export class DcMapView extends LitElement {
   @property({ attribute: false }) model?: MapModel;
   @property({ attribute: false }) palette?: Palette;
   @property({ attribute: false }) selected: ReadonlySet<number> = new Set();
+  /** Formes éditables affichées par-dessus la carte. */
+  @property({ attribute: false }) shapes: Shape[] = [];
 
   @state() private _scale = 1;
   @state() private _tx = 0;
   @state() private _ty = 0;
   @state() private _gesture = false;
+  @state() private _drag?: ShapeDrag & { current: Shape };
 
   @query("canvas") private _canvas?: HTMLCanvasElement;
 
@@ -56,6 +68,12 @@ export class DcMapView extends LitElement {
   resetView(): void {
     this._userMoved = false;
     this._refit(true);
+  }
+
+  /** Point (mm) au centre de la vue : position d'une nouvelle forme. */
+  centerMm(): [number, number] {
+    const [sx, sy] = this._unproject(this.clientWidth / 2, this.clientHeight / 2);
+    return this.model ? this.model.toMm(sx, sy) : [0, 0];
   }
 
   private get _stageSize(): [number, number] {
@@ -170,6 +188,83 @@ export class DcMapView extends LitElement {
     this.dispatchEvent(new CustomEvent("map-tap", { detail, bubbles: true, composed: true }));
   }
 
+  // --- Formes éditables ----------------------------------------------------
+
+  private _mmAt(ev: PointerEvent): [number, number] {
+    const p = this._local(ev);
+    const [sx, sy] = this._unproject(p.x, p.y);
+    return this.model!.toMm(sx, sy);
+  }
+
+  private _onShapeDown(ev: PointerEvent, shape: Shape, mode: ShapeDrag["mode"]): void {
+    ev.stopPropagation();
+    (ev.currentTarget as Element).setPointerCapture(ev.pointerId);
+    this._drag = { pointerId: ev.pointerId, mode, start: this._mmAt(ev), original: shape, current: shape };
+  }
+
+  private _onShapeMove(ev: PointerEvent): void {
+    const drag = this._drag;
+    if (!drag || drag.pointerId !== ev.pointerId) return;
+    ev.stopPropagation();
+    const [x, y] = this._mmAt(ev);
+    const current =
+      drag.mode === "move"
+        ? translate(drag.original, x - drag.start[0], y - drag.start[1])
+        : moveHandle(drag.original, drag.mode, x, y);
+    this._drag = { ...drag, current };
+  }
+
+  private _onShapeUp(ev: PointerEvent): void {
+    const drag = this._drag;
+    if (!drag || drag.pointerId !== ev.pointerId) return;
+    ev.stopPropagation();
+    this._drag = undefined;
+    this.dispatchEvent(new CustomEvent("shape-change", { detail: drag.current, bubbles: true, composed: true }));
+  }
+
+  private _deleteShape(ev: Event, shape: Shape): void {
+    ev.stopPropagation();
+    this.dispatchEvent(new CustomEvent("shape-delete", { detail: shape, bubbles: true, composed: true }));
+  }
+
+  private _renderShapes() {
+    if (!this.shapes.length) return nothing;
+    const m = this._matrix();
+    const shapes = this.shapes.map((s) => (this._drag?.original.id === s.id ? this._drag.current : s));
+    return html`<svg class="shapes">
+      ${shapes.map((shape) => {
+        const [x0, y0, x1, y1] = shape.points;
+        const a = this._project(m, x0, y0);
+        const b = this._project(m, x1, y1);
+        const down = (mode: ShapeDrag["mode"]) => (ev: PointerEvent) => this._onShapeDown(ev, shape, mode);
+        const move = (ev: PointerEvent) => this._onShapeMove(ev);
+        const up = (ev: PointerEvent) => this._onShapeUp(ev);
+        const handle = (p: [number, number], mode: 0 | 1) => svg`
+          <circle class="handle" cx=${p[0]} cy=${p[1]} r="11"
+            @pointerdown=${down(mode)} @pointermove=${move} @pointerup=${up} @pointercancel=${up} />`;
+        let body;
+        let del: [number, number];
+        if (shape.kind === "rect") {
+          const c = this._project(m, x1, y0);
+          const d = this._project(m, x0, y1);
+          body = svg`<polygon class="body ${shape.style}" points="${a} ${c} ${b} ${d}"
+            @pointerdown=${down("move")} @pointermove=${move} @pointerup=${up} @pointercancel=${up} />`;
+          del = c;
+        } else {
+          body = svg`<line class="body ${shape.style}" x1=${a[0]} y1=${a[1]} x2=${b[0]} y2=${b[1]}
+            @pointerdown=${down("move")} @pointermove=${move} @pointerup=${up} @pointercancel=${up} />`;
+          del = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - 22];
+        }
+        return svg`<g>
+          ${body}${handle(a, 0)}${handle(b, 1)}
+          <g class="delete" transform="translate(${del[0]} ${del[1]})" @pointerdown=${(ev: PointerEvent) => this._deleteShape(ev, shape)}>
+            <circle r="11" /><path d="M-4 -4 L4 4 M4 -4 L-4 4" />
+          </g>
+        </g>`;
+      })}
+    </svg>`;
+  }
+
   private _onWheel(ev: WheelEvent): void {
     ev.preventDefault();
     const p = this._local(ev);
@@ -277,6 +372,7 @@ export class DcMapView extends LitElement {
           ${this._overlay()}
         </div>
         <div class="markers">${this._markers()}</div>
+        ${this._renderShapes()}
       </div>
     `;
   }
@@ -369,6 +465,57 @@ export class DcMapView extends LitElement {
     .marker {
       width: 0;
       height: 0;
+    }
+    .shapes {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      overflow: visible;
+    }
+    .shapes .body,
+    .shapes .handle,
+    .shapes .delete {
+      pointer-events: auto;
+      cursor: move;
+    }
+    .shapes .body {
+      stroke-width: 2;
+    }
+    .shapes polygon.zone {
+      fill: rgba(var(--rgb-primary-color, 3, 169, 244), 0.22);
+      stroke: var(--primary-color);
+    }
+    .shapes polygon.no-go {
+      fill: rgba(var(--rgb-error-color, 219, 68, 55), 0.22);
+      stroke: var(--error-color, #db4437);
+    }
+    .shapes polygon.no-mop {
+      fill: rgba(var(--rgb-info-color, 3, 155, 229), 0.22);
+      stroke: var(--info-color, #039be5);
+    }
+    .shapes line.body {
+      stroke: var(--error-color, #db4437);
+      stroke-width: 5;
+      stroke-linecap: round;
+    }
+    .shapes .handle {
+      fill: var(--card-background-color, #fff);
+      stroke: var(--primary-color);
+      stroke-width: 2.5;
+      cursor: nwse-resize;
+    }
+    .shapes .delete {
+      cursor: pointer;
+    }
+    .shapes .delete circle {
+      fill: var(--error-color, #db4437);
+    }
+    .shapes .delete path {
+      stroke: #fff;
+      stroke-width: 2;
+      stroke-linecap: round;
     }
     .marker svg {
       position: absolute;
