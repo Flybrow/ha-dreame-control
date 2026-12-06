@@ -104,6 +104,12 @@ export const fakeMap = (withPath: boolean, robotStep = 0): RawMap => {
     no_go: [[...toMm(60, 40), ...toMm(80, 40), ...toMm(80, 55), ...toMm(60, 55)]],
     no_mop: [[...toMm(150, 70), ...toMm(170, 70), ...toMm(170, 85), ...toMm(150, 85)]],
     path,
+    // Meubles [x, y, largeur, hauteur, type, édition, angle, échelle, pièce, id] et rideau.
+    furnitures: [
+      [...toMm(40, 20), 2100, 900, 5, 0, 0, 1, 1, 1],
+      [...toMm(117, 55), 1200, 700, 26, 0, 0, 1, 2, 2],
+    ],
+    curtains: [[...toMm(4, 72), ...toMm(30, 72)]],
   };
 };
 

@@ -713,6 +713,13 @@ export class DcMapView extends LitElement {
       fill: rgba(127, 127, 127, 0.25);
       stroke: var(--secondary-text-color);
     }
+    .shapes polygon.furniture {
+      fill: rgba(127, 127, 127, 0.3);
+      stroke: var(--primary-text-color);
+    }
+    .shapes line.curtain {
+      stroke: var(--info-color, #039be5);
+    }
     .shapes line.threshold {
       stroke: var(--warning-color, #ffa600);
     }

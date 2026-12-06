@@ -3,7 +3,7 @@
 // Coordonnées en mm (repère robot).
 
 export type ShapeKind = "rect" | "line" | "point";
-export type ShapeStyle = "zone" | "no-go" | "no-mop" | "wall" | "split" | "carpet" | "threshold" | "target";
+export type ShapeStyle = "zone" | "no-go" | "no-mop" | "wall" | "split" | "carpet" | "threshold" | "target" | "furniture" | "curtain";
 
 export interface Shape {
   id: string;
@@ -11,6 +11,8 @@ export interface Shape {
   style: ShapeStyle;
   /** [x0, y0, x1, y1] en mm. */
   points: [number, number, number, number];
+  /** Données d'origine à renvoyer telles quelles (ex. meubles). */
+  meta?: Record<string, number>;
 }
 
 /** Taille minimale d'un côté de rectangle (mm). */

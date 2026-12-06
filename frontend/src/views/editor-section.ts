@@ -28,7 +28,26 @@ import { renderChoice, renderSwitch } from "./widgets";
 import type { StringKey } from "../i18n";
 import { sectionStyles } from "./styles";
 
-type Tool = "no-go" | "no-mop" | "wall" | "carpet" | "threshold" | "rooms" | "maps";
+type Tool = "no-go" | "no-mop" | "wall" | "carpet" | "threshold" | "furniture" | "curtain" | "rooms" | "maps";
+
+/** Types de meubles proposés à l'ajout, avec une taille par défaut (mm). */
+const FURNITURE_TYPES: Array<{ type: number; label: StringKey; w: number; h: number }> = [
+  { type: 1, label: "fur_single_bed", w: 900, h: 2000 },
+  { type: 2, label: "fur_double_bed", w: 1600, h: 2000 },
+  { type: 3, label: "fur_armchair", w: 800, h: 800 },
+  { type: 4, label: "fur_sofa2", w: 1500, h: 900 },
+  { type: 5, label: "fur_sofa3", w: 2100, h: 900 },
+  { type: 6, label: "fur_dining_table", w: 1600, h: 900 },
+  { type: 8, label: "fur_coffee_table", w: 1100, h: 600 },
+  { type: 9, label: "fur_toilet", w: 400, h: 700 },
+  { type: 11, label: "fur_pet_bed", w: 700, h: 600 },
+  { type: 12, label: "fur_food_bowl", w: 300, h: 300 },
+  { type: 14, label: "fur_fridge", w: 700, h: 700 },
+  { type: 15, label: "fur_washing_machine", w: 600, h: 600 },
+  { type: 18, label: "fur_tv_cabinet", w: 1800, h: 450 },
+  { type: 21, label: "fur_wardrobe", w: 1500, h: 600 },
+  { type: 26, label: "fur_table", w: 1200, h: 700 },
+];
 type RoomAction = "rename" | "split" | "merge" | undefined;
 
 /** Délai pendant lequel on attend que la carte reflète un enregistrement (ms). */
@@ -52,12 +71,34 @@ const shapesFromModel = (model: MapModel): Shape[] => [
   ...shapesFromRestrictions({ zones: model.noGo.map(bbox), no_mops: model.noMop.map(bbox), walls: model.walls }),
   ...(model.carpets ?? []).map((p): Shape => ({ id: newShapeId(), kind: "rect", style: "carpet", points: bbox(p) })),
   ...(model.virtualThresholds ?? []).map((l): Shape => ({ id: newShapeId(), kind: "line", style: "threshold", points: l.slice(0, 4) as Quad })),
+  ...(model.curtains ?? []).map((l): Shape => ({ id: newShapeId(), kind: "line", style: "curtain", points: l.slice(0, 4) as Quad })),
+  ...model.furnitures.map(
+    (f): Shape => ({
+      id: newShapeId(),
+      kind: "rect",
+      style: "furniture",
+      points: [f.x - f.width / 2, f.y - f.height / 2, f.x + f.width / 2, f.y + f.height / 2].map(Math.round) as Quad,
+      meta: { type: f.type, angle: f.angle, scale: f.scale, segmentId: f.segmentId, furnitureId: f.furnitureId, editType: f.editType },
+    }),
+  ),
 ];
+
+/** Meubles au format du service vacuum_set_furniture (expérimental). */
+const furnituresOf = (shapes: Shape[]) =>
+  shapes
+    .filter((s) => s.style === "furniture")
+    .map((s) => {
+      const [x0, y0, x1, y1] = normalized(s);
+      const m = s.meta ?? {};
+      return [m.furnitureId ?? -1, m.type ?? 4, m.segmentId ?? 0, x1 - x0, y1 - y0, Math.round((x0 + x1) / 2), Math.round((y0 + y1) / 2), m.angle ?? 0, m.scale ?? 1, m.editType ?? 0, 1];
+    });
 
 /** Tapis et seuils : envoyés par les services dédiés (modèles compatibles). */
 const extrasOf = (shapes: Shape[]) => ({
   carpets: shapes.filter((s) => s.style === "carpet").map(normalized),
   thresholds: shapes.filter((s) => s.style === "threshold").map(normalized),
+  curtains: shapes.filter((s) => s.style === "curtain").map(normalized),
+  furnitures: furnituresOf(shapes),
 });
 
 const toRestrictions = (shapes: Shape[]): Restrictions => {
@@ -155,10 +196,29 @@ export class DcEditorSection extends SectionBase {
     this._message = undefined;
   }
 
+  @state() private _furnitureType = 4;
+
   private _add(): void {
     if (!this.mapView) return;
     const [x, y] = this.mapView.centerMm();
-    const line = this._tool === "wall" || this._tool === "threshold";
+    if (this._tool === "furniture") {
+      const def = FURNITURE_TYPES.find((f) => f.type === this._furnitureType)!;
+      const [sx, sy] = this.model ? this.model.toScreen(x, y) : [0, 0];
+      const segmentId = this.model?.roomAt(sx, sy) ?? 0;
+      this._shapes = [
+        ...this._shapes,
+        {
+          id: newShapeId(),
+          kind: "rect",
+          style: "furniture",
+          points: [x - def.w / 2, y - def.h / 2, x + def.w / 2, y + def.h / 2].map(Math.round) as Quad,
+          meta: { type: def.type, angle: 0, scale: 1, segmentId, furnitureId: -1, editType: 0 },
+        },
+      ];
+      this._dirty = true;
+      return;
+    }
+    const line = this._tool === "wall" || this._tool === "threshold" || this._tool === "curtain";
     const shape = line ? lineAround(x, y, 1000, this._tool as ShapeStyle) : rectAround(x, y, 1000, this._tool as ShapeStyle);
     this._shapes = [...this._shapes, shape];
     this._dirty = true;
@@ -191,8 +251,13 @@ export class DcEditorSection extends SectionBase {
     const before = this.model ? extrasOf(shapesFromModel(this.model)) : undefined;
     const extras = extrasOf(this._shapes);
     const vac = this.vacuum?.entity_id;
+    const changed = (k: keyof ReturnType<typeof extrasOf>) => !!before && JSON.stringify(before[k]) !== JSON.stringify(extras[k]);
+    // Meubles et rideaux : fonction non testée sur un vrai robot, confirmation explicite.
+    if ((changed("furnitures") || changed("curtains")) && !confirm(this.t("experimental_confirm"))) return;
     const ok = await this._run(async () => {
       await saveRestrictions(this.hass!, this.device!.entry_id, data);
+      if (vac && changed("furnitures")) await callDreame(this.hass!, "vacuum_set_furniture", vac, { furnitures: extras.furnitures });
+      if (vac && changed("curtains")) await callDreame(this.hass!, "vacuum_set_curtain", vac, { curtains: extras.curtains });
       if (vac && before && JSON.stringify(before.carpets) !== JSON.stringify(extras.carpets)) {
         await callDreame(this.hass!, "vacuum_set_carpet_area", vac, { carpets: extras.carpets });
       }
@@ -402,9 +467,21 @@ export class DcEditorSection extends SectionBase {
       "no-mop": this.t("add_no_mop"),
       carpet: this.t("add_carpet"),
       threshold: this.t("add_threshold"),
+      curtain: this.t("add_curtain"),
+      furniture: this.t("add_furniture"),
     };
     const addLabel = addLabels[this._tool] ?? this.t("add_no_go");
+    const experimental = this._tool === "furniture" || this._tool === "curtain";
     return html`
+      ${experimental ? html`<div class="message">${this.t("experimental_hint")}</div>` : nothing}
+      ${this._tool === "furniture"
+        ? html`<div class="item">
+            <div class="grow title">${this.t("furniture_type")}</div>
+            <select @change=${(e: Event) => (this._furnitureType = Number((e.target as HTMLSelectElement).value))}>
+              ${FURNITURE_TYPES.map((f) => html`<option value=${f.type} ?selected=${f.type === this._furnitureType}>${this.t(f.label)}</option>`)}
+            </select>
+          </div>`
+        : nothing}
       <div class="actions" style="align-items:center;justify-content:space-between">
         <span class="hint">${this.t("restrictions_count", { count })}</span>
         <button class="btn outline" @click=${this._add}>${icon(mdiPlus, 18)} ${addLabel}</button>
@@ -448,6 +525,8 @@ export class DcEditorSection extends SectionBase {
       ["wall", this.t("tool_wall")],
       ...(this.model?.carpets ? [["carpet", this.t("tool_carpet")] as [Tool, string]] : []),
       ...(this.model?.virtualThresholds ? [["threshold", this.t("tool_threshold")] as [Tool, string]] : []),
+      ...(this.model?.furnituresSupported ? [["furniture", this.t("tool_furniture")] as [Tool, string]] : []),
+      ...(this.model?.curtains ? [["curtain", this.t("tool_curtain")] as [Tool, string]] : []),
       ["rooms", this.t("tool_rooms")],
       ["maps", this.t("tool_maps")],
     ];

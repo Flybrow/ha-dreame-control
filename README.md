@@ -84,6 +84,14 @@ else is touched.
 | Room split / merge, multi-floor | To be confirmed |
 | Carpets, thresholds, furniture, obstacle photos, shortcuts | Models with these features only, to be confirmed |
 
+## Known limitations
+
+- **Live video** (camera models) is not available: Dreame streams it through a proprietary, encrypted channel reserved to its app.
+- **Robot position while driving by hand**: the robot does not report it (remote control, idle). The map updates again at the next cleaning or mapping.
+- **Low-lying areas** are shown but cannot be edited (not supported by the device backend).
+- **Furniture and curtain editing** is experimental: not yet tested on a real robot (a confirmation is asked before sending).
+- **Voice commands** (Assist): French and English sentences.
+
 ## Development
 
 - `scripts/sync_upstream.py [tag]` regenerates the device backend from

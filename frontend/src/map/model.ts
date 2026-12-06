@@ -31,6 +31,7 @@ export interface RawMap {
   impassable_thresholds?: number[][] | null;
   ramps?: number[][] | null;
   furnitures?: number[][] | null;
+  curtains?: number[][] | null;
 }
 
 /** Obstacle détecté (IA) ; `key` sert à demander sa photo. */
@@ -42,13 +43,18 @@ export interface Obstacle {
   hasPicture: boolean;
 }
 
-/** Meuble : centre, taille (mm) et angle. */
+/** Meuble : centre, taille (mm), angle et données d'origine (renvoyées telles quelles). */
 export interface Furniture {
   x: number;
   y: number;
   width: number;
   height: number;
   angle: number;
+  type: number;
+  editType: number;
+  scale: number;
+  segmentId: number;
+  furnitureId: number;
 }
 
 export interface Room {
@@ -145,6 +151,9 @@ export class MapModel {
   readonly impassableThresholds: number[][];
   readonly ramps: Polygon[];
   readonly furnitures: Furniture[];
+  readonly furnituresSupported: boolean;
+  /** `null` = rideaux non gérés par le modèle. */
+  readonly curtains: number[][] | null;
   private readonly roomGrid: Uint8Array;
 
   /**
@@ -223,7 +232,20 @@ export class MapModel {
     this.passableThresholds = raw.passable_thresholds ?? [];
     this.impassableThresholds = raw.impassable_thresholds ?? [];
     this.ramps = (raw.ramps ?? []).map((r) => toPolygon(r.slice(0, 8)));
-    this.furnitures = (raw.furnitures ?? []).map((f) => ({ x: f[0], y: f[1], width: f[2], height: f[3], angle: f[6] ?? 0 }));
+    this.furnitures = (raw.furnitures ?? []).map((f) => ({
+      x: f[0],
+      y: f[1],
+      width: f[2],
+      height: f[3],
+      type: f[4],
+      editType: f[5] ?? 0,
+      angle: f[6] ?? 0,
+      scale: f[7] ?? 1,
+      segmentId: f[8] ?? 0,
+      furnitureId: f[9] ?? -1,
+    }));
+    this.furnituresSupported = raw.furnitures != null;
+    this.curtains = raw.curtains ?? null;
   }
 
   /** mm → cases écran. */

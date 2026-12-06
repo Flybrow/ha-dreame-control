@@ -158,6 +158,8 @@ const deep = (root: ParentNode, selector: string): HTMLElement | null => {
 setTimeout(() => {
   if (tab) deep(document, `.tabs button:nth-child(${tab + 1})`)?.click();
   setTimeout(() => {
+    const tool = params.get("tool");
+    if (tool) deep(document, `dc-editor-section`)?.shadowRoot?.querySelector<HTMLElement>(`.segmented button:nth-child(${tool})`)?.click();
     if (selectRooms) {
       deep(document, ".segmented button:nth-child(2)")?.click();
       const view = deep(document, "dc-clean-section") as unknown as { onMapTap(d: { room: number; mm: number[] }): void };

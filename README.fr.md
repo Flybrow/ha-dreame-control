@@ -91,6 +91,14 @@ supprimer Dreame Control, rien d'autre n'est touché.
 | Division / fusion de pièces, multi-étages | À confirmer |
 | Tapis, seuils, meubles, photos d'obstacles, raccourcis | Modèles équipés uniquement, à confirmer |
 
+## Limites connues
+
+- **Vidéo en direct** (modèles à caméra) : indisponible, Dreame la diffuse par un canal propriétaire et chiffré réservé à son appli.
+- **Position du robot piloté à la main** : le robot ne la transmet pas (télécommande, arrêt). La carte se remet à jour au prochain nettoyage ou à la prochaine cartographie.
+- **Zones basses** : affichées mais non modifiables (non pris en charge par le backend de l'appareil).
+- **Édition des meubles et rideaux** : expérimentale, pas encore testée sur un vrai robot (confirmation demandée avant l'envoi).
+- **Commandes vocales** (Assist) : phrases en français et en anglais.
+
 ## Développement
 
 - `scripts/sync_upstream.py [tag]` régénère le backend de l'appareil depuis
