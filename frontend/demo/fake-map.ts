@@ -1,0 +1,110 @@
+// Logement fictif pour la démo (captures du README) : aucune donnée réelle.
+
+import type { RawMap } from "../src/map/model";
+
+const GRID = 50;
+const W = 200;
+const H = 130;
+const LEFT = -5000;
+const TOP = -3250;
+
+interface RoomDef {
+  id: number;
+  name: string;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+// Cases (x vers la droite, y vers le haut dans le repère du robot).
+export const ROOMS: RoomDef[] = [
+  { id: 1, name: "Salon", x0: 4, y0: 4, x1: 92, y1: 70 },
+  { id: 2, name: "Cuisine", x0: 94, y0: 40, x1: 140, y1: 70 },
+  { id: 3, name: "Couloir", x0: 94, y0: 4, x1: 140, y1: 38 },
+  { id: 4, name: "Chambre", x0: 142, y0: 4, x1: 196, y1: 60 },
+  { id: 5, name: "Bureau", x0: 4, y0: 72, x1: 70, y1: 126 },
+  { id: 6, name: "Salle de bain", x0: 142, y0: 62, x1: 196, y1: 100 },
+];
+
+const toMm = (cx: number, cy: number): [number, number] => [LEFT + cx * GRID, TOP + cy * GRID];
+
+/** Cases en plages [x, y, longueur] comme le backend. */
+const runsOf = (cells: Set<number>): number[] => {
+  const runs: number[] = [];
+  for (let y = 0; y < H; y++) {
+    let start = -1;
+    for (let x = 0; x <= W; x++) {
+      const on = x < W && cells.has(y * W + x);
+      if (on && start < 0) start = x;
+      if (!on && start >= 0) {
+        runs.push(start, y, x - start);
+        start = -1;
+      }
+    }
+  }
+  return runs;
+};
+
+export const fakeMap = (withPath: boolean, robotStep = 0): RawMap => {
+  const layers: Record<string, Set<number>> = {};
+  const walls = new Set<number>();
+  for (const r of ROOMS) {
+    const cells = (layers[String(r.id)] = new Set());
+    for (let y = r.y0; y <= r.y1; y++) {
+      for (let x = r.x0; x <= r.x1; x++) {
+        cells.add(y * W + x);
+      }
+    }
+    for (let x = r.x0 - 1; x <= r.x1 + 1; x++) {
+      walls.add((r.y0 - 1) * W + x);
+      walls.add((r.y1 + 1) * W + x);
+    }
+    for (let y = r.y0 - 1; y <= r.y1 + 1; y++) {
+      walls.add(y * W + r.x0 - 1);
+      walls.add(y * W + r.x1 + 1);
+    }
+  }
+  // Portes : ouvertures dans les murs entre pièces voisines.
+  const doors = [
+    [93, 20, 93, 30],
+    [93, 50, 93, 60],
+    [100, 39, 112, 39],
+    [141, 15, 141, 27],
+    [150, 61, 162, 61],
+    [20, 71, 34, 71],
+  ];
+  for (const [x0, y0, x1, y1] of doors) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) walls.delete(y * W + x);
+  for (const cells of Object.values(layers)) for (const c of walls) cells.delete(c);
+
+  const data: Record<string, number[]> = { "255": runsOf(walls) };
+  for (const [k, cells] of Object.entries(layers)) data[k] = runsOf(cells);
+
+  // Trajet en allers-retours dans le salon.
+  const path: number[][] = [];
+  if (withPath) {
+    const line = [1];
+    for (let i = 0, x = 8; x < 88; x += 4, i++) {
+      const [ax, ay] = toMm(x, i % 2 ? 66 : 8);
+      const [bx, by] = toMm(x, i % 2 ? 8 : 66);
+      line.push(ax, ay, bx, by);
+    }
+    path.push(line.slice(0, 1 + Math.min(line.length - 1, 4 * (6 + robotStep))));
+  }
+  const last = path[0] ? path[0].slice(-2) : toMm(48, 30);
+  return {
+    size: [LEFT, TOP, LEFT, TOP, W, H, GRID, 0, [0, 0, 0, 0], null],
+    data,
+    map_id: 1,
+    frame_id: robotStep,
+    robot_position: [last[0], last[1], 90],
+    charger_position: [...toMm(118, 6), 90],
+    segments: ROOMS.map((r, i) => [r.id, ...toMm((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2), 0, null, 0, i, [], null, null, true, false, i + 1]),
+    virtual_walls: [[...toMm(150, 30), ...toMm(185, 30)]],
+    no_go: [[...toMm(60, 40), ...toMm(80, 40), ...toMm(80, 55), ...toMm(60, 55)]],
+    no_mop: [[...toMm(150, 70), ...toMm(170, 70), ...toMm(170, 85), ...toMm(150, 85)]],
+    path,
+  };
+};
+
+export const roomNames = Object.fromEntries(ROOMS.map((r) => [String(r.id), r.name]));

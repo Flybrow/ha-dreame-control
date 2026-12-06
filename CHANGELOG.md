@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.1.0-beta (in progress)
+## 0.9.0 (beta) — 2026-12-06
+
+First public beta.
 
 - First beta: standalone integration (Tasshack v2.0.3 backend, without the paid
   card), import from Dreame Vacuum, sidebar panel and Lovelace card with live

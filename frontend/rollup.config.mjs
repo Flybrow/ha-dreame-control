@@ -4,7 +4,9 @@ import terser from "@rollup/plugin-terser";
 
 const dev = process.env.ROLLUP_WATCH;
 
-export default {
+const plugins = [resolve(), typescript(), !dev && terser({ format: { comments: false } })];
+
+export default [{
   input: "src/index.ts",
   output: {
     file: "../custom_components/dreame_control/control/www/dreame-control.js",
@@ -12,5 +14,10 @@ export default {
     inlineDynamicImports: true,
     sourcemap: false,
   },
-  plugins: [resolve(), typescript(), !dev && terser({ format: { comments: false } })],
-};
+  plugins,
+}, {
+  // Démo autonome (captures du README) : non livrée avec l'intégration.
+  input: "demo/demo.ts",
+  output: { file: "demo/demo.js", format: "es", inlineDynamicImports: true },
+  plugins: [resolve(), typescript({ include: ["src/**/*.ts", "demo/**/*.ts"] })],
+}];

@@ -26,6 +26,7 @@ interface ShapeDrag {
 }
 
 const TAP_TOLERANCE = 8;
+const TOP_RESERVED = 48;
 const MIN_ZOOM = 0.6;
 const MAX_ZOOM = 14;
 
@@ -99,13 +100,15 @@ export class DcMapView extends LitElement {
     const [w, h] = this._stageSize;
     const quarter = Math.round(this.model.rotation / 90) % 2 !== 0;
     const [rw, rh] = quarter ? [h, w] : [w, h];
+    // Place réservée en haut pour les puces d'état et le bouton de recentrage.
+    const top = TOP_RESERVED;
     const vw = this.clientWidth || 1;
-    const vh = this.clientHeight || 1;
+    const vh = Math.max(1, (this.clientHeight || 1) - top);
     const fit = Math.min(vw / rw, vh / rh) * 0.92;
     if (reset) {
       this._scale = fit;
       this._tx = vw / 2;
-      this._ty = vh / 2;
+      this._ty = top + vh / 2;
     } else {
       this._scale *= fit / this._fit;
     }

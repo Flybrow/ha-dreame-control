@@ -4,40 +4,108 @@
 
 Intégration Home Assistant gratuite et tout-en-un pour les aspirateurs robots
 Dreame, avec une interface entièrement visuelle : carte en direct, nettoyage
-par pièce ou par zone, édition de la carte (zones interdites, zones sans
-serpillière, murs virtuels, pièces), programmations Home Assistant, réglages,
-entretien et historique.
+par pièce ou par zone, éditeur de carte, programmations, réglages, entretien et
+historique — tout ce que fait l'appli mobile, aux couleurs de votre Home
+Assistant.
 
-> **État : bêta.** En développement actif, pas encore publiée dans le
-> catalogue HACS par défaut.
+![Carte en direct et nettoyage par pièce](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/clean-dark.png)
 
-## Fonctions (bêta actuelle)
+> **État : bêta (0.9).** Toutes les fonctions sont en place ; certaines ne
+> sont pas encore confirmées sur tous les modèles (voir [Testé](#testé)). Vos
+> retours sont les bienvenus dans les
+> [issues](https://github.com/Flybrow/ha-dreame-control/issues).
 
-- **Autonome** : une seule installation, aucune autre intégration requise.
-- **Panneau latéral** et **carte Lovelace** (`custom:dreame-control-card`) avec
-  une carte en direct dessinée aux couleurs de votre thème (clair / sombre).
-- Zoom, déplacement et pincement fluides ; position du robot en temps réel.
-- Nettoyage complet ou **par pièce** en touchant les pièces sur la carte
-  (ordre de nettoyage = ordre des touches), pause, arrêt, retour à la base,
-  puissance d'aspiration.
+## Fonctions
+
+- **Autonome** : une seule installation, rien d'autre à installer. Le backend
+  de l'appareil est inclus (voir [Crédits](#crédits)).
+- **Panneau latéral** et **carte Lovelace** (`custom:dreame-control-card`),
+  style natif Home Assistant (couleurs du thème, clair / sombre), pensés pour
+  téléphone, tablette murale et PC.
+- **Carte en direct** : robot qui se déplace en douceur, trajet, pièces, base,
+  contours lissés ; zoom (pincement / molette), déplacement.
+- **Nettoyage** : complet, **par pièces** (touchées sur la carte, ordre des
+  touches = ordre de nettoyage), **par zones** (jusqu'à 5 rectangles à déplacer
+  et redimensionner), passages, aspiration, pause / arrêt / base, raccourcis,
+  **télécommande**.
+- **Éditeur de carte** : zones interdites, zones sans serpillière, murs
+  virtuels, tapis et seuils (modèles compatibles). Chaque enregistrement garde
+  la version précédente dans Home Assistant : **restauration en un clic**.
+- **Pièces** : renommer, diviser, fusionner, aspiration / passages par pièce,
+  ordre de nettoyage, choix de l'étage.
+- **Cartes** : les versions de récupération gardées par le robot, **en aperçu
+  sur la carte** avant restauration ; renommer, supprimer, cartographie rapide.
+- **Programmations exécutées par Home Assistant** (rien n'est écrit dans le
+  robot) : heure, jours ou une seule fois, complet / pièces / zones, passages,
+  aspiration, *seulement si personne n'est à la maison*, lancement immédiat.
+  Événement `dreame_control_schedule` après chaque exécution.
+- **Réglages** groupés par thème, adaptés à chaque modèle (ne pas déranger,
+  vidage automatique, tapis, serpillière, son, verrouillage enfant…).
+- **Entretien** : consommables avec barres d'usure et remise à zéro,
+  statistiques.
+- **Historique** : chaque nettoyage avec **sa carte et son trajet** sur la carte
+  principale.
+- **Erreurs** : bandeau avec l'explication, l'illustration de la solution et des
+  actions ; obstacles détectés par l'IA avec leur photo (modèles à caméra).
 - Français et anglais.
 
-## Installation (bêta)
+| Éditeur de carte | Planning | Téléphone |
+|---|---|---|
+| ![Éditeur](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/editor-dark.png) | ![Planning](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/planning-light.png) | ![Téléphone](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/phone-light.png) |
 
-1. HACS → ⋮ → *Dépôts personnalisés* → ajouter `https://github.com/Flybrow/ha-dreame-control`
-   (type *Intégration*).
+*Les captures montrent un logement fictif (mode démo).*
+
+## Installation
+
+1. HACS (ou le **Marketplace** de Home Assistant) → *Dépôts personnalisés* →
+   ajouter `https://github.com/Flybrow/ha-dreame-control`, type *Intégration*.
 2. Télécharger **Dreame Control**, redémarrer Home Assistant.
 3. *Paramètres → Appareils et services → Ajouter une intégration → Dreame Control*.
-   Si l'intégration *Dreame Vacuum* est installée, vous pouvez **importer** son
-   appareil sans ressaisir vos identifiants.
+   - Si **Dreame Vacuum** est installé, choisir *Importer depuis Dreame
+     Vacuum* : même appareil et mêmes identifiants, rien à saisir.
+   - Sinon, se connecter avec un compte Dreamehome, Xiaomi Home ou MOVAhome.
+4. Ouvrir **Dreame Control** dans la barre latérale, ou ajouter la carte
+   `custom:dreame-control-card` à un tableau de bord.
 
-Dreame Control utilise son propre domaine (`dreame_control`) et peut tourner à
-côté de *Dreame Vacuum*. Supprimer Dreame Control ne touche à rien d'autre.
+Dreame Control a son propre domaine (`dreame_control`) : il peut tourner à
+côté de *Dreame Vacuum* le temps de l'essayer. **Retour en arrière** :
+supprimer Dreame Control, rien d'autre n'est touché.
+
+## Bon à savoir
+
+- **Cadence de la carte en direct** : le cloud envoie une nouvelle position
+  toutes les ~2,5 à 4 s (comptes Xiaomi) ; le robot glisse d'une position à
+  l'autre, avec environ une position de retard, comme dans l'appli.
+- **Cartes de récupération** : la plupart des robots n'en gardent que 3, chaque
+  modification de carte chasse la plus ancienne. Les zones et murs sont aussi
+  sauvegardés dans Home Assistant (30 versions).
+- **Notifications** : si Dreame Vacuum est aussi installé, les deux
+  intégrations envoient des notifications ; désactivez-les dans les options de
+  l'une d'elles.
+
+## Testé
+
+| Fonction | État |
+|---|---|
+| Carte en direct, nettoyage pièces / zones, réglages, entretien, historique, programmations, éditeur (zones, murs), erreurs | Testé (DreameBot D10 Plus) |
+| Télécommande, division / fusion de pièces, restauration de carte, multi-étages | À confirmer |
+| Tapis, seuils, meubles, photos d'obstacles, raccourcis | Modèles équipés uniquement, à confirmer |
+
+## Développement
+
+- `scripts/sync_upstream.py [tag]` régénère le backend de l'appareil depuis
+  Tasshack/dreame-vacuum (version dans `upstream/VERSION`), sans la carte
+  payante ; chaque transformation est vérifiée et échoue clairement si l'amont
+  change.
+- Interface : `frontend/` (TypeScript + Lit) : `npm ci && npm run build`. Le
+  bundle est versionné dans `custom_components/dreame_control/control/www/`.
+- Démo avec un logement fictif : `npm run build`, puis servir `frontend/demo/`
+  et ouvrir `index.html?dark=1` (`&narrow=1`, `&tab=1`…).
+- Tests : `pytest tests` (Linux / CI).
 
 ## Crédits
 
 Le backend de communication avec l'appareil et de décodage des cartes provient
 de [Tasshack/dreame-vacuum](https://github.com/Tasshack/dreame-vacuum) (licence
-MIT, voir `upstream/LICENSE`), synchronisé par `scripts/sync_upstream.py`. La
-*Dreame Vacuum Card* payante n'est **pas** incluse. Ce projet n'est pas affilié
-à Dreame Technology.
+MIT, voir `upstream/LICENSE`). La *Dreame Vacuum Card* payante n'est **pas**
+incluse. Ce projet n'est ni affilié à Dreame Technology, ni approuvé par elle.
