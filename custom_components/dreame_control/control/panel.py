@@ -31,8 +31,10 @@ def _bundle_hash() -> str:
 
 async def async_setup_panel(hass: HomeAssistant) -> None:
     version = await hass.async_add_executor_job(_bundle_hash)
+    # Sans cache longue durée : une mise à jour de l'interface ne demande
+    # qu'un rafraîchissement de la page, pas de redémarrage.
     await hass.http.async_register_static_paths(
-        [StaticPathConfig(STATIC_URL, str(WWW_DIR), cache_headers=True)]
+        [StaticPathConfig(STATIC_URL, str(WWW_DIR), cache_headers=False)]
     )
     module_url = f"{STATIC_URL}/{BUNDLE_NAME}?v={version}"
 
