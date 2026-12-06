@@ -30,7 +30,7 @@ export class DcStatsChart extends LitElement {
   @state() private _points?: Point[];
   private _key = "";
   /** Identifiants Dreame Vacuum (historique plus long) tant que la bascule n'est pas faite. */
-  private _legacy?: Record<string, string>;
+  @state() private _legacy?: Record<string, string>;
   private _legacyLoading = false;
 
   private _statId(): string | undefined {
@@ -154,12 +154,8 @@ export class DcStatsChart extends LitElement {
       gap: 8px;
     }
     .group {
-      margin-top: 4px;
+      font-size: 16px;
       font-weight: 500;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      font-size: 12px;
-      color: var(--secondary-text-color);
     }
     .controls {
       display: flex;

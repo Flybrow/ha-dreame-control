@@ -1029,12 +1029,8 @@ function e(e,t,i,o){var s,a=arguments.length,r=a<3?t:null===o?o=Object.getOwnPro
       gap: 8px;
     }
     .group {
-      margin-top: 4px;
+      font-size: 16px;
       font-weight: 500;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      font-size: 12px;
-      color: var(--secondary-text-color);
     }
     .controls {
       display: flex;
@@ -1084,7 +1080,7 @@ function e(e,t,i,o){var s,a=arguments.length,r=a<3?t:null===o?o=Object.getOwnPro
       font-size: 13px;
       color: var(--secondary-text-color);
     }
-  `,e([_e({attribute:!1})],Kt.prototype,"hass",void 0),e([_e({attribute:!1})],Kt.prototype,"device",void 0),e([me()],Kt.prototype,"_metric",void 0),e([me()],Kt.prototype,"_period",void 0),e([me()],Kt.prototype,"_points",void 0),Kt=e([he("dc-stats-chart")],Kt);let Bt=class extends bt{_sensor(e){const t=this.device?.entities.sensor?.[e],i=t?this.hass?.states[t]:void 0;return kt(i)?i:void 0}_reset(e,t){const i=this.device?.entities.button?.[`reset_${e}`];i&&confirm(this.t("confirm_reset",{name:t}))&&this.hass?.callService("button","press",{entity_id:i})}_renderConsumables(){const e=this.device?.entities.sensor??{},t=Object.keys(e).filter(e=>e.endsWith("_left")&&!e.endsWith("_time_left")).map(e=>e.slice(0,-5)),i=t.map(e=>({prefix:e,pct:this._sensor(`${e}_left`),time:this._sensor(`${e}_time_left`)})).filter(e=>e.pct);return i.length?Z`
+  `,e([_e({attribute:!1})],Kt.prototype,"hass",void 0),e([_e({attribute:!1})],Kt.prototype,"device",void 0),e([me()],Kt.prototype,"_metric",void 0),e([me()],Kt.prototype,"_period",void 0),e([me()],Kt.prototype,"_points",void 0),e([me()],Kt.prototype,"_legacy",void 0),Kt=e([he("dc-stats-chart")],Kt);let Bt=class extends bt{_sensor(e){const t=this.device?.entities.sensor?.[e],i=t?this.hass?.states[t]:void 0;return kt(i)?i:void 0}_reset(e,t){const i=this.device?.entities.button?.[`reset_${e}`];i&&confirm(this.t("confirm_reset",{name:t}))&&this.hass?.callService("button","press",{entity_id:i})}_renderConsumables(){const e=this.device?.entities.sensor??{},t=Object.keys(e).filter(e=>e.endsWith("_left")&&!e.endsWith("_time_left")).map(e=>e.slice(0,-5)),i=t.map(e=>({prefix:e,pct:this._sensor(`${e}_left`),time:this._sensor(`${e}_time_left`)})).filter(e=>e.pct);return i.length?Z`
       <div class="block">
       <h3 class="block-title">${this.t("consumables")}</h3>
       <div class="list">
@@ -1985,6 +1981,7 @@ function e(e,t,i,o){var s,a=arguments.length,r=a<3?t:null===o?o=Object.getOwnPro
         padding-bottom: 8px;
       }
       .no-map .side {
+        grid-area: auto;
         overflow: visible;
       }
       .side > * {

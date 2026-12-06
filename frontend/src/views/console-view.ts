@@ -168,6 +168,7 @@ export class DcConsoleView extends ViewBase {
         padding-bottom: 8px;
       }
       .no-map .side {
+        grid-area: auto;
         overflow: visible;
       }
       .side > * {
