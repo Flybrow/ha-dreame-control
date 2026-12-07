@@ -67,6 +67,65 @@ async def test_restore_other_floor_backs_up_first(hass):
     assert restored == [(1, 3)]
 
 
+def _switching(device):
+    """Comme l'amont : sauvegarder ou restaurer un autre étage le sélectionne d'abord."""
+    selected = []
+
+    def select(map_id):
+        selected.append(map_id)
+        device.status.selected_map = SimpleNamespace(map_id=map_id)
+        return {"code": 0}
+
+    device.set_selected_map = select
+    return selected
+
+
+async def test_failed_backup_of_other_floor_reselects_previous_floor(hass):
+    device, _, restored = _device(["a", "b"])
+    device.status.selected_map = SimpleNamespace(map_id=5)
+    selected = _switching(device)
+
+    async def backup(_hass, dev, map_id):
+        dev.set_selected_map(map_id)
+        raise RobotError("backup_failed", "no proof")
+
+    with patch.object(maps_api, "backup_map", backup), pytest.raises(RobotError) as err:
+        await maps_api._restore(hass, device, {"index": 1, "map_id": 3, "skip_backup": False})
+    # Code inchangé : l'interface propose toujours de continuer sans sauvegarde.
+    assert err.value.code == "backup_failed"
+    assert not restored
+    assert selected == [3, 5]
+    assert device.status.selected_map.map_id == 5
+
+
+async def test_refused_restore_of_other_floor_reselects_previous_floor(hass):
+    device, _, _ = _device(["a", "b"], backup=False)
+    device.status.selected_map = SimpleNamespace(map_id=5)
+    selected = _switching(device)
+
+    def refuse(index, map_id):
+        device.set_selected_map(map_id)
+        return [{"code": -3}]
+
+    device.restore_map = refuse
+    with pytest.raises(RobotError) as err:
+        await maps_api._restore(hass, device, {"index": 1, "map_id": 3, "skip_backup": False})
+    assert err.value.code == "refused"
+    assert selected == [3, 5]
+
+
+async def test_failed_restore_on_same_floor_does_not_reselect(hass):
+    device, _, _ = _device(["a", "b"])
+    selected = _switching(device)
+
+    async def backup(_hass, _dev, _map_id):
+        raise RobotError("backup_failed", "no proof")
+
+    with patch.object(maps_api, "backup_map", backup), pytest.raises(RobotError):
+        await maps_api._restore(hass, device, {"index": 1, "map_id": 3, "skip_backup": False})
+    assert selected == []
+
+
 async def test_restore_end_to_end_by_name(hass, hass_ws_client):
     # Liste relue entre l'affichage et le clic : la version vue (« b ») est visée par son
     # fichier, plus par son numéro ; la réponse du robot (une liste) est vérifiée.

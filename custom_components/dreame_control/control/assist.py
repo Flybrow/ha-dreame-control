@@ -1,8 +1,10 @@
 """Commandes vocales Assist : « Nettoie la cuisine », « Aspire le salon deux fois »…
 
 Les phrases sont enregistrées comme déclencheurs du gestionnaire de conversation
-(même mécanisme que le déclencheur « phrase » des automatisations). Les noms de
-pièces sont comparés sans accents ni majuscules ; plusieurs pièces possibles.
+(même mécanisme que le déclencheur « phrase » des automatisations). Les phrases de
+pièces ne reconnaissent que les pièces connues (réenregistrées quand elles changent) :
+les autres phrases restent aux intentions de HA. Les noms de pièces sont comparés
+sans accents ni majuscules ; jusqu'à trois pièces par phrase.
 Seules les pièces de la carte sélectionnée comptent (un autre étage n'est pas
 nettoyable). Démarrer, arrêter et renvoyer à la base ne visent un robot que
 s'il n'y en a qu'un seul.
@@ -13,19 +15,29 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant
+from homeassistant.const import EVENT_STATE_CHANGED
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
 from ..const import DOMAIN, LOGGER
 from .devices import loaded_coordinators
 
-ROOM_SENTENCES = [
-    # Français
-    # (« lave » retiré : « lave la vaisselle » était intercepté et répondait « pièce introuvable ».)
-    "(nettoie|nettoyer|aspire|aspirer) [la |le |les |l'|la pièce |le |dans la |dans le ]{rooms}",
-    # English
-    "(clean|vacuum|mop) [the ]{rooms}",
-]
+# Phrases de pièces : générées avec les noms des pièces connues (voir room_sentences). Un
+# emplacement libre ({rooms}) interceptait toute phrase du même début (« nettoie la
+# vaisselle », « clean the dishes ») et répondait « pièce introuvable » au lieu de la
+# laisser aux autres intentions de HA ou à l'agent de conversation.
+ROOM_VERBS = {"fr": "(nettoie|nettoyer|aspire|aspirer)", "en": "(clean|vacuum|mop)"}
+ROOM_ARTICLES = {"fr": "[la pièce |dans la |dans le |la |le |les |l']", "en": "[the ]"}
+ROOM_JOIN = {"fr": "[et|puis]", "en": "[and|then]"}
+ROOM_REPEATS = {"fr": "[ (deux|2|trois|3) fois]", "en": "[ (twice|(two|2|three|3) times)]"}
+# Jusqu'à trois pièces par phrase.
+MAX_ROOMS = 3
+# Seuls lettres, chiffres, espaces, apostrophes et tirets sont gardés dans les noms de
+# pièces : tout autre caractère peut appartenir à la syntaxe des phrases de hassil
+# (alternatives, options, listes, règles, « \ » d'échappement, « ; » de permutation) et
+# une phrase invalide casserait TOUTES les commandes vocales de HA. « & » non plus :
+# hassil ne le garde pas dans le texte reconnu. (Comparaison finale sur le nom normalisé.)
+TEMPLATE_CHARS = re.compile(r"[^\w\s'’-]")
 START = ["(lance|démarre|démarrer|lancer) [l'|le ](aspirateur|robot)", "start [the ](vacuum|robot)"]
 STOP = ["(arrête|stoppe|arrêter) [l'|le ](aspirateur|robot)", "stop [the ](vacuum|robot)"]
 DOCK = [
@@ -66,6 +78,64 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+def room_sentences(names: set[str]) -> list[str]:
+    """Phrases de nettoyage de pièces, limitées aux noms donnés (vide : aucune phrase)."""
+    alternatives = set()
+    for name in names:
+        clean = re.sub(r"\s+", " ", TEMPLATE_CHARS.sub(" ", name)).strip()
+        # Nom tel qu'affiché et sans accents (reconnaissance vocale qui les perd).
+        alternatives.update(v for v in (clean, _norm(clean)) if v)
+    if not alternatives:
+        return []
+    room = "(" + "|".join(sorted(alternatives)) + ")"
+    sentences = []
+    for lang, verbs in ROOM_VERBS.items():
+        one = f"{ROOM_ARTICLES[lang]}{room}"
+        rooms = one
+        for _ in range(MAX_ROOMS - 1):
+            rooms = f"{one}[ {ROOM_JOIN[lang]} {rooms}]"
+        sentences.append(f"{verbs} {rooms}{ROOM_REPEATS[lang]}")
+    return sentences
+
+
+def sentences_compile(sentences: list[str]) -> bool:
+    """Vérifie que hassil compile les phrases (HA ne les compile qu'à la première phrase
+    reçue : une erreur ferait alors échouer toutes les commandes vocales)."""
+    try:
+        from hassil import Intents
+    except ImportError:  # hassil absent : le gestionnaire de conversation non plus
+        return True
+    try:
+        intents = Intents.from_dict({"language": "fr", "intents": {"dc": {"data": [{"sentences": sentences}]}}})
+        # Analyse paresseuse dans hassil : la lire pour la forcer.
+        for intent in intents.intents.values():
+            for data in intent.data:
+                _ = data.sentences
+    except Exception as err:  # noqa: BLE001 - toute erreur de hassil
+        LOGGER.warning("Assist : phrases de pièces ignorées (noms de pièces illisibles) : %s", err)
+        return False
+    return True
+
+
+VERB_PREFIX = re.compile(r"^(?:nettoie|nettoyer|aspire|aspirer|clean|vacuum|mop)\s+")
+
+
+def rooms_text(sentence: str) -> str:
+    """Phrase reconnue → partie « pièces » (le verbe retiré)."""
+    return VERB_PREFIX.sub("", _norm(sentence))
+
+
+def known_room_names(hass: HomeAssistant) -> set[str]:
+    """Noms des pièces de toutes les cartes des aspirateurs Dreame Control."""
+    names = set()
+    for vacuum in _vacuums(hass):
+        state = hass.states.get(vacuum)
+        maps = (state.attributes.get("rooms") if state else None) or {}
+        for rooms in maps.values() if isinstance(maps, dict) else ():
+            names.update(r["name"] for r in rooms or [] if isinstance(r, dict) and r.get("name"))
+    return names
+
+
 def _lang(user_input) -> str:
     return "fr" if str(getattr(user_input, "language", "") or "").startswith("fr") else "en"
 
@@ -98,9 +168,10 @@ def _selected_rooms(attributes) -> dict[str, tuple[int, str]]:
     return {_norm(r["name"]): (r["id"], r["name"]) for r in rooms or [] if r.get("name")}
 
 
-def _parse_rooms(text: str, split: bool = True) -> tuple[list[str], int]:
+def _parse_rooms(text: str, split: bool = True, strip: bool = True) -> tuple[list[str], int]:
     """Pièces nommées et nombre de passages. `split=False` : la phrase entière est une
-    seule pièce (« Salle de bain et WC » peut être le nom d'une pièce)."""
+    seule pièce (« Salle de bain et WC » peut être le nom d'une pièce). `strip=False` :
+    article initial gardé (« Le salon » peut être le nom d'une pièce)."""
     words = _norm(text)
     repeats = 1
     match = re.search(r"\b(\w+) fois\b|\b(\w+) times\b|\btwice\b", words)
@@ -109,7 +180,7 @@ def _parse_rooms(text: str, split: bool = True) -> tuple[list[str], int]:
         repeats = REPEATS.get(word, 1)
         words = words[: match.start()].strip()
     parts = [p.strip() for p in re.split(r"\b(?:et|and|puis|then)\b|,", words) if p.strip()] if split else [words]
-    cleaned = [re.sub(r"^(la|le|les|l|the|dans)\s+", "", p) for p in parts]
+    cleaned = [re.sub(r"^(la piece|dans la|dans le|la|le|les|l|the|dans)\s+", "", p) if strip else p for p in parts]
     return [c for c in cleaned if c], repeats
 
 
@@ -119,7 +190,37 @@ def _match_rooms(by_name: dict[str, tuple[int, str]], candidates: list[tuple[lis
         found = [by_name[n] for n in names if n in by_name]
         if found and len(found) == len(names):
             return found, repeats
+    # Pièces sans séparateur lisible (virgule perdue : « la cuisine, le salon » devient
+    # « cuisine le salon ») : découpage selon les noms connus.
+    for names, repeats in candidates:
+        segmented = _segment(names[0], by_name) if len(names) == 1 else None
+        if segmented:
+            return [by_name[n] for n in segmented], repeats
     return None
+
+
+# Mots possibles entre deux pièces (articles, liaisons).
+FILLERS = {"la", "le", "les", "l", "the", "dans", "piece", "et", "puis", "and", "then"}
+
+
+def _segment(words: str, by_name: dict[str, tuple[int, str]]) -> list[str] | None:
+    """Suite de noms de pièces connus (le plus long d'abord), mots de liaison ignorés."""
+    tokens = words.split()
+    names = sorted(by_name, key=lambda n: -len(n.split()))
+    found: list[str] = []
+    i = 0
+    while i < len(tokens):
+        for name in names:
+            parts = name.split()
+            if parts and tokens[i : i + len(parts)] == parts:
+                found.append(name)
+                i += len(parts)
+                break
+        else:
+            if tokens[i] not in FILLERS:
+                return None
+            i += 1
+    return found or None
 
 
 async def _call(hass: HomeAssistant, answers: dict[str, str], domain: str, service: str, data: dict, reply: str) -> str:
@@ -139,8 +240,9 @@ async def rooms_reply(hass: HomeAssistant, text: str, answers: dict[str, str]) -
     vacuums = _vacuums(hass)
     if not vacuums:
         return answers["none"]
-    # D'abord la phrase entière comme une seule pièce, puis découpée (« et », « puis »…).
-    candidates = [_parse_rooms(text, split=False), _parse_rooms(text)]
+    # D'abord la phrase entière comme une seule pièce (article compris, puis sans), puis
+    # découpée (« et », « puis »…), enfin selon les noms connus.
+    candidates = [_parse_rooms(text, split=False, strip=False), _parse_rooms(text, split=False), _parse_rooms(text)]
     matches = []
     for vacuum in vacuums:
         state = hass.states.get(vacuum)
@@ -166,8 +268,7 @@ def async_setup_assist(hass: HomeAssistant) -> CALLBACK_TYPE | None:
         return None
 
     async def on_rooms(user_input, result) -> str | None:
-        text = str(result.entities["rooms"].value) if "rooms" in result.entities else ""
-        return await rooms_reply(hass, text, ANSWERS[_lang(user_input)])
+        return await rooms_reply(hass, rooms_text(str(user_input.text)), ANSWERS[_lang(user_input)])
 
     def simple(service: str, key: str):
         async def handler(user_input, result) -> str | None:
@@ -185,14 +286,37 @@ def async_setup_assist(hass: HomeAssistant) -> CALLBACK_TYPE | None:
 
     manager = get_agent_manager(hass)
     unsubs = [
-        manager.register_trigger(ROOM_SENTENCES, on_rooms),
         manager.register_trigger(START, simple("start", "start")),
         manager.register_trigger(STOP, simple("stop", "stop")),
         manager.register_trigger(DOCK, simple("return_to_base", "dock")),
     ]
+    rooms = {"names": frozenset(), "unsub": None}
+
+    @callback
+    def refresh_rooms(_event=None) -> None:
+        """Phrases de pièces réenregistrées quand la liste des pièces connues change."""
+        names = frozenset(known_room_names(hass))
+        if names == rooms["names"]:
+            return
+        if rooms["unsub"]:
+            rooms["unsub"]()
+            rooms["unsub"] = None
+        rooms["names"] = names
+        if (sentences := room_sentences(set(names))) and sentences_compile(sentences):
+            rooms["unsub"] = manager.register_trigger(sentences, on_rooms)
+
+    @callback
+    def vacuum_changed(event_data) -> bool:
+        return str(event_data.get("entity_id", "")).startswith("vacuum.")
+
+    refresh_rooms()
+    unsubs.append(hass.bus.async_listen(EVENT_STATE_CHANGED, refresh_rooms, event_filter=vacuum_changed))
 
     def unregister() -> None:
         for unsub in unsubs:
             unsub()
+        if rooms["unsub"]:
+            rooms["unsub"]()
+            rooms["unsub"] = None
 
     return unregister

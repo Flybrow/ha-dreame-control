@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { Obstacle } from "../src/map/model";
-import { obstacleView } from "../src/map/obstacle-rules";
+import { isOpenObstacle, obstacleView } from "../src/map/obstacle-rules";
 
 const obstacle = (over: Partial<Obstacle> = {}): Obstacle => ({ key: "2", x: 100, y: 200, type: 129, hasPicture: true, ignoreStatus: 0, ...over });
 const live = { preview: false, aiDetection: true, admin: true };
@@ -27,5 +27,16 @@ describe("obstacleView", () => {
     expect(obstacleView(obstacle(), { ...live, aiDetection: false }).ignore).toBe(false);
     expect(obstacleView(obstacle(), { ...live, admin: false }).ignore).toBe(false);
     expect(obstacleView(obstacle({ hasPicture: false }), live).photo).toBe(false);
+  });
+});
+
+describe("isOpenObstacle", () => {
+  it("réponse d'« Ignorer » : seulement pour la fenêtre de cet obstacle", () => {
+    const a = obstacle({ key: "1" });
+    const b = obstacle({ key: "2" });
+    expect(isOpenObstacle(a, a)).toBe(true);
+    // B ouvert pendant que A était envoyé : l'erreur de A ne s'affiche pas chez B.
+    expect(isOpenObstacle(b, a)).toBe(false);
+    expect(isOpenObstacle(undefined, a)).toBe(false);
   });
 });

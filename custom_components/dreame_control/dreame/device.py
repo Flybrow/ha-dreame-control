@@ -6551,7 +6551,7 @@ class DreameVacuumDevice:
 
         return response
 
-    def rename_map(self, map_id: int, map_name: str = "") -> dict[str, Any] | None:
+    def rename_map(self, map_id: int, map_name: str = "", cb=None) -> dict[str, Any] | None:
         """Set custom name for a map"""
         if self.status.has_temporary_map:
             raise UnavailableException(key="unavailable_with_temporary_map")
@@ -6564,7 +6564,7 @@ class DreameVacuumDevice:
             if not map_data_list or map_id not in map_data_list:
                 raise NotFoundException(item="map", id=map_id)
             self._map_manager.editor.set_map_name(map_id, map_name)
-        return self.update_map_data_async({"nrism": {map_id: {"name": map_name if len(map_name) else None}}})
+        return self.update_map_data_async({"nrism": {map_id: {"name": map_name if len(map_name) else None}}}, cb)
 
     def set_map_rotation(self, rotation: int, map_id: int = None) -> dict[str, Any] | None:
         """Set rotation of a map"""
@@ -7724,7 +7724,9 @@ class DreameVacuumDevice:
                     data["autonsr"] = True
                 return self.update_map_data_async(data)
 
-    def set_segment_name(self, segment_id: int, segment_type: int, custom_name: str = None) -> dict[str, Any] | None:
+    def set_segment_name(
+        self, segment_id: int, segment_type: int, custom_name: str = None, cb=None
+    ) -> dict[str, Any] | None:
         """Update name of a segment on current map"""
         if self.status.has_temporary_map:
             raise UnavailableException(key="unavailable_with_temporary_map")
@@ -7738,7 +7740,7 @@ class DreameVacuumDevice:
                 data = {"nsr": segment_info}
                 if self.status.current_map:
                     data["mapid"] = self.status.current_map.map_id
-                return self.update_map_data_async(data)
+                return self.update_map_data_async(data, cb)
 
     def set_segment_order(self, segment_id: int, order: int) -> dict[str, Any] | None:
         """Update cleaning order of a segment on current map"""

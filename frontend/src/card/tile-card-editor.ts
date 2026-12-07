@@ -2,7 +2,7 @@
 
 import { LitElement, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { fetchDevices, type DeviceInfo } from "../api";
+import { EditorDevices } from "./editor-devices";
 import type { HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import { TILE_BUTTONS, type TileConfig } from "./tile-card";
@@ -11,20 +11,19 @@ import { TILE_BUTTONS, type TileConfig } from "./tile-card";
 export class DreameControlTileCardEditor extends LitElement {
   @property({ attribute: false }) hass?: HomeAssistant;
   @state() private _config?: TileConfig;
-  @state() private _devices: DeviceInfo[] = [];
-  private _loaded = false;
+  /** Robots proposés (nouvel essai si HA ne répond pas encore). */
+  private _list = new EditorDevices(this);
+
+  private get _devices() {
+    return this._list.devices;
+  }
 
   setConfig(config: TileConfig): void {
     this._config = config;
   }
 
   protected willUpdate(): void {
-    if (this.hass && !this._loaded) {
-      this._loaded = true;
-      fetchDevices(this.hass)
-        .then((d) => (this._devices = d))
-        .catch(() => undefined);
-    }
+    this._list.ensure(this.hass);
   }
 
   private _t(key: StringKey) {

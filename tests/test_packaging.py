@@ -28,3 +28,6 @@ def test_third_party_notices_cover_bundled_libraries():
     # Bibliothèques réellement incluses dans le bundle de l'interface.
     for needle in ("Lit", "BSD-3-Clause", "Copyright (c) 2017 Google LLC", "@mdi/js", "Apache License 2.0", "Tasshack"):
         assert needle in notices, needle
+    # Apache-2.0 §4(a) : une copie du texte de la licence accompagne les icônes.
+    for needle in ("TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION", "END OF TERMS AND CONDITIONS"):
+        assert needle in notices, needle

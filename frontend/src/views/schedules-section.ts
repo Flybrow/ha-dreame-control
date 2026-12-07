@@ -10,7 +10,9 @@ import type { MapTapDetail } from "../map/map-view";
 import { newShapeId, normalized, rectAround, type Shape } from "../map/shapes";
 import {
   buildConfig,
+  defaultScheduleName,
   deleteAutomation,
+  editableName,
   listRobotAutomations,
   mergeConfig,
   isValidTime,
@@ -155,7 +157,10 @@ export class DcSchedulesSection extends SectionBase {
 
   private _edit(item?: RobotAutomation): void {
     this._message = undefined;
-    const schedule = item?.simple ? { ...item.simple, days: [...item.simple.days] } : newSchedule();
+    // Nom par défaut (« Aspirateur 10:00 ») non repris : il suivra l'heure à l'enregistrement.
+    const schedule = item?.simple
+      ? { ...item.simple, name: editableName(item.simple, this.t("robot_name")), days: [...item.simple.days] }
+      : newSchedule();
     this._draft = { schedule, source: item, id: item?.id ?? newAutomationId() };
     this._changed = false;
     this._rooms = new Set(schedule.rooms);
@@ -219,7 +224,7 @@ export class DcSchedulesSection extends SectionBase {
           mapId: draft.schedule.mode === "all" ? null : (this.model?.floorId ?? draft.schedule.mapId),
         };
     const id = draft.id;
-    const built = buildConfig(schedule, targetsOf(this.device, vacuum), id, `${this.t("robot_name")} ${schedule.time}`);
+    const built = buildConfig(schedule, targetsOf(this.device, vacuum), id, defaultScheduleName(this.t("robot_name"), schedule.time));
     // Une programmation existante garde ce qui a été ajouté ou modifié dans l'éditeur de HA.
     const config = mergeConfig(draft.source?.config, built);
     let warning: string | undefined;
@@ -274,7 +279,11 @@ export class DcSchedulesSection extends SectionBase {
     }
     await this._act(
       () => this.hass!.callService("automation", "trigger", { entity_id: item.entityId, skip_condition: true }),
-      this.t("schedule_started"),
+      // L'attente « maison vide » est une action, pas une condition : même lancée à la main,
+      // la programmation attend que personne ne soit là (jusqu'au délai) avant de nettoyer.
+      item.simple?.presence === "wait"
+        ? this.t("schedule_started_wait", { hours: item.simple.waitHours })
+        : this.t("schedule_started"),
     );
   }
 

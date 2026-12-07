@@ -158,6 +158,7 @@ export class DcVacuumView extends ViewBase {
         font: inherit;
         font-weight: 500;
         cursor: pointer;
+        background: rgba(127, 127, 127, 0.09);
         background: color-mix(in srgb, var(--primary-text-color) 9%, transparent);
         color: var(--primary-text-color);
       }

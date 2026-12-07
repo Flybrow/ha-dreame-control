@@ -198,6 +198,7 @@ export class DcStatusCard extends LitElement {
       .bar {
         height: 6px;
         border-radius: 3px;
+        background: rgba(3, 169, 244, 0.18);
         background: color-mix(in srgb, var(--primary-color) 18%, transparent);
         overflow: hidden;
       }
@@ -224,6 +225,7 @@ export class DcStatusCard extends LitElement {
       }
       .room.done {
         color: var(--success-color, #43a047);
+        border-color: rgba(67, 160, 71, 0.4);
         border-color: color-mix(in srgb, var(--success-color, #43a047) 40%, transparent);
       }
       .room.current {

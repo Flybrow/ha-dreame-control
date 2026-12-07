@@ -21,6 +21,9 @@ MAX_SNAPSHOTS = 30
 
 Restrictions = dict[str, list[list[int]]]
 
+# Marqueur des instantanés dont map_id est une clé d'étage (voir async_add).
+FLOOR_KEY = "floor_key"
+
 
 def _rect(area) -> list[int]:
     xs = [area.x0, area.x1, area.x2, area.x3]
@@ -73,7 +76,17 @@ class History:
             return
         items.insert(
             0,
-            {"id": uuid.uuid4().hex[:12], "ts": time.time(), "map_id": map_id, "reason": reason, "data": data},
+            {
+                "id": uuid.uuid4().hex[:12],
+                "ts": time.time(),
+                "map_id": map_id,
+                # map_id est une clé d'étage (floor_key) : la restauration la compare strictement.
+                # Sans ce marqueur (anciens instantanés), il peut s'agir de l'identifiant de la
+                # carte en direct, accepté aussi (same_floor legacy).
+                FLOOR_KEY: True,
+                "reason": reason,
+                "data": data,
+            },
         )
         del items[MAX_SNAPSHOTS:]
         await self._store.async_save(items)
@@ -81,13 +94,14 @@ class History:
     async def async_import(self, snapshots: list[dict[str, Any]]) -> int:
         """Ajoute des versions venues d'un fichier de sauvegarde (déjà validées).
 
-        Une version déjà présente (même identifiant) n'est pas dupliquée ; l'ensemble
+        Une version déjà présente (même identifiant) ou sans étage n'est pas ajoutée ; l'ensemble
         reste trié du plus récent au plus ancien et limité à MAX_SNAPSHOTS.
         Renvoie le nombre de versions ajoutées.
         """
         items = await self._load()
         known = {s["id"] for s in items}
-        new = [dict(s) for s in snapshots if s["id"] not in known]
+        # Sans étage noté, une version se restaurerait sur n'importe quel étage : ignorée.
+        new = [dict(s) for s in snapshots if s["id"] not in known and s.get("map_id") is not None]
         if not new:
             return 0
         items.extend(new)

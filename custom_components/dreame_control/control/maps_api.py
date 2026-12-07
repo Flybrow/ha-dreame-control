@@ -4,11 +4,13 @@
 - Aperçu d'une version de récupération avant de la restaurer.
 - Restaurer, renommer, supprimer, choisir une carte, cartographie rapide :
   robot joignable, une action à la fois, réponse du robot vérifiée (robot_ops).
-- Restauration : sauvegarde de la carte actuelle d'abord, quand le modèle le
+- Restauration : sauvegarde de la carte visée d'abord, quand le modèle le
   permet, quel que soit l'étage (l'amont bascule de toute façon sur la carte
-  restaurée) ; la version visée est retrouvée par son fichier, pas par son
-  numéro, qui se décale quand le robot ajoute la sauvegarde.
-- Suppression et cartographie rapide : pas de sauvegarde (les versions de
+  restaurée) ; en cas d'échec, l'étage d'avant est resélectionné. La version
+  visée est retrouvée par son fichier, pas par son numéro, qui se décale quand
+  le robot ajoute la sauvegarde.
+- Nouvelle carte (temporaire) gardée ou abandonnée : mêmes protections.
+- Suppression, cartographie rapide, nouvelle carte gardée : pas de sauvegarde (les versions de
   récupération sont rattachées à la carte supprimée ou remplacée, elles
   disparaissent avec elle) ; l'interface prévient que c'est irréversible.
 """
@@ -25,7 +27,7 @@ from homeassistant.core import HomeAssistant
 from ..const import CONF_ICON_SET, LOGGER
 from .devices import DeviceNotFound, get_coordinator
 from .map_stream import build_payload
-from .robot_ops import RobotError, backup_map, check_response, map_change
+from .robot_ops import RobotError, backup_map, check_response, map_change, send_acknowledged
 
 # Actions dont le robot renvoie une réponse à vérifier (les autres partent en
 # envoi asynchrone côté amont, ou ne répondent pas toujours).
@@ -39,7 +41,7 @@ NOT_WHILE_RUNNING = ("restore", "delete", "fast_mapping", "select")
 
 
 def register(hass: HomeAssistant) -> None:
-    for handler in (ws_maps_list, ws_recovery_map, ws_maps_action, ws_wifi_map):
+    for handler in (ws_maps_list, ws_recovery_map, ws_maps_action, ws_temporary_map, ws_wifi_map):
         websocket_api.async_register_command(hass, handler)
 
 
@@ -156,15 +158,20 @@ async def ws_maps_action(hass, connection, msg) -> None:
         connection.send_error(msg["id"], "running", "Not available while the robot is cleaning")
         return
     calls = {
-        "rename": lambda: device.rename_map(msg["map_id"], msg["name"]),
         "delete": lambda: device.delete_map(msg["map_id"]),
         "select": lambda: device.set_selected_map(msg["map_id"]),
         "fast_mapping": lambda: device.start_fast_mapping(),
     }
     try:
         async with map_change(hass, msg["entry_id"], device):
+            result = None
             if op == "restore":
                 response = await _restore(hass, device, msg)
+            elif op == "rename":
+                # Envoi asynchrone côté amont : confirmé seulement par l'accusé de réception.
+                response = None
+                confirmed = await send_acknowledged(hass, device.rename_map, msg["map_id"], msg["name"])
+                result = {"confirmed": confirmed}
             else:
                 response = await hass.async_add_executor_job(calls[op])
             if op in CHECKED_ACTIONS:
@@ -174,6 +181,42 @@ async def ws_maps_action(hass, connection, msg) -> None:
         return
     except Exception as err:  # noqa: BLE001 - message transmis à l'interface
         LOGGER.warning("Dreame Control : action de carte %s en échec : %s", op, err)
+        connection.send_error(msg["id"], "failed", str(err) or type(err).__name__)
+        return
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "dreame_control/map/temporary",
+        vol.Required("entry_id"): str,
+        vol.Required("op"): vol.In(["keep", "discard"]),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_temporary_map(hass, connection, msg) -> None:
+    """Nouvelle carte après une cartographie : la garder ou revenir à l'ancienne.
+
+    Robot joignable, une décision à la fois, réponse du robot vérifiée. Pas de sauvegarde
+    avant « garder » : comme pour la cartographie rapide, les versions de récupération sont
+    rattachées à la carte remplacée et disparaîtraient avec elle.
+    """
+    device = _device(hass, connection, msg)
+    if device is None:
+        return
+    method = device.save_temporary_map if msg["op"] == "keep" else device.discard_temporary_map
+    try:
+        async with map_change(hass, msg["entry_id"], device):
+            if not device.status.has_temporary_map:
+                # L'amont ne ferait rien et ne répondrait rien : refus explicite.
+                raise RobotError("not_found", "No new map is waiting for a decision")
+            check_response(await hass.async_add_executor_job(method), f"{msg['op']} new map")
+    except RobotError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    except Exception as err:  # noqa: BLE001 - message transmis à l'interface
+        LOGGER.warning("Dreame Control : décision sur la nouvelle carte en échec : %s", err)
         connection.send_error(msg["id"], "failed", str(err) or type(err).__name__)
         return
     connection.send_result(msg["id"])
@@ -198,14 +241,36 @@ def resolve_version(device, map_id, index: int, name: str | None) -> int:
 
 
 async def _restore(hass: HomeAssistant, device, msg: dict[str, Any]):
-    """Restaure une version de récupération, après sauvegarde de la carte actuelle si possible.
+    """Restaure une version de récupération, après sauvegarde de la carte visée si possible.
 
-    Sauvegarde quel que soit l'étage : l'amont (restore_map_from_file) bascule de toute
-    façon le robot sur la carte restaurée.
+    La sauvegarde vise l'étage restauré (c'est lui qui sera remplacé). Pour un autre étage,
+    l'amont sélectionne cet étage AVANT de sauvegarder ou de restaurer : en cas d'échec
+    (sauvegarde ratée, version disparue, refus du robot), l'étage d'avant est resélectionné,
+    pour ne pas laisser le robot sur un étage où rien n'a été restauré.
     """
     map_id = msg.get("map_id")
     if map_id is None and device.status.selected_map:
         map_id = device.status.selected_map.map_id
+    previous = device.status.selected_map.map_id if device.status.selected_map else None
+    try:
+        return await _restore_on(hass, device, msg, map_id)
+    except Exception:
+        await _reselect(hass, device, previous)
+        raise
+
+
+async def _reselect(hass: HomeAssistant, device, previous) -> None:
+    """Remet l'étage d'avant s'il a changé (au mieux : l'échec d'origine reste signalé)."""
+    current = device.status.selected_map.map_id if device.status.selected_map else None
+    if previous is None or current == previous:
+        return
+    try:
+        await hass.async_add_executor_job(device.set_selected_map, previous)
+    except Exception as err:  # noqa: BLE001 - l'erreur d'origine prime
+        LOGGER.warning("Dreame Control : retour à l'étage %s impossible : %s", previous, err)
+
+
+async def _restore_on(hass: HomeAssistant, device, msg: dict[str, Any], map_id):
     # Restauration : `name` est le fichier de la version (le schéma le partage avec rename).
     index = resolve_version(device, map_id, msg["index"], msg.get("name"))
     if device.capability.backup_map and not msg["skip_backup"]:
@@ -224,8 +289,12 @@ async def _restore(hass: HomeAssistant, device, msg: dict[str, Any]):
                 raise RobotError("recovery_gone", "The robot replaced this version with the new backup")
             return device.restore_map(names.index(target) + 1, map_id)
 
-        return await hass.async_add_executor_job(restore)
-    return await hass.async_add_executor_job(device.restore_map, index, map_id)
+        response = await hass.async_add_executor_job(restore)
+    else:
+        response = await hass.async_add_executor_job(device.restore_map, index, map_id)
+    # Refus du robot : même traitement qu'une exception (étage d'avant resélectionné).
+    check_response(response, CHECKED_ACTIONS["restore"])
+    return response
 
 
 @websocket_api.websocket_command({vol.Required("type"): "dreame_control/map/wifi", vol.Required("entry_id"): str})

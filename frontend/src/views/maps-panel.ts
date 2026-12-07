@@ -20,6 +20,7 @@ import {
 import type { HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import { MapModel, type RawMap } from "../map/model";
+import { listRobotAutomations, schedulesOnFloor } from "./automations";
 import { formatDateTime } from "./format";
 import { sectionStyles } from "./styles";
 
@@ -49,6 +50,8 @@ export class DcMapsPanel extends LitElement {
   @state() private _name = "";
   @state() private _busy = false;
   @state() private _message?: { text: string; error?: boolean };
+  /** Numéro du dernier aperçu demandé : seule sa fin libère les boutons. */
+  private _previewSeq = 0;
 
   connectedCallback(): void {
     super.connectedCallback();
@@ -111,6 +114,7 @@ export class DcMapsPanel extends LitElement {
       return;
     }
     this._preview = { mapId: map.map_id, index: rec.index };
+    const seq = ++this._previewSeq;
     this._busy = true;
     this._message = undefined;
     try {
@@ -131,7 +135,8 @@ export class DcMapsPanel extends LitElement {
       // Liste des versions changée sur le robot : on la relit (numéros et noms à jour).
       if ((err as { code?: string }).code === "recovery_changed") await this._reload();
     } finally {
-      this._busy = false;
+      // Aperçu périmé : le suivant charge encore, « Restaurer » reste grisé jusqu'à sa fin.
+      if (seq === this._previewSeq) this._busy = false;
     }
   }
 
@@ -141,6 +146,7 @@ export class DcMapsPanel extends LitElement {
       return;
     }
     this._preview = { mapId: -1, index: -1 };
+    const seq = ++this._previewSeq;
     this._busy = true;
     try {
       const ev = await this.hass!.callWS<{ map: RawMap; names: Record<string, string> }>({ type: "dreame_control/map/wifi", entry_id: this.device!.entry_id });
@@ -150,8 +156,25 @@ export class DcMapsPanel extends LitElement {
       this._preview = undefined;
       this._message = { text: this._t("error_prefix", { error: errorText(err, this.hass) }), error: true };
     } finally {
-      this._busy = false;
+      if (seq === this._previewSeq) this._busy = false;
     }
+  }
+
+  /**
+   * Suppression d'une carte : les programmations de pièces ou zones de cet étage ne
+   * partiront plus jamais (condition d'étage toujours fausse) ; la confirmation le dit.
+   */
+  private async _deleteMap(map: RobotMap, name: string): Promise<void> {
+    let count = 0;
+    try {
+      count = schedulesOnFloor(await listRobotAutomations(this.hass!, this.device!), map.map_id).length;
+    } catch {
+      // Liste illisible : confirmation simple.
+    }
+    await this._do(
+      { op: "delete", map_id: map.map_id },
+      count ? this._t("delete_map_confirm_schedules", { name, count }) : this._t("delete_map_confirm", { name }),
+    );
   }
 
   /** Cartographie complète : le robot nettoie toute la maison pour créer une nouvelle carte. */
@@ -175,8 +198,9 @@ export class DcMapsPanel extends LitElement {
     this._busy = true;
     this._message = undefined;
     try {
+      let result: { confirmed?: boolean } | null = null;
       try {
-        await mapAction(this.hass!, this.device!.entry_id, action);
+        result = await mapAction(this.hass!, this.device!.entry_id, action);
       } catch (err) {
         // Sauvegarde préalable impossible (restauration uniquement : suppression et
         // cartographie rapide n'en font pas, leurs versions disparaissant avec la carte) :
@@ -186,7 +210,7 @@ export class DcMapsPanel extends LitElement {
         if (!confirm(this._t("restore_without_backup_confirm", { error: errorText(err) }))) return;
         await mapAction(this.hass!, this.device!.entry_id, { ...action, skip_backup: true });
       }
-      this._message = { text: success ?? this._t("room_sent") };
+      this._message = { text: result?.confirmed === false ? this._t("saved_unconfirmed") : (success ?? this._t("room_sent")) };
       this._renaming = undefined;
       this.clearPreview();
       await this._reload();
@@ -227,10 +251,7 @@ export class DcMapsPanel extends LitElement {
                 : nothing}
               <button class="btn" @click=${() => ((this._renaming = map.map_id), (this._name = name))}>${this._t("rename")}</button>
               ${info.maps.length > 1
-                ? html`<button class="btn danger" ?disabled=${this._busy} @click=${() => this._do(
-                    { op: "delete", map_id: map.map_id },
-                    this._t("delete_map_confirm", { name }),
-                  )}>${this._t("delete")}</button>`
+                ? html`<button class="btn danger" ?disabled=${this._busy} @click=${() => this._deleteMap(map, name)}>${this._t("delete")}</button>`
                 : nothing}
             `}
       </div>

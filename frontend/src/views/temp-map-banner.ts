@@ -3,7 +3,7 @@
 
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { callDreame, errorText, isAdmin, vacuumEntityOf, type DeviceInfo } from "../api";
+import { decideTemporaryMap, errorText, isAdmin, vacuumEntityOf, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import { icon, mdiMapMarkerPath } from "../icons";
@@ -20,13 +20,13 @@ export class DcTempMapBanner extends LitElement {
     return localize(this.hass, key, vars);
   }
 
-  private async _decide(service: "vacuum_save_temporary_map" | "vacuum_discard_temporary_map", confirmKey: StringKey) {
-    const vacuum = this.device && vacuumEntityOf(this.device);
-    if (!vacuum || !this.hass || !confirm(this._t(confirmKey))) return;
+  /** Par le serveur : robot joignable, une décision à la fois, réponse du robot vérifiée. */
+  private async _decide(op: "keep" | "discard", confirmKey: StringKey) {
+    if (!this.device || !this.hass || !confirm(this._t(confirmKey))) return;
     this._busy = true;
     this._error = undefined;
     try {
-      await callDreame(this.hass, service, vacuum);
+      await decideTemporaryMap(this.hass, this.device.entry_id, op);
     } catch (err) {
       this._error = this._t("error_prefix", { error: errorText(err, this.hass) });
     } finally {
@@ -48,10 +48,10 @@ export class DcTempMapBanner extends LitElement {
             // toute modification de carte.
             html`<p class="hint">${this._t("temp_map_admin_only")}</p>`
           : html`<div class="actions">
-          <button class="btn primary" ?disabled=${this._busy} @click=${() => this._decide("vacuum_save_temporary_map", "temp_map_keep_confirm")}>
+          <button class="btn primary" ?disabled=${this._busy} @click=${() => this._decide("keep", "temp_map_keep_confirm")}>
             ${this._t("temp_map_keep")}
           </button>
-          <button class="btn" ?disabled=${this._busy} @click=${() => this._decide("vacuum_discard_temporary_map", "temp_map_discard_confirm")}>
+          <button class="btn" ?disabled=${this._busy} @click=${() => this._decide("discard", "temp_map_discard_confirm")}>
             ${this._t("temp_map_discard")}
           </button>
         </div>`}
@@ -96,6 +96,7 @@ export class DcTempMapBanner extends LitElement {
       font: inherit;
       font-weight: 500;
       cursor: pointer;
+      background: rgba(127, 127, 127, 0.09);
       background: color-mix(in srgb, var(--primary-text-color) 9%, transparent);
       color: var(--primary-text-color);
     }

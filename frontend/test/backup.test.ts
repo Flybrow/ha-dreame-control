@@ -158,6 +158,17 @@ describe("signature", () => {
   it("ignore les secondes de l'heure", () => {
     expect(signature(schedule({ time: "10:00:30" }))).toBe(signature(schedule({ time: "10:00" })));
   });
+
+  it("puissance, passages, présence ou « pas deux fois » différents : pas un doublon", () => {
+    const base = signature(schedule({}));
+    expect(signature(schedule({ suction: "turbo" }))).not.toBe(signature(schedule({ suction: "quiet" })));
+    expect(signature(schedule({ mode: "rooms", rooms: [1], repeats: 2 }))).not.toBe(signature(schedule({ mode: "rooms", rooms: [1], repeats: 1 })));
+    expect(signature(schedule({ presence: "skip" }))).not.toBe(base);
+    expect(signature(schedule({ presence: "wait", waitHours: 4 }))).not.toBe(signature(schedule({ presence: "wait", waitHours: 2 })));
+    expect(signature(schedule({ notToday: true }))).not.toBe(base);
+    // Le nom ne compte pas : même programmation renommée = doublon.
+    expect(signature(schedule({ name: "Autre" }))).toBe(base);
+  });
 });
 
 describe("newAutomationId", () => {

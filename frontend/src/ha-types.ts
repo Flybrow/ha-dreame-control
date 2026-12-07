@@ -23,6 +23,8 @@ export interface HomeAssistant {
   locale?: { language: string; time_zone?: "local" | "server" };
   user?: { is_admin: boolean };
   config?: { time_zone?: string };
+  /** Actions enregistrées, par domaine (`services.dreame_control.vacuum_clean_segment`). */
+  services?: Record<string, Record<string, unknown>>;
   themes?: { darkMode?: boolean };
   connection: HassConnection;
   callWS<T>(msg: Record<string, unknown>): Promise<T>;

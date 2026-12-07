@@ -156,6 +156,7 @@ export class DreameControlCard extends LitElement {
     .robots button.on {
       border-color: transparent;
       color: var(--primary-color);
+      background: rgba(3, 169, 244, 0.16);
       background: color-mix(in srgb, var(--primary-color) 16%, transparent);
     }
   `;

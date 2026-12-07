@@ -11,6 +11,7 @@ import { rescaleView } from "./view-transform";
 import { afterRenderFailure, currentCanvasBudget, isCleaningPath, MapModel, noteRenderSuccess, reduceCanvasBudget, type Polygon, type Pose } from "./model";
 import type { Palette } from "./palette";
 import { canvasPadding, renderMap, renderSelection } from "./renderer";
+import { displayRotation } from "./screen-vector";
 import { robotIcon, chargerIcon, routerIcon } from "./markers";
 import { moveHandle, translate, type Shape } from "./shapes";
 
@@ -59,6 +60,8 @@ const smoothPath = (p: number[][]): string => {
 
 /** Inclinaison de la vue 3D (degrés) et réduction pour garder la carte entière à l'écran. */
 const TILT = 42;
+/** Durée du passage 2D ↔ 3D (transition CSS de `.world`). */
+const TILT_TRANSITION_MS = 350;
 const TILT_SCALE = 0.86;
 /** Hauteur affichée des murs en 3D (mm) : décorative, pas la hauteur réelle. */
 const WALL_RELIEF_MM = 220;
@@ -95,6 +98,12 @@ export class DcMapView extends LitElement {
   @property({ type: Boolean }) preview = false;
 
   @state() private _hint?: string;
+  /**
+   * Passage 2D ↔ 3D en cours : les étiquettes (hors de `.world`) sont placées sur la vue
+   * finale ; masquées le temps que la carte finisse de s'incliner, sinon elles flottent à côté.
+   */
+  @state() private _tilting = false;
+  private _tiltTimer?: number;
   private _hintTimer?: number;
   private _holdTimer?: number;
   /** Heure du dernier appui long (évite le doublon avec le menu contextuel tactile). */
@@ -165,6 +174,8 @@ export class DcMapView extends LitElement {
     window.clearTimeout(this._holdTimer);
     window.clearTimeout(this._retryTimer);
     this._retryTimer = undefined;
+    window.clearTimeout(this._tiltTimer);
+    this._tilting = false;
     this._pointers.clear();
     this._touch = undefined;
     // Mémoire des canvas rendue tout de suite (iOS limite la mémoire totale des canvas).
@@ -264,7 +275,8 @@ export class DcMapView extends LitElement {
     return new DOMMatrix()
       .translate(this._tx, this._ty)
       .scale(this._scale)
-      .rotate(model?.rotation ?? 0)
+      // Sens de l'amont (anti-horaire), comme l'image de la caméra et l'appli.
+      .rotate(displayRotation(model?.rotation ?? 0))
       .translate(-w / 2, -h / 2);
   }
 
@@ -614,6 +626,11 @@ export class DcMapView extends LitElement {
     // Autre carte affichée (y compris la même revenue après un aperçu) : nouvel essai de
     // dessin, même si elle avait été abandonnée (la mémoire a pu être libérée).
     if (changed.has("model")) this._renderGaveUp = undefined;
+    if (changed.has("tilted") && changed.get("tilted") !== undefined && this.isConnected) {
+      this._tilting = true;
+      window.clearTimeout(this._tiltTimer);
+      this._tiltTimer = window.setTimeout(() => (this._tilting = false), TILT_TRANSITION_MS);
+    }
     if (changed.has("insetBottom") && changed.get("insetBottom") !== undefined && !this._userMoved) this._refit(true);
     if (changed.has("model") && this.model) {
       const prev = changed.get("model") as MapModel | undefined;
@@ -716,7 +733,7 @@ export class DcMapView extends LitElement {
   private _robotTransform(pose: Pose): string {
     const model = this.model!;
     const [x, y] = this._project(this._matrix(), pose.x, pose.y);
-    return `translate(${x}px, ${y}px) rotate(${model.screenAngle(pose.angle) + model.rotation}deg)`;
+    return `translate(${x}px, ${y}px) rotate(${model.screenAngle(pose.angle) + displayRotation(model.rotation)}deg)`;
   }
 
   protected updated(): void {
@@ -1015,7 +1032,7 @@ export class DcMapView extends LitElement {
           <div class="markers">${this._markers()}</div>
           ${this._renderShapes()}
         </div>
-        <div class="markers labels">${this._labels()}</div>
+        <div class="markers labels ${this._tilting ? "tilting" : ""}">${this._labels()}</div>
         <div class="hint-live" aria-live="polite">${this._hint ? html`<div class="hint">${this._hint}</div>` : nothing}</div>
         ${this._renderGaveUp === this.model ? html`<div class="hint" role="status">${this.renderFailedLabel}</div>` : nothing}
       </div>
@@ -1180,6 +1197,13 @@ export class DcMapView extends LitElement {
       inset: 0;
       pointer-events: none;
     }
+    .labels {
+      transition: opacity 0.15s ease;
+    }
+    .labels.tilting {
+      opacity: 0;
+      transition: none;
+    }
     .label,
     .marker {
       position: absolute;
@@ -1194,6 +1218,7 @@ export class DcMapView extends LitElement {
       font-weight: 500;
       white-space: nowrap;
       color: var(--primary-text-color);
+      background: var(--card-background-color, #fff);
       background: color-mix(in srgb, var(--card-background-color, #fff) 80%, transparent);
       box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
     }
@@ -1231,6 +1256,7 @@ export class DcMapView extends LitElement {
     }
     @keyframes pulse {
       0% {
+        box-shadow: 0 0 0 0 rgba(3, 169, 244, 0.6);
         box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary-color) 60%, transparent);
       }
       100% {

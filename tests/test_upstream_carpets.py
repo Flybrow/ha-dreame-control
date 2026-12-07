@@ -82,3 +82,17 @@ def test_type_value_rules_match_the_frontend_default():
     editor._map_data.carpets[0].carpet_type = None
     DreameMapVacuumMapEditor.set_carpet_area(editor, [[1000, 1000, 2000, 1500, 7, 1, 7]], [])
     assert editor._map_data.carpets[0].carpet_type == 7
+
+
+def test_null_carpet_id_accepted_by_the_real_upstream_editor():
+    # Le schéma (comme celui de l'amont) accepte un identifiant nul ; l'éditeur amont lève
+    # TypeError sur `None < 0` : le serveur le convertit en -1 (nouveau tapis) avant l'envoi.
+    import pytest
+
+    from custom_components.dreame_control.control.editor_api import normalize_carpets
+
+    with pytest.raises(TypeError):
+        DreameMapVacuumMapEditor.set_carpet_area(_editor(), [[500, 500, 900, 900, None, 0, 7]], [])
+    editor = _editor()
+    carpets, _, _, _ = DreameMapVacuumMapEditor.set_carpet_area(editor, normalize_carpets([[500, 500, 900, 900, None, 0, 7]]), [])
+    assert carpets[0][4] not in (None, 7, 9)

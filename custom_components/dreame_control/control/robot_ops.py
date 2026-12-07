@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -43,6 +44,30 @@ def check_response(response: Any, what: str) -> None:
     for item in response if isinstance(response, list) else [response]:
         if isinstance(item, dict) and item.get("code", 0) != 0:
             raise RobotError("refused", f"The robot refused the command ({what}): code {item.get('code')}")
+
+
+# Attente de l'accusé de réception du robot après un envoi asynchrone (s).
+ACK_TIMEOUT = 15
+
+
+async def send_acknowledged(hass: HomeAssistant, fn, *args, wait: float | None = None) -> bool:
+    """Envoi asynchrone amont (`fn(*args, cb=…)`) ; True si le robot a accusé réception.
+
+    L'amont n'appelle le rappel que sur une réponse « code 0 » du robot (refus et absence de
+    réponse : seulement un journal). Sans accusé dans le délai : False (envoyé, non confirmé).
+    """
+    accepted = asyncio.Event()
+
+    def on_accepted() -> None:
+        # Appelé dans un fil de l'amont : retour dans la boucle de HA.
+        hass.loop.call_soon_threadsafe(accepted.set)
+
+    await hass.async_add_executor_job(functools.partial(fn, *args, cb=on_accepted))
+    try:
+        await asyncio.wait_for(accepted.wait(), ACK_TIMEOUT if wait is None else wait)
+    except TimeoutError:
+        return False
+    return True
 
 
 def edit_lock(hass: HomeAssistant, entry_id: str) -> asyncio.Lock:
@@ -110,8 +135,8 @@ async def backup_map(hass: HomeAssistant, device, map_id) -> str:
     L'amont pose lui-même « en cours » avant l'envoi, puis relit l'état du robot. Preuves :
     - « version » : une version de type SAUVEGARDE apparaît, datée d'après l'envoi ;
     - « status » : l'état relu vaut « réussi » alors qu'il ne valait pas « réussi » avant
-      l'envoi ; s'il valait déjà « réussi » (sauvegarde précédente), il faut un vrai cycle
-      (autre état, puis « en cours », puis « réussi »).
+      l'envoi ; s'il valait déjà « réussi » (sauvegarde précédente) ou n'avait jamais été
+      lu, il faut un vrai cycle (autre état, puis « en cours », puis « réussi »).
     Échec : « échec » relu, sauf s'il valait déjà « échec » avant l'envoi (alors seulement
     après un vrai cycle) ; ou aucune preuve en BACKUP_TIMEOUT relectures (l'interface
     propose alors de continuer sans sauvegarde).
@@ -132,6 +157,9 @@ async def backup_map(hass: HomeAssistant, device, map_id) -> str:
     failed = DreameVacuumMapBackupStatus.FAIL.value
     seen_other = False  # un état autre que « en cours » a été relu depuis l'envoi
     cycle = False  # puis « en cours » de nouveau : un vrai cycle a été observé
+    # État d'avant l'envoi inconnu (jamais lu) : un « réussi » ou un « échec » relu ensuite
+    # peut dater d'une sauvegarde précédente ; seuls un vrai cycle ou une version comptent.
+    unknown = initial is None
     polls = 0
     while True:
         if new_backup_version(device, map_id, before, sent_at):
@@ -139,10 +167,10 @@ async def backup_map(hass: HomeAssistant, device, map_id) -> str:
         status = device.status.map_backup_status
         if status == running:
             cycle = cycle or seen_other
-        elif status == success and (initial != success or cycle):
+        elif status == success and ((initial != success and not unknown) or cycle):
             await _wait_list_refresh(device, map_id, recovery_names(device, map_id))
             return "status"
-        elif status == failed and (initial != failed or cycle):
+        elif status == failed and ((initial != failed and not unknown) or cycle):
             raise RobotError("backup_failed", "The robot could not back up its map")
         else:
             # Repos, ou « réussi » / « échec » déjà présent avant l'envoi : rien de prouvé.

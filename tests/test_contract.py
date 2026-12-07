@@ -54,7 +54,7 @@ def test_services_used_by_frontend_exist():
     text = _frontend_text()
     used = set(SERVICE_LITERAL.findall(text))
     # Actions passées par des fonctions intermédiaires : elles doivent être vues aussi.
-    assert {"vacuum_rename_shortcut", "vacuum_set_hidden_segments", "vacuum_save_temporary_map"} <= used
+    assert {"vacuum_rename_shortcut", "vacuum_delete_shortcut"} <= used
     missing = missing_services(text)
     assert not missing, f"actions appelées par l'interface mais non enregistrées : {sorted(missing)}"
 
@@ -75,3 +75,18 @@ def test_services_yaml_targets_this_integration():
     # Sinon le sélecteur d'entité de l'éditeur d'actions de HA reste vide.
     text = (INTEGRATION / "services.yaml").read_text(encoding="utf-8")
     assert "integration: dreame_vacuum" not in text
+
+
+def test_map_edits_do_not_bypass_the_server_guards():
+    # Réglages de pièces et de tapis, nouvelle carte gardée : par les commandes du serveur
+    # (verrou, robot joignable, étage vérifié), jamais par l'action amont directe.
+    used = set(SERVICE_LITERAL.findall(_frontend_text()))
+    bypass = {
+        "vacuum_set_hidden_segments",
+        "vacuum_set_floor_material",
+        "vacuum_set_carpet_type",
+        "vacuum_set_custom_carpet_cleaning",
+        "vacuum_save_temporary_map",
+        "vacuum_discard_temporary_map",
+    }
+    assert not used & bypass, sorted(used & bypass)

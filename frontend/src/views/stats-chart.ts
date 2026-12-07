@@ -201,6 +201,7 @@ export class DcStatsChart extends LitElement {
       gap: 2px;
       padding: 2px;
       border-radius: 10px;
+      background: rgba(127, 127, 127, 0.07);
       background: color-mix(in srgb, var(--primary-text-color) 7%, transparent);
     }
     .segmented button {
@@ -215,6 +216,7 @@ export class DcStatsChart extends LitElement {
       cursor: pointer;
     }
     .segmented button.on {
+      background: rgba(3, 169, 244, 0.24);
       background: color-mix(in srgb, var(--primary-color) 24%, var(--card-background-color, #fff));
       font-weight: 500;
     }

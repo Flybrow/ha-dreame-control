@@ -54,6 +54,7 @@ export class DcRobotRing extends LitElement {
       fill: none;
     }
     .track {
+      stroke: rgba(127, 127, 127, 0.12);
       stroke: color-mix(in srgb, var(--primary-text-color) 12%, transparent);
       stroke-width: 5;
     }
@@ -78,6 +79,7 @@ export class DcRobotRing extends LitElement {
     }
     .body {
       fill: var(--card-background-color, #fff);
+      stroke: rgba(127, 127, 127, 0.35);
       stroke: color-mix(in srgb, var(--primary-text-color) 35%, transparent);
       stroke-width: 2;
     }
@@ -86,12 +88,15 @@ export class DcRobotRing extends LitElement {
     }
     .bumper {
       fill: none;
+      stroke: rgba(127, 127, 127, 0.45);
       stroke: color-mix(in srgb, var(--primary-text-color) 45%, transparent);
       stroke-width: 3;
       stroke-linecap: round;
     }
     .lidar {
+      fill: rgba(127, 127, 127, 0.12);
       fill: color-mix(in srgb, var(--primary-text-color) 12%, var(--card-background-color, #fff));
+      stroke: rgba(127, 127, 127, 0.35);
       stroke: color-mix(in srgb, var(--primary-text-color) 35%, transparent);
       stroke-width: 1.5;
     }
@@ -99,6 +104,7 @@ export class DcRobotRing extends LitElement {
       fill: var(--primary-color);
     }
     .button {
+      fill: rgba(127, 127, 127, 0.3);
       fill: color-mix(in srgb, var(--primary-text-color) 30%, transparent);
     }
     @keyframes spin {

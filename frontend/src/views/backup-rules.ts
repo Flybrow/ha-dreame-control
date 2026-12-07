@@ -88,9 +88,24 @@ export const importablesOf = (automations: unknown[]): Importable[] =>
     return schedule ? [{ id: config.id as string, schedule }] : [];
   });
 
-/** Empreinte d'une programmation : même heure, mêmes jours, même nettoyage = doublon. */
+/**
+ * Empreinte d'une programmation : même heure, mêmes jours, même nettoyage, mêmes réglages
+ * (puissance, passages, présence, « pas deux fois ») = doublon. Le nom n'en fait pas partie.
+ */
 export const signature = (s: SimpleSchedule) =>
-  JSON.stringify([s.time.slice(0, 5), [...s.days].sort(), s.mode, [...s.rooms].sort((a, b) => a - b), s.zones, s.mapId]);
+  JSON.stringify([
+    s.time.slice(0, 5),
+    [...s.days].sort(),
+    s.mode,
+    [...s.rooms].sort((a, b) => a - b),
+    s.zones,
+    s.mapId,
+    s.suction,
+    s.mode === "all" ? 1 : s.repeats,
+    s.presence,
+    s.presence === "wait" ? s.waitHours : null,
+    s.notToday,
+  ]);
 
 /** Automatisation existante du robot (liste du Planning). */
 export interface ExistingAutomation {

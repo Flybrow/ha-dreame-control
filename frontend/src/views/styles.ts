@@ -20,6 +20,7 @@ export const sectionStyles = css`
     gap: 2px;
     padding: 2px;
     border-radius: 10px;
+    background: rgba(127, 127, 127, 0.07);
     background: color-mix(in srgb, var(--primary-text-color) 7%, transparent);
     flex-wrap: wrap;
   }
@@ -36,6 +37,7 @@ export const sectionStyles = css`
     cursor: pointer;
   }
   .segmented button.on {
+    background: rgba(3, 169, 244, 0.24);
     background: color-mix(in srgb, var(--primary-color) 24%, var(--card-background-color, #fff));
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
     font-weight: 500;
@@ -86,6 +88,7 @@ export const sectionStyles = css`
     font-size: 14px;
     font-weight: 500;
     cursor: pointer;
+    background: rgba(127, 127, 127, 0.09);
     background: color-mix(in srgb, var(--primary-text-color) 9%, transparent);
     color: var(--primary-text-color);
   }
@@ -94,6 +97,7 @@ export const sectionStyles = css`
     color: var(--text-primary-color, #fff);
   }
   .btn.danger {
+    background: rgba(219, 68, 55, 0.18);
     background: color-mix(in srgb, var(--error-color, #db4437) 18%, transparent);
     color: var(--error-color, #db4437);
   }
@@ -122,9 +126,11 @@ export const sectionStyles = css`
     padding: 8px 12px;
     border-radius: 8px;
     font-size: 13px;
+    background: rgba(3, 169, 244, 0.14);
     background: color-mix(in srgb, var(--primary-color) 14%, transparent);
   }
   .message.error {
+    background: rgba(219, 68, 55, 0.16);
     background: color-mix(in srgb, var(--error-color, #db4437) 16%, transparent);
     color: var(--error-color, #db4437);
   }
@@ -139,6 +145,7 @@ export const sectionStyles = css`
     gap: 10px;
     padding: 10px 12px;
     border-radius: 12px;
+    background: rgba(127, 127, 127, 0.05);
     background: color-mix(in srgb, var(--primary-text-color) 5%, transparent);
   }
   .item .grow {
@@ -165,6 +172,7 @@ export const sectionStyles = css`
     cursor: pointer;
   }
   .icon-button:hover {
+    background: rgba(127, 127, 127, 0.08);
     background: color-mix(in srgb, var(--primary-text-color) 8%, transparent);
   }
   input[type="text"],
@@ -188,6 +196,7 @@ export const sectionStyles = css`
     border: none;
     padding: 0;
     cursor: pointer;
+    background: rgba(127, 127, 127, 0.25);
     background: color-mix(in srgb, var(--primary-text-color) 25%, transparent);
     transition: background 0.2s;
   }
@@ -229,6 +238,7 @@ export const sectionStyles = css`
   .bar {
     height: 6px;
     border-radius: 3px;
+    background: rgba(127, 127, 127, 0.12);
     background: color-mix(in srgb, var(--primary-text-color) 12%, transparent);
     overflow: hidden;
     margin-top: 6px;
@@ -245,6 +255,7 @@ export const sectionStyles = css`
   .stat {
     padding: 10px 12px;
     border-radius: 12px;
+    background: rgba(127, 127, 127, 0.05);
     background: color-mix(in srgb, var(--primary-text-color) 5%, transparent);
   }
   .stat .value {
@@ -256,10 +267,12 @@ export const sectionStyles = css`
     padding: 2px 8px;
     border-radius: 10px;
     white-space: nowrap;
+    background: rgba(67, 160, 71, 0.18);
     background: color-mix(in srgb, var(--success-color, #43a047) 18%, transparent);
     color: var(--success-color, #43a047);
   }
   .badge.warn {
+    background: rgba(255, 166, 0, 0.18);
     background: color-mix(in srgb, var(--warning-color, #ffa600) 18%, transparent);
     color: var(--warning-color, #ffa600);
   }

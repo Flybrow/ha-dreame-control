@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Verification round 3:
+  - **Switching from Dreame Vacuum**: `dreame_vacuum.*` actions in this robot's automations are rewritten to `dreame_control.*` (they no longer controlled anything after the switch); "device" automations listed to be fixed by hand; fixing the automations can be run again if the tab was closed during the switch; explanation text corrected; the "Automations to fix" card can always be dismissed.
+  - **Non-admin user**: no more calls to an admin-only API (risk of repeated "login attempt failed" notifications, or even an IP ban).
+  - **"Resume"**: no longer offered (error banner, main button) when no task is in progress, instead of starting a full clean.
+  - **Map**: blank map on iPhone after growing detected and drawn smaller; reduced preview now shown; maps rotated by 90°/270° turn the same way as the camera image; phone layout on older Safari; colour fallback on iOS < 16.2 (whole interface); obstacle error shown in the right window; tile popup up to date after the switch; labels hidden during the 2D/3D transition; map card editors retry when HA does not answer.
+  - **Server**: a failed restore of another floor selects the previous floor again; new zone snapshots strictly checked against the floor, versions without floor skipped on import; hidden rooms, floor type, carpets and the new map choice protected (lock, floor, connection); renames confirmed by the robot; stricter backup proof; renaming a room without changing its name no longer blocks the editor; Assist only recognises known rooms ("clean the dishes" is no longer caught) and a room name with a special character (`\`, `;`…) no longer breaks HA voice commands.
+  - **Schedules**: "Run now" warns about waiting for an empty home; import no longer takes a different schedule for a duplicate; default name follows the time; YAML package automation read-only; deleting a map warns about its schedules.
+  - **Tooling**: CI check with the latest Home Assistant release and weekly run; screenshots fail on a blank map or wrong tab; post-update check reads schedule traces; compatibility test applied to the published bundle; full Apache-2.0 text in the licences.
 - Further fixes:
   - Carpets: saving a carpet keeps the ID (so the type, fringe and cleaning settings) and the oval shape of every carpet; zones are only sent again when they changed.
   - Switch from Dreame Vacuum: Dreame Control schedules targeting a renamed entity are listed then fixed; entities matched by platform.

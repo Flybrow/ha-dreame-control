@@ -212,14 +212,37 @@ export type RoomEdit =
 
 /** @param skipBackup continuer sans la sauvegarde de carte du robot (après confirmation). */
 /** @param mapId étage sur lequel l'utilisateur a choisi les pièces (refus « other_map » si le robot a changé d'étage). */
+/** Renommer : `confirmed: false` = envoyé sans accusé de réception du robot. */
 export const editRooms = (hass: HomeAssistant, entryId: string, edit: RoomEdit, skipBackup = false, mapId?: number) =>
-  hass.callWS<void>({
+  hass.callWS<{ confirmed?: boolean } | null>({
     type: `${DOMAIN}/rooms/edit`,
     entry_id: entryId,
     ...edit,
     ...(skipBackup ? { skip_backup: true } : {}),
     ...(mapId !== undefined ? { map_id: mapId } : {}),
   });
+
+/** Réglage de pièce ou de tapis (identifiants et valeurs comme les actions amont). */
+export type RoomSetting =
+  | { setting: "hidden_segments"; segments: number[] }
+  | { setting: "floor_material"; material: Record<string, number[]> }
+  | { setting: "carpet_type" | "carpet_cleaning"; carpet_id: number; object_type: number; value: number };
+
+/**
+ * Réglage de pièce ou de tapis par le serveur : robot joignable, une modification à la fois,
+ * étage vérifié (refus « other_map » si `mapId` n'est plus l'étage du robot).
+ */
+export const saveRoomSetting = (hass: HomeAssistant, entryId: string, setting: RoomSetting, mapId?: number) =>
+  hass.callWS<null>({
+    type: `${DOMAIN}/rooms/settings`,
+    entry_id: entryId,
+    ...setting,
+    ...(mapId !== undefined ? { map_id: mapId } : {}),
+  });
+
+/** Nouvelle carte après une cartographie : la garder ou revenir à l'ancienne (réponse du robot vérifiée). */
+export const decideTemporaryMap = (hass: HomeAssistant, entryId: string, op: "keep" | "discard") =>
+  hass.callWS<null>({ type: `${DOMAIN}/map/temporary`, entry_id: entryId, op });
 
 /** Message lisible d'une erreur WebSocket. */
 // Refus connus du backend (robot_ops) : message traduit quand hass est fourni.
@@ -342,5 +365,6 @@ export type MapAction =
   | { op: "select"; map_id: number }
   | { op: "fast_mapping" };
 
+/** Renommage : `confirmed` faux si le robot n'a pas accusé réception (envoi fait quand même). */
 export const mapAction = (hass: HomeAssistant, entryId: string, action: MapAction) =>
-  hass.callWS<void>({ type: `${DOMAIN}/maps/action`, entry_id: entryId, ...action });
+  hass.callWS<{ confirmed?: boolean } | null>({ type: `${DOMAIN}/maps/action`, entry_id: entryId, ...action });

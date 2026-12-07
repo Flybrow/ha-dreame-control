@@ -136,23 +136,36 @@ si vous n'en avez plus l'usage.
   choisissez de continuer ou non. Supprimer une carte ou relancer une
   cartographie est irréversible (les versions de récupération de cette carte
   disparaissent avec elle) : une confirmation le rappelle, et ces actions sont
-  refusées pendant un nettoyage, comme la fusion, la division, le renommage ou
-  le type d'une pièce et le changement de carte. Tapis, seuils, meubles et
+  refusées pendant un nettoyage, comme la fusion, la division, le renommage
+  d'une pièce et le changement de carte. Tapis, seuils, meubles et
   rideaux passent aussi par le serveur (une modification à la fois, étage
   vérifié, sauvegarde du robot avant quand le modèle le permet), mais le robot
-  n'en accuse pas réception. Les zones ne sont
-  annoncées « enregistrées » qu'avec l'accusé de réception du robot ; sinon
-  l'interface indique qu'elles sont envoyées mais pas encore confirmées. Une
+  n'en accuse pas réception ; pièces masquées, type de sol et réglages des
+  tapis aussi (une modification à la fois, étage et connexion vérifiés). Le
+  choix de la nouvelle carte après une cartographie passe aussi par le serveur,
+  et la réponse du robot y est vérifiée. Les zones et les renommages ne sont
+  annoncés « enregistrés » qu'avec l'accusé de réception du robot ; sinon
+  l'interface indique qu'ils sont envoyés mais pas encore confirmés.
+  Restaurer une version d'un autre étage sélectionne cet étage pour le
+  sauvegarder : si la restauration n'aboutit pas, l'étage d'avant est
+  resélectionné. Une
   version de récupération est restaurée d'après son fichier : si la liste a
   changé depuis son affichage, la restauration est refusée.
 - **Commandes vocales** : seules les pièces de la carte sélectionnée sont
-  reconnues. « Lance / arrête l'aspirateur » et « renvoie-le à la base » ne
+  reconnues, par leur nom (jusqu'à 3 par phrase) ; une phrase sans pièce connue
+  (« nettoie la vaisselle ») est laissée aux autres intentions. « Lance / arrête l'aspirateur » et « renvoie-le à la base » ne
   fonctionnent que s'il n'y a qu'un aspirateur dans Home Assistant.
 - **Sauvegarde dans un fichier** : l'import montre la liste des programmations
   avant de confirmer, met à jour sans doublon, reprend les versions de zones
   dans l'historique et refuse les zones d'un autre robot ou d'une autre carte.
   Depuis un autre robot, seules les programmations de nettoyage complet sont
   reprises (les numéros de pièce et les zones n'ont pas de sens ailleurs).
+- **Bascule depuis Dreame Vacuum** : les actions `dreame_vacuum.*` des
+  automatisations qui visent ce robot sont réécrites en `dreame_control.*` ;
+  celles qui désignent l'appareil ou une entité par son identifiant interne
+  (déclencheurs et actions « appareil ») sont listées pour être corrigées à la
+  main. Si la correction des automatisations est interrompue (onglet fermé),
+  elle peut être relancée depuis le même navigateur.
 - **Mise à jour depuis la bêta 0.9** : les programmations de la bêta ne sont
   pas reprises automatiquement ; une notification les liste une fois, pour les
   recréer dans le Planning.
@@ -199,15 +212,20 @@ si vous n'en avez plus l'usage.
   ruff, tests pytest ; `CHECK_SYNC=1` ajoute le contrôle du code amont généré).
   Le CI fait de même, plus hassfest et la validation HACS, avec les tests Python sur la version minimale annoncée
   (2026.10) et sur la plus récente que l'outil de test de Home Assistant
-  propose, et vérifie que le code amont généré correspond au script de synchro. Un test de contrat vérifie que
+  propose (il suit HA avec retard), charge l'intégration avec la **dernière**
+  version publiée de Home Assistant (`scripts/import_check.py`), et vérifie que
+  le code amont généré correspond au script de synchro ; il tourne aussi chaque
+  semaine sans nouveau commit. Un test de contrat vérifie que
   chaque commande et action appelée par l'interface existe côté serveur.
 - Démo avec un logement fictif : `npm run build`, puis servir `frontend/demo/`
   et ouvrir `index.html?dark=1` (`&narrow=1`, `&tab=1`, `&lang=en`…).
   `BROWSER=<chemin de Chrome ou Edge> npm run shots` régénère les captures du
-  README (français et anglais) et signale toute erreur JavaScript.
+  README (français et anglais) et signale toute erreur JavaScript, une carte
+  vide ou un mauvais onglet (`SHOTS_DIR=<dossier>` pour écrire ailleurs).
 - `scripts/smoke_ha.py` : contrôle **en lecture seule** d'un Home Assistant
-  après une mise à jour (carte, étage, conditions des programmations, journal) ;
-  `HA_INSECURE=1` pour un certificat auto-signé.
+  après une mise à jour (carte, étage, conditions et dernières traces des
+  programmations, journal) ; l'abonnement à la carte demande une carte au
+  robot ; `HA_INSECURE=1` pour un certificat auto-signé.
 
 ## Crédits
 

@@ -21,9 +21,11 @@ const NARROW = 900;
 export class DcConsoleView extends ViewBase {
   @state() private _narrow = false;
   private _resize = new ResizeObserver(() => {
-    // Même critère que la mise en page (@container ci-dessous) : la largeur de la vue elle-même,
-    // pas celle de la fenêtre (barre latérale de HA, fenêtre de la tuile).
+    // La largeur de la vue elle-même, pas celle de la fenêtre (barre latérale de HA, fenêtre
+    // de la tuile). Attribut « narrow » pour la mise en page : pas de requêtes de conteneur,
+    // absentes de Safari < 16 et des anciennes WebView (la carte y était écrasée à 0 px).
     const narrow = this.clientWidth <= NARROW;
+    this.toggleAttribute("narrow", narrow);
     if (narrow !== this._narrow) this._narrow = narrow;
   });
 
@@ -111,6 +113,7 @@ export class DcConsoleView extends ViewBase {
         flex-direction: column;
         min-height: 0;
         min-width: 0;
+        /* Largeur indépendante du contenu (comme avant) ; la mise en page étroite suit [narrow]. */
         container-type: inline-size;
         color: var(--primary-text-color);
       }
@@ -243,11 +246,13 @@ export class DcConsoleView extends ViewBase {
         cursor: pointer;
       }
       .hbtn:hover {
+        background: rgba(127, 127, 127, 0.12);
         background: color-mix(in srgb, var(--primary-text-color) 8%, transparent);
       }
       .hbtn.tilt.on,
       .hbtn.lock.on {
         color: var(--primary-color);
+        background: rgba(3, 169, 244, 0.14);
         background: color-mix(in srgb, var(--primary-color) 14%, transparent);
       }
       .map-body {
@@ -256,32 +261,30 @@ export class DcConsoleView extends ViewBase {
         min-height: 0;
       }
       /* Vue étroite (téléphone, tablette avec barre latérale, fenêtre) : une colonne qui défile, la carte d'abord. */
-      @container (max-width: ${NARROW}px) {
-        .page-tabs {
-          padding: 0 4px;
-        }
-        .page-tabs button {
-          padding: 0 12px;
-        }
-        .content.with-map {
-          grid-template-columns: minmax(0, 1fr);
-          grid-template-areas: "map" "side";
-          overflow-y: auto;
-          align-content: start;
-          padding: 8px;
-          gap: 8px;
-        }
-        .content.no-map {
-          padding: 8px;
-        }
-        .with-map .map-card {
-          height: 55vh;
-          min-height: 300px;
-        }
-        .side {
-          overflow: visible;
-          gap: 8px;
-        }
+      :host([narrow]) .page-tabs {
+        padding: 0 4px;
+      }
+      :host([narrow]) .page-tabs button {
+        padding: 0 12px;
+      }
+      :host([narrow]) .content.with-map {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas: "map" "side";
+        overflow-y: auto;
+        align-content: start;
+        padding: 8px;
+        gap: 8px;
+      }
+      :host([narrow]) .content.no-map {
+        padding: 8px;
+      }
+      :host([narrow]) .with-map .map-card {
+        height: 55vh;
+        min-height: 300px;
+      }
+      :host([narrow]) .side {
+        overflow: visible;
+        gap: 8px;
       }
     `,
   ];

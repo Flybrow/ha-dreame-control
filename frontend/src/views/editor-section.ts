@@ -6,7 +6,6 @@
 import { html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import {
-  callDreame,
   isDisplayedFloorSelected,
   editRooms,
   errorText,
@@ -15,9 +14,11 @@ import {
   restoreSnapshot,
   saveMapObjects,
   saveRestrictions,
+  saveRoomSetting,
   type MapObjects,
   type Restrictions,
   type RoomEdit,
+  type RoomSetting,
   type Snapshot,
 } from "../api";
 import { icon, mdiContentSave, mdiHistory, mdiPlus, mdiUndo } from "../icons";
@@ -357,15 +358,20 @@ export class DcEditorSection extends SectionBase {
     if (this._roomAction === "merge" && ids.length === 2) edit = { op: "merge", segments: ids };
     if (this._roomAction === "split" && this._splitLine) edit = { op: "split", segment: ids[0], line: normalized(this._splitLine) };
     if (!edit) return;
+    let confirmed = true;
     const ok = await this._run(async () => {
+      let res;
       try {
-        await editRooms(this.hass!, this.device!.entry_id, edit!, false, this._mapId);
+        res = await editRooms(this.hass!, this.device!.entry_id, edit!, false, this._mapId);
       } catch (err) {
         // Sauvegarde du robot impossible : l'utilisateur décide de continuer ou non.
         if ((err as { code?: string }).code !== "backup_failed" || !confirm(this.t("backup_failed_confirm", { error: errorText(err) }))) throw err;
-        await editRooms(this.hass!, this.device!.entry_id, edit!, true, this._mapId);
+        res = await editRooms(this.hass!, this.device!.entry_id, edit!, true, this._mapId);
       }
+      // Nom : envoi asynchrone, confirmé seulement par l'accusé de réception du robot.
+      confirmed = res?.confirmed !== false;
     }, this.t("room_sent"));
+    if (ok && !confirmed) this._message = { text: this.t("saved_unconfirmed") };
     if (ok) {
       this._roomAction = undefined;
       this._splitLine = undefined;
@@ -394,7 +400,7 @@ export class DcEditorSection extends SectionBase {
       ${action === "merge" ? html`<div class="hint">${this.t("merge_hint", { rooms: names })}</div>` : nothing}
       ${action
         ? html`<div class="actions">
-            <button class="btn primary big" ?disabled=${this._busy || (action === "rename" && !this._name.trim())} @click=${this._applyRoom}>${this.t("apply")}</button>
+            <button class="btn primary big" ?disabled=${this._busy || (action === "rename" && (!this._name.trim() || this._name.trim() === this._room(ids[0])?.name))} @click=${this._applyRoom}>${this.t("apply")}</button>
             <button class="btn" @click=${() => this._startAction(undefined)}>${this.t("cancel")}</button>
           </div>`
         : nothing}
@@ -416,17 +422,17 @@ export class DcEditorSection extends SectionBase {
     return !!this.device?.capabilities?.[name];
   }
 
-  private async _vacuumCall(service: string, data: Record<string, unknown>): Promise<boolean> {
-    const vac = this.vacuum?.entity_id;
-    if (!vac || !this.hass) return false;
-    return this._run(() => callDreame(this.hass!, service, vac, data), this.t("room_sent"));
+  /** Réglage de pièce ou de tapis par le serveur (verrou, robot joignable, étage affiché vérifié). */
+  private async _settingCall(setting: RoomSetting): Promise<boolean> {
+    if (!this.hass || !this.device) return false;
+    return this._run(() => saveRoomSetting(this.hass!, this.device!.entry_id, setting, this.model?.floorId), this.t("room_sent"));
   }
 
   /** Envoi d'un réglage de pièce : refusé, la valeur gardée en attente est abandonnée
    *  (sinon l'interface afficherait la valeur refusée et un clic suivant repartirait d'elle). */
-  private _sendRoomSetting(pending: NonNullable<DcEditorSection["_roomPending"]>, service: string, data: Record<string, unknown>): void {
+  private _sendRoomSetting(pending: NonNullable<DcEditorSection["_roomPending"]>, setting: RoomSetting): void {
     this._roomPending = pending;
-    this._vacuumCall(service, data).then((ok) => {
+    this._settingCall(setting).then((ok) => {
       if (!ok && this._roomPending === pending) this._roomPending = undefined;
     });
   }
@@ -460,7 +466,7 @@ export class DcEditorSection extends SectionBase {
     const state = this._roomState();
     const hidden = new Set(state.hidden);
     hidden.has(room) ? hidden.delete(room) : hidden.add(room);
-    this._sendRoomSetting({ ...state, hidden, until: Date.now() + SYNC_TIMEOUT }, "vacuum_set_hidden_segments", { segments: [...hidden] });
+    this._sendRoomSetting({ ...state, hidden, until: Date.now() + SYNC_TIMEOUT }, { setting: "hidden_segments", segments: [...hidden] });
   }
 
   /** Type de sol d'une pièce ; les autres pièces gardent le leur. */
@@ -471,7 +477,7 @@ export class DcEditorSection extends SectionBase {
     floors.set(room, [material, direction]);
     const map: Record<string, number[]> = {};
     for (const [id, [m, d]] of floors) if (m) map[String(id)] = [m, d ?? 0];
-    this._sendRoomSetting({ ...state, floors, until: Date.now() + SYNC_TIMEOUT }, "vacuum_set_floor_material", { material: map });
+    this._sendRoomSetting({ ...state, floors, until: Date.now() + SYNC_TIMEOUT }, { setting: "floor_material", material: map });
   }
 
   private _renderRoomExtras(room: number) {
@@ -571,7 +577,7 @@ export class DcEditorSection extends SectionBase {
       ${this._tool === "furniture"
         ? html`<div class="item">
             <div class="grow title">${this.t("furniture_type")}</div>
-            <select @change=${(e: Event) => (this._furnitureType = Number((e.target as HTMLSelectElement).value))}>
+            <select aria-label=${this.t("furniture_type")} @change=${(e: Event) => (this._furnitureType = Number((e.target as HTMLSelectElement).value))}>
               ${FURNITURE_TYPES.map((f) => html`<option value=${f.type} ?selected=${f.type === this._furnitureType}>${this.t(f.label)}</option>`)}
             </select>
           </div>`
@@ -601,6 +607,13 @@ export class DcEditorSection extends SectionBase {
     return room ? ` · ${room.name}` : "";
   }
 
+  /** Type ou nettoyage d'un tapis : seulement sur l'étage sélectionné du robot (comme les pièces). */
+  private _carpetSetting(setting: "carpet_type" | "carpet_cleaning", c: CarpetInfo, value: number): boolean {
+    if (!this._floorSelected()) return false;
+    void this._settingCall({ setting, carpet_id: c.id, object_type: c.objectType, value });
+    return true;
+  }
+
   private _renderCarpets() {
     const carpets = this.model?.carpetInfo ?? [];
     const typed = this._cap("carpet_type");
@@ -608,10 +621,17 @@ export class DcEditorSection extends SectionBase {
     if (!carpets.length || (!typed && !cleaned)) return nothing;
     const types = [5, 6, 7, ...(this._cap("floor_mats") ? [8] : [])];
     const cleanings = [0, 1, 2, 3, 4, 5, 6];
-    const select = (label: string, options: number[], value: number | null, prefix: string, change: (v: number) => void) =>
+    // Choix refusé avant l'envoi (autre étage) : la liste revient à la valeur de la carte.
+    const select = (label: string, options: number[], value: number | null, prefix: string, change: (v: number) => boolean) =>
       html`<label class="item">
         <span class="grow sub">${label}</span>
-        <select ?disabled=${this._busy} @change=${(e: Event) => change(Number((e.target as HTMLSelectElement).value))}>
+        <select
+          ?disabled=${this._busy}
+          @change=${(e: Event) => {
+            const el = e.target as HTMLSelectElement;
+            if (!change(Number(el.value))) el.value = value == null ? "" : String(value);
+          }}
+        >
           ${value == null || !options.includes(value) ? html`<option value="" selected disabled>—</option>` : nothing}
           ${options.map((o) => html`<option value=${o} ?selected=${o === value}>${this.t(`${prefix}${o}` as StringKey)}</option>`)}
         </select>
@@ -624,14 +644,10 @@ export class DcEditorSection extends SectionBase {
             <div class="grow title">${this.t("carpet_n", { n: i + 1 })}${this._carpetRoom(c)}${c.objectType === 0 ? html` <span class="sub">(${this.t("carpet_detected")})</span>` : nothing}</div>
           </div>
           ${typed
-            ? select(this.t("carpet_type_label"), types, c.type, "carpet_type_", (v) =>
-                this._vacuumCall("vacuum_set_carpet_type", { id: c.id, object_type: c.objectType, carpet_type: v }),
-              )
+            ? select(this.t("carpet_type_label"), types, c.type, "carpet_type_", (v) => this._carpetSetting("carpet_type", c, v))
             : nothing}
           ${cleaned
-            ? select(this.t("carpet_cleaning_label"), cleanings, c.cleaning, "carpet_cleaning_", (v) =>
-                this._vacuumCall("vacuum_set_custom_carpet_cleaning", { id: c.id, object_type: c.objectType, carpet_cleaning: v }),
-              )
+            ? select(this.t("carpet_cleaning_label"), cleanings, c.cleaning, "carpet_cleaning_", (v) => this._carpetSetting("carpet_cleaning", c, v))
             : nothing}
         </div>`,
       )}

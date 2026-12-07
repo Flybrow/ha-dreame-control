@@ -230,14 +230,17 @@ export class DreameControlTileCard extends LitElement {
       border-radius: 50%;
       flex-shrink: 0;
       color: var(--secondary-text-color);
+      background: rgba(127, 127, 127, 0.18);
       background: color-mix(in srgb, var(--secondary-text-color) 18%, transparent);
     }
     .active .badge {
       color: var(--primary-color);
+      background: rgba(3, 169, 244, 0.2);
       background: color-mix(in srgb, var(--primary-color) 20%, transparent);
     }
     .error .badge {
       color: var(--error-color, #db4437);
+      background: rgba(219, 68, 55, 0.2);
       background: color-mix(in srgb, var(--error-color, #db4437) 20%, transparent);
     }
     .text {
@@ -292,11 +295,13 @@ export class DreameControlTileCard extends LitElement {
       justify-content: center;
       border: none;
       border-radius: var(--ha-card-features-border-radius, 12px);
+      background: rgba(127, 127, 127, 0.11);
       background: color-mix(in srgb, var(--primary-text-color) 7%, transparent);
       color: var(--primary-text-color);
       cursor: pointer;
     }
     .buttons button:hover {
+      background: rgba(127, 127, 127, 0.18);
       background: color-mix(in srgb, var(--primary-text-color) 12%, transparent);
     }
   `;

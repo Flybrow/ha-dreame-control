@@ -270,6 +270,38 @@ def patch_device() -> None:
             '        return self.update_map_data_async({"vw": payload}, cb)\n',
             "dreame/device.py",
         )
+        # Renommer une carte ou une pièce : même rappel facultatif d'accusé de réception
+        # (envoi asynchrone, sans réponse à vérifier autrement).
+        t = replace_once(
+            t,
+            '    def rename_map(self, map_id: int, map_name: str = "") -> dict[str, Any] | None:\n',
+            '    def rename_map(self, map_id: int, map_name: str = "", cb=None) -> dict[str, Any] | None:\n',
+            "dreame/device.py",
+        )
+        t = replace_once(
+            t,
+            '        return self.update_map_data_async({"nrism": {map_id: {"name": map_name if len(map_name) else None}}})\n',
+            '        return self.update_map_data_async({"nrism": {map_id: {"name": map_name if len(map_name) else None}}}, cb)\n',
+            "dreame/device.py",
+        )
+        t = replace_once(
+            t,
+            "    def set_segment_name(self, segment_id: int, segment_type: int, custom_name: str = None) -> dict[str, Any] | None:\n",
+            "    def set_segment_name(\n"
+            "        self, segment_id: int, segment_type: int, custom_name: str = None, cb=None\n"
+            "    ) -> dict[str, Any] | None:\n",
+            "dreame/device.py",
+        )
+        t = replace_once(
+            t,
+            "                if self.status.current_map:\n"
+            '                    data["mapid"] = self.status.current_map.map_id\n'
+            "                return self.update_map_data_async(data)\n",
+            "                if self.status.current_map:\n"
+            '                    data["mapid"] = self.status.current_map.map_id\n'
+            "                return self.update_map_data_async(data, cb)\n",
+            "dreame/device.py",
+        )
         # Restauration sans réponse du robot : l'amont lit response[0] même quand response
         # vaut None (TypeError incompréhensible) ; il lève maintenant son vrai refus.
         return replace_once(

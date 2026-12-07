@@ -152,6 +152,25 @@ async def test_real_cycle_after_stale_success_is_proof(fast_sleep):
     assert await _run(device, fast_sleep) == "status"
 
 
+async def test_unknown_initial_status_needs_a_real_cycle(fast_sleep, monkeypatch):
+    # État jamais lu avant l'envoi : un « réussi » relu peut dater d'une sauvegarde précédente.
+    monkeypatch.setattr(robot_ops, "BACKUP_TIMEOUT", 3)
+    device = _Device([(SUCCESS, None)] * 4, initial=None)
+    with pytest.raises(RobotError):
+        await _run(device, fast_sleep)
+
+
+async def test_unknown_initial_stale_failure_is_not_a_failure(fast_sleep):
+    # « Échec » ancien relu alors que l'état d'avant était inconnu : attendre un vrai cycle.
+    device = _Device([(FAIL, None), (RUNNING, None), (SUCCESS, None)], initial=None)
+    assert await _run(device, fast_sleep) == "status"
+
+
+async def test_unknown_initial_status_version_is_proof(fast_sleep):
+    device = _Device([(SUCCESS, None), (SUCCESS, "backup")], initial=None)
+    assert await _run(device, fast_sleep) == "version"
+
+
 async def test_new_failure_reported_immediately(fast_sleep):
     device = _Device([(RUNNING, None), (FAIL, None)], initial=IDLE)
     with pytest.raises(RobotError) as err:

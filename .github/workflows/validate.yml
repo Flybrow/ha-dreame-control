@@ -3,6 +3,11 @@ name: Validate
 on:
   push:
   pull_request:
+  # Chaque semaine : une nouvelle version de HA, d'une dépendance ou un tag amont déplacé
+  # est vu même sans nouveau commit.
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
 
 jobs:
   hassfest:
@@ -21,7 +26,9 @@ jobs:
   tests:
     # Version minimale annoncée (hacs.json : 2026.10) et version la plus récente que
     # pytest-homeassistant-custom-component propose. Cet outil suit HA avec retard : tant
-    # qu'il n'a pas de version plus récente, les deux jobs testent la même version (affichée).
+    # qu'il n'a pas de version plus récente, les deux jobs testent la même version (affichée)
+    # ; le job « import » couvre alors la dernière version de HA. Le second job reprend de
+    # lui-même la version suivante dès sa publication (contrôle hebdomadaire).
     name: tests (HA ${{ matrix.ha }})
     runs-on: ubuntu-latest
     strategy:
@@ -43,9 +50,26 @@ jobs:
           cache: pip
           cache-dependency-path: requirements_test.txt
       - run: pip install -r requirements_test.txt "pytest-homeassistant-custom-component${{ matrix.phcc }}"
+      - name: hassil de la version de HA testée (reconnaissance Assist, test_assist)
+        run: pip install "$(python scripts/import_check.py --hassil)"
       - name: Version de Home Assistant testée
         run: python -c "import homeassistant.const as c; print('Home Assistant', c.__version__)"
       - run: pytest tests -q
+
+  import:
+    # pytest-homeassistant-custom-component suit HA avec retard : ce job charge
+    # l'intégration avec la DERNIÈRE version publiée de Home Assistant (chargeur de HA,
+    # import de tous les modules), pour voir tout de suite une API de HA retirée.
+    name: import (HA dernière version)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: pip install --upgrade homeassistant
+      - run: pip install $(python scripts/import_check.py --requirements)
+      - run: python scripts/import_check.py
 
   sync:
     # Code généré = sortie de scripts/sync_upstream.py : aucune modification à la main des

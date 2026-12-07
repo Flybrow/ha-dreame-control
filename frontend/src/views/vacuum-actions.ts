@@ -30,7 +30,9 @@ export const vacuumActions = (vac?: HassEntity): VacuumActions => {
   return {
     main: running
       ? { service: "pause", label: "pause", icon: mdiPause, enabled: available }
-      : { service: "start", label: interrupted ? "resume" : "start", icon: mdiPlay, enabled: available },
+      : // « Reprendre » seulement s'il y a une tâche à reprendre : sinon « start » lance un
+        // nettoyage complet, et le bouton doit le dire.
+        { service: "start", label: canResume(vac) ? "resume" : "start", icon: mdiPlay, enabled: available },
     // Arrêter : seulement s'il y a une tâche en cours (nettoyage, pause, retour, erreur).
     stop: { visible: true, enabled: available && (running || interrupted) },
     // Retour à la base : masqué s'il y est, grisé s'il y retourne déjà.

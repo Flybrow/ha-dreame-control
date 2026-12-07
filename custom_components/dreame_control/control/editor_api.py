@@ -15,7 +15,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import functools
 from typing import Any
 
@@ -26,8 +25,8 @@ from homeassistant.core import HomeAssistant
 
 from ..const import LOGGER
 from .devices import DeviceNotFound, floor_id, floor_key, get_coordinator, same_floor
-from .history import Restrictions, current_restrictions, get_history
-from .robot_ops import RobotError, backup_map, check_response, map_change
+from .history import FLOOR_KEY, Restrictions, current_restrictions, get_history
+from .robot_ops import RobotError, backup_map, check_response, map_change, send_acknowledged
 
 RECT = vol.All([vol.Coerce(int)], vol.Length(min=4, max=4))
 RESTRICTIONS = {
@@ -44,13 +43,14 @@ def register(hass: HomeAssistant) -> None:
         ws_history_restore,
         ws_history_import,
         ws_rooms_edit,
+        ws_room_settings,
         ws_map_objects_save,
     ):
         websocket_api.async_register_command(hass, handler)
 
 
-# Attente de l'accusé de réception du robot après l'envoi des zones (s).
-ZONES_CONFIRM_TIMEOUT = 15
+# Attente de l'accusé de réception du robot après l'envoi des zones ou d'un nom (s).
+CONFIRM_TIMEOUT = 15
 
 
 async def _apply(hass: HomeAssistant, entry_id: str, data: Restrictions, reason: str) -> bool:
@@ -67,20 +67,9 @@ async def _apply(hass: HomeAssistant, entry_id: str, data: Restrictions, reason:
             map_data = device.status.current_map
             # Clé que same_floor accepte à la restauration (carte temporaire comprise).
             await get_history(hass, entry_id).async_add(floor_key(map_data), previous, reason)
-        accepted = asyncio.Event()
-
-        def on_accepted() -> None:
-            # Appelé dans un fil de l'amont : retour dans la boucle de HA.
-            hass.loop.call_soon_threadsafe(accepted.set)
-
-        await hass.async_add_executor_job(
-            device.set_restricted_zone, data["walls"], data["zones"], data["no_mops"], on_accepted
+        return await send_acknowledged(
+            hass, device.set_restricted_zone, data["walls"], data["zones"], data["no_mops"], wait=CONFIRM_TIMEOUT
         )
-        try:
-            await asyncio.wait_for(accepted.wait(), ZONES_CONFIRM_TIMEOUT)
-        except TimeoutError:
-            return False
-        return True
 
 
 def _guard(handler):
@@ -161,8 +150,13 @@ async def ws_history_restore(hass, connection, msg) -> None:
     if snapshot is None:
         connection.send_error(msg["id"], "not_found", "Unknown snapshot")
         return
-    # Anciens instantanés : ils notaient l'identifiant de la carte en direct (legacy).
-    if not same_floor(device.status.current_map, snapshot.get("map_id"), device, legacy=True):
+    # Anciens instantanés (sans marqueur) : ils notaient parfois l'identifiant de la carte en
+    # direct (legacy). Les nouveaux notent une clé d'étage : comparaison stricte, car
+    # l'identifiant en direct d'un étage peut valoir l'identifiant enregistré d'un autre.
+    # Sans étage noté (fichier importé ancien) : refus, l'étage ne peut pas être vérifié.
+    map_id = snapshot.get("map_id")
+    legacy = not snapshot.get(FLOOR_KEY)
+    if map_id is None or not same_floor(device.status.current_map, map_id, device, legacy=legacy):
         # Les zones d'un étage ne doivent pas être écrites sur un autre.
         # Code distinct de « other_map » (carte changée pendant l'édition).
         connection.send_error(msg["id"], "other_floor", "This version belongs to another floor: select that floor on the robot first.")
@@ -176,7 +170,9 @@ SNAPSHOT = vol.Schema(
         vol.Required("id"): vol.All(str, vol.Match(r"^[0-9a-f]{1,32}$")),
         # Date finie et plausible : NaN ou une date lointaine fausseraient le tri de l'historique.
         vol.Required("ts"): vol.All(vol.Coerce(float), vol.Range(min=0, max=4102444800)),
+        # Nul accepté par le schéma (anciens fichiers) mais ignoré à l'import (étage inconnu).
         vol.Required("map_id"): vol.Any(None, int),
+        vol.Optional(FLOOR_KEY): bool,
         vol.Required("reason"): vol.In(["edit", "restore"]),
         vol.Required("data"): RESTRICTIONS,
     },
@@ -205,12 +201,12 @@ async def ws_history_import(hass, connection, msg) -> None:
     {
         vol.Required("type"): "dreame_control/rooms/edit",
         vol.Required("entry_id"): str,
-        vol.Required("op"): vol.In(["merge", "split", "rename", "type"]),
+        # Type de pièce : entité « select » de la pièce (format amont propre), pas ici.
+        vol.Required("op"): vol.In(["merge", "split", "rename"]),
         vol.Optional("segments"): [vol.Coerce(int)],
         vol.Optional("segment"): vol.Coerce(int),
         vol.Optional("line"): RECT,
         vol.Optional("name"): str,
-        vol.Optional("room_type"): vol.Coerce(int),
         # Étage sur lequel l'utilisateur a choisi les pièces (absent : anciennes interfaces).
         vol.Optional("map_id"): vol.Any(None, int),
         # Continuer même si la sauvegarde échoue (confirmé par l'utilisateur).
@@ -223,8 +219,8 @@ async def ws_history_import(hass, connection, msg) -> None:
 async def ws_rooms_edit(hass, connection, msg) -> None:
     device = get_coordinator(hass, msg["entry_id"]).device
     op = msg["op"]
-    required = {"merge": "segments", "split": "segment", "rename": "segment", "type": "segment"}[op]
-    missing = [k for k in (required, *{"split": ["line"], "rename": ["name"], "type": ["room_type"]}.get(op, [])) if k not in msg]
+    required = {"merge": "segments", "split": "segment", "rename": "segment"}[op]
+    missing = [k for k in (required, *{"split": ["line"], "rename": ["name"]}.get(op, [])) if k not in msg]
     if missing or (op == "merge" and len(msg["segments"]) != 2):
         connection.send_error(msg["id"], "invalid_format", f"Missing or invalid: {', '.join(missing) or 'segments (2 rooms)'}")
         return
@@ -247,8 +243,9 @@ async def ws_rooms_edit(hass, connection, msg) -> None:
             await backup_map(hass, device, map_id)
             _recheck(device, key)
 
-        # Fusion et division attendent la réponse du robot ; nom et type partent
-        # en envoi asynchrone côté amont (pas de réponse à vérifier).
+        # Fusion et division attendent la réponse du robot ; le nom part en envoi asynchrone
+        # côté amont : confirmé seulement par l'accusé de réception du robot.
+        result = None
         if op == "merge":
             response = await hass.async_add_executor_job(device.merge_segments, map_id, msg["segments"])
             check_response(response, "merge rooms")
@@ -258,11 +255,71 @@ async def ws_rooms_edit(hass, connection, msg) -> None:
             )
             check_response(response, "split room")
         elif op == "rename":
-            await hass.async_add_executor_job(device.set_segment_name, msg["segment"], 0, msg["name"])
-        elif op == "type":
-            await hass.async_add_executor_job(
-                device.set_segment_type, {msg["segment"]: msg["room_type"]}, map_id
-            )
+            segments = getattr(device.status.current_map, "segments", None) or {}
+            segment = segments.get(msg["segment"])
+            if segment is not None and segment.type == 0 and segment.custom_name == msg["name"]:
+                # Nom inchangé : l'amont n'envoie rien (ni accusé de réception) ; ne pas
+                # garder le verrou 15 s pour répondre « non confirmé ».
+                result = {"confirmed": True}
+            else:
+                confirmed = await send_acknowledged(
+                    hass, device.set_segment_name, msg["segment"], 0, msg["name"], wait=CONFIRM_TIMEOUT
+                )
+                result = {"confirmed": confirmed}
+    connection.send_result(msg["id"], result)
+
+
+# Réglages de pièces et de tapis : (méthode de l'appareil, paramètres exigés, étage passé).
+ROOM_SETTINGS = {
+    "hidden_segments": ("set_hidden_segments", ("segments",), True),
+    "floor_material": ("set_floor_material", ("material",), True),
+    "carpet_type": ("set_carpet_type", ("carpet_id", "object_type", "value"), False),
+    "carpet_cleaning": ("set_custom_carpet_cleaning", ("carpet_id", "object_type", "value"), False),
+}
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "dreame_control/rooms/settings",
+        vol.Required("entry_id"): str,
+        vol.Required("setting"): vol.In(list(ROOM_SETTINGS)),
+        # Étage affiché quand l'utilisateur a choisi (absent : rien à comparer).
+        vol.Optional("map_id"): vol.Any(None, int),
+        vol.Optional("segments"): [vol.Coerce(int)],
+        # Type de sol par pièce : {"<pièce>": [matériau, sens]} (comme vacuum_set_floor_material).
+        vol.Optional("material"): {str: vol.All([vol.Coerce(int)], vol.Length(min=2, max=2))},
+        # Tapis : identifiant (« id » est pris par le message WebSocket), origine, valeur.
+        vol.Optional("carpet_id"): vol.Coerce(int),
+        vol.Optional("object_type"): vol.All(vol.Coerce(int), vol.In([0, 1, 2])),
+        vol.Optional("value"): vol.Coerce(int),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_guard
+async def ws_room_settings(hass, connection, msg) -> None:
+    """Pièces masquées, type de sol, type et nettoyage des tapis.
+
+    Comme les autres modifications de carte : robot joignable, une à la fois, étage vérifié
+    (les actions amont visent l'étage sélectionné ; un autre map_id ferait changer le robot
+    d'étage). Pas de sauvegarde du robot : réglages réversibles d'un clic, et une sauvegarde
+    (jusqu'à 90 s) prendrait une place de version de récupération à chaque clic. Envoi
+    asynchrone côté amont : « envoyé », la carte reflète ensuite le réglage.
+    """
+    device = get_coordinator(hass, msg["entry_id"]).device
+    method, required, with_floor = ROOM_SETTINGS[msg["setting"]]
+    missing = [k for k in required if k not in msg]
+    if missing:
+        connection.send_error(msg["id"], "invalid_format", f"Missing: {', '.join(missing)}")
+        return
+    if not same_floor(device.status.current_map, msg.get("map_id"), device):
+        connection.send_error(msg["id"], "other_map", OTHER_MAP)
+        return
+    async with map_change(hass, msg["entry_id"], device):
+        args = [msg[k] for k in required]
+        if with_floor:
+            args.append(floor_id(device.status.current_map, device))
+        await hass.async_add_executor_job(getattr(device, method), *args)
     connection.send_result(msg["id"])
 
 
@@ -298,6 +355,14 @@ def _uniform_lists(widths, optional_from: int | None = None):
 # entières ou nulles ; tapis supprimés : 4 ou 5 entiers. Même longueur pour tous.
 CARPET = _uniform_lists((4, 5, 6, 7), optional_from=4)
 DELETED_CARPET = _uniform_lists((4, 5))
+
+
+def normalize_carpets(carpets: list[list]) -> list[list]:
+    """Identifiant nul (5e valeur) → -1, « nouveau tapis » : l'éditeur amont compare cet
+    identifiant à 0 (`carpet[4] < 0`) et lèverait TypeError sur None."""
+    return [[*c[:4], -1, *c[5:]] if len(c) > 4 and c[4] is None else c for c in carpets]
+
+
 # Éléments de carte : clé du message → (méthode de l'appareil, libellé du compte rendu).
 MAP_OBJECTS = (
     ("carpets", "set_carpet_area", "carpets"),
@@ -330,12 +395,17 @@ async def ws_map_objects_save(hass, connection, msg) -> None:
     """Tapis, seuils, meubles et rideaux : verrou, étage, sauvegarde, application dans l'ordre."""
     device = get_coordinator(hass, msg["entry_id"]).device
     steps = [(key, method, label) for key, method, label in MAP_OBJECTS if key in msg]
-    if not steps and "deleted_carpets" not in msg:
+    if "deleted_carpets" in msg and "carpets" not in msg:
+        # L'amont remplace toute la liste des tapis : sans `carpets`, tous les tapis
+        # manuels seraient effacés. L'interface envoie toujours les deux.
+        connection.send_error(msg["id"], "invalid_format", "deleted_carpets requires carpets (the full list)")
+        return
+    if not steps:
         connection.send_result(msg["id"], {"applied": []})
         return
     # L'amont refuse les tapis pendant un nettoyage (set_carpet_area) : refus d'avance,
     # sans sauvegarde du robot inutile (elle prendrait une place de version de récupération).
-    if ("carpets" in msg or "deleted_carpets" in msg) and device.status.started:
+    if "carpets" in msg and device.status.started:
         connection.send_error(msg["id"], "running", NOT_WHILE_RUNNING)
         return
     if not same_floor(device.status.current_map, msg.get("map_id"), device):
@@ -347,11 +417,12 @@ async def ws_map_objects_save(hass, connection, msg) -> None:
             key = floor_key(device.status.current_map)
             await backup_map(hass, device, floor_id(device.status.current_map, device))
             # Seuls les tapis sont refusés pendant un nettoyage (comme l'amont).
-            _recheck(device, key, running="carpets" in msg or "deleted_carpets" in msg)
-        if "deleted_carpets" in msg and not any(key == "carpets" for key, _, _ in steps):
-            steps.insert(0, ("carpets", "set_carpet_area", "carpets"))
+            _recheck(device, key, running="carpets" in msg)
         for key, method, label in steps:
-            args = (msg.get("carpets", []), msg.get("deleted_carpets", [])) if key == "carpets" else (msg[key],)
+            if key == "carpets":
+                args = (normalize_carpets(msg["carpets"]), msg.get("deleted_carpets", []))
+            else:
+                args = (msg[key],)
             try:
                 await hass.async_add_executor_job(getattr(device, method), *args)
             except Exception as err:

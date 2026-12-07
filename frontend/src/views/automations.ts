@@ -5,7 +5,7 @@
 // Toute automatisation qui ne suit pas ce modèle (modifiée dans HA, créée à la
 // main) est « avancée » : listée, activable et lançable, modifiable dans HA.
 
-import type { DeviceInfo } from "../api";
+import { isAdmin, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 
 export const LABEL_NAME = "Dreame Control";
@@ -72,6 +72,20 @@ export const needsResave = (
   live?: LiveFloor,
   knownFloors?: readonly number[],
 ): boolean => !!item.simple && (hasLegacyFloor(item.simple, live, knownFloors) || hasLegacyWait(item.config));
+
+/** Nom donné à une programmation sans nom (« Aspirateur 10:00 »). */
+export const defaultScheduleName = (robotName: string, time: string) => `${robotName} ${time}`;
+
+/**
+ * Nom à proposer dans l'éditeur : vide si c'est le nom par défaut de son heure, pour qu'il
+ * suive l'heure au prochain enregistrement (sinon « 11:00 · Aspirateur 10:00 »).
+ */
+export const editableName = (s: SimpleSchedule, robotName: string): string =>
+  s.name === defaultScheduleName(robotName, s.time) ? "" : s.name;
+
+/** Programmations (pièces ou zones) liées à un étage : elles ne partiront plus s'il est supprimé. */
+export const schedulesOnFloor = <A extends { simple?: SimpleSchedule }>(items: readonly A[], floorId: number): A[] =>
+  items.filter((a) => a.simple && a.simple.mode !== "all" && a.simple.mapId === floorId);
 
 /** Identifiants des étages du robot (attribut `maps` de l'aspirateur). */
 export const knownFloorsOf = (vacuum?: { attributes: Record<string, unknown> }): number[] =>
@@ -379,10 +393,13 @@ export const listRobotAutomations = async (hass: HomeAssistant, device: DeviceIn
     ),
   );
   const ids = [...new Set(related.flatMap((r) => r.automation ?? []))];
-  const configs = await Promise.all(ids.map((entityId) => readAutomationConfig(hass, entityId)));
+  const sources = await Promise.all(ids.map((entityId) => readAutomationSource(hass, entityId)));
+  // Non-administrateur : le fichier n'est jamais lu (API réservée), et rien n'est modifiable
+  // pour lui ; la forme simple sert alors seulement à l'affichage.
+  const admin = isAdmin(hass);
   const result: RobotAutomation[] = ids.map((entityId, i) => {
     const state = hass.states[entityId];
-    const config = configs[i];
+    const { config, fromFile } = sources[i];
     return {
       entityId,
       id: config?.id ?? state?.attributes.id,
@@ -390,11 +407,27 @@ export const listRobotAutomations = async (hass: HomeAssistant, device: DeviceIn
       enabled: state?.state === "on",
       lastTriggered: state?.attributes.last_triggered ?? undefined,
       config,
-      // Sans id (automatisation YAML), l'éditeur simple créerait un doublon : modifiable dans HA seulement.
-      simple: config?.id ? parseConfig(config) : undefined,
+      // Sans id (automatisation YAML), ou absente du fichier de l'éditeur (paquet YAML avec id) :
+      // l'éditeur simple créerait un doublon dans automations.yaml. Modifiable dans HA seulement.
+      simple: config?.id && (fromFile || !admin) ? parseConfig(config) : undefined,
     };
   });
   return result.sort((a, b) => (a.simple?.time ?? "99").localeCompare(b.simple?.time ?? "99") || a.name.localeCompare(b.name));
+};
+
+/**
+ * Toutes les automatisations de Home Assistant (configuration comprise). Pour reprendre la
+ * correction d'une bascule : celles qui visent un identifiant disparu ne sont plus liées au
+ * robot, `search/related` ne les trouve plus.
+ */
+export const listAllAutomations = async (hass: HomeAssistant): Promise<Array<{ entityId: string; id?: string; name: string; config?: Record<string, any> }>> => {
+  const ids = Object.keys(hass.states).filter((e) => e.startsWith("automation."));
+  const sources = await Promise.all(ids.map((entityId) => readAutomationSource(hass, entityId)));
+  return ids.map((entityId, i) => {
+    const state = hass.states[entityId];
+    const config = sources[i].config;
+    return { entityId, id: config?.id ?? state?.attributes.id, name: state?.attributes.friendly_name ?? config?.alias ?? entityId, config };
+  });
 };
 
 /**
@@ -403,20 +436,33 @@ export const listRobotAutomations = async (hass: HomeAssistant, device: DeviceIn
  * peut encore être l'ancienne. Celle du fichier (config/automation/config/<id>) est à jour ;
  * repli sur l'entité pour les automatisations hors de l'éditeur (YAML, paquets).
  */
-export const readAutomationConfig = async (hass: HomeAssistant, entityId: string): Promise<Record<string, any> | undefined> => {
+export const readAutomationConfig = async (hass: HomeAssistant, entityId: string): Promise<Record<string, any> | undefined> =>
+  (await readAutomationSource(hass, entityId)).config;
+
+/**
+ * Configuration et provenance : `fromFile` si elle vient du fichier de l'éditeur de HA
+ * (automations.yaml), seule source que l'éditeur simple peut réécrire sans créer de doublon.
+ * Le fichier n'est lu que par un administrateur : pour les autres, l'API répond 401, et HA
+ * compte chaque 401 comme une connexion ratée (notifications, voire bannissement de l'IP).
+ */
+export const readAutomationSource = async (
+  hass: HomeAssistant,
+  entityId: string,
+): Promise<{ config?: Record<string, any>; fromFile: boolean }> => {
   const id = hass.states[entityId]?.attributes.id;
-  if (isSafeId(id)) {
+  if (isSafeId(id) && isAdmin(hass)) {
     try {
       const config = await hass.callApi<Record<string, any>>("GET", `config/automation/config/${encodeURIComponent(id)}`);
-      if (config && typeof config === "object") return { ...config, id: config.id ?? id };
+      if (config && typeof config === "object") return { config: { ...config, id: config.id ?? id }, fromFile: true };
     } catch {
       // Absente du fichier de l'éditeur : config chargée par l'entité.
     }
   }
-  return hass
+  const config = await hass
     .callWS<{ config: Record<string, any> }>({ type: "automation/config", entity_id: entityId })
     .then((r) => r.config)
     .catch(() => undefined);
+  return { config, fromFile: false };
 };
 
 /** Étiquette et catégorie « Dreame Control » (créées si besoin). */

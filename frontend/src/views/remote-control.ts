@@ -179,6 +179,7 @@ export class DcRemote extends LitElement {
       width: ${RADIUS * 2 + 40}px;
       height: ${RADIUS * 2 + 40}px;
       border-radius: 50%;
+      background: rgba(127, 127, 127, 0.08);
       background: color-mix(in srgb, var(--primary-text-color) 8%, transparent);
       touch-action: none;
       user-select: none;

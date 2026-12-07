@@ -3,7 +3,7 @@
 
 import { LitElement, css, html } from "lit";
 import { customElement, property } from "lit/decorators.js";
-import type { DeviceInfo } from "../api";
+import { DEVICES_CHANGED, loadDevices, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { icon, mdiClose } from "../icons";
 import { deepActiveElement } from "../focus";
@@ -54,17 +54,31 @@ export class DcPopup extends LitElement {
   /** Fenêtres ouvertes : la page ne redéfile qu'à la fermeture de la dernière. */
   private static _open = 0;
 
+  /**
+   * Entités du robot renommées depuis la fenêtre (bascule depuis Dreame Vacuum) : le robot
+   * est relu, sinon les commandes viseraient les anciens identifiants jusqu'à la fermeture.
+   */
+  private _onDevicesChanged = async () => {
+    const hass = this.hass;
+    const entry = this.device?.entry_id;
+    if (!hass || !entry) return;
+    const fresh = (await loadDevices(hass, () => this.isConnected))?.find((d) => d.entry_id === entry);
+    if (fresh && this.isConnected && this.device?.entry_id === entry) this.device = fresh;
+  };
+
   connectedCallback(): void {
     super.connectedCallback();
     // L'appelant peut le fournir (bouton de la tuile) ; sinon, l'élément focalisé réel.
     this.opener ??= deepActiveElement();
     window.addEventListener("keydown", this._onKey);
+    this.addEventListener(DEVICES_CHANGED, this._onDevicesChanged);
     if (DcPopup._open++ === 0) document.documentElement.style.overflow = "hidden";
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
     window.removeEventListener("keydown", this._onKey);
+    this.removeEventListener(DEVICES_CHANGED, this._onDevicesChanged);
     if (--DcPopup._open === 0) document.documentElement.style.overflow = "";
   }
 

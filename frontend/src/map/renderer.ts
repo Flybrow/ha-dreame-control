@@ -38,18 +38,42 @@ const colorForType = (
 /** Canvas refusé par le navigateur (mémoire saturée, iOS) : le rendu est abandonné puis retenté. */
 class CanvasUnavailable extends Error {}
 
+/**
+ * Vérifie que la mémoire du canvas a bien été allouée. Sous WebKit (iOS), agrandir un
+ * canvas qui a déjà un contexte peut échouer sans bruit : `getContext` rend l'ancien
+ * contexte et les dessins ne font rien. Un pixel témoin, peint puis relu, le révèle.
+ */
+export const canvasAllocated = (ctx: CanvasRenderingContext2D): boolean => {
+  const { width, height } = ctx.canvas;
+  if (width < 1 || height < 1) return true;
+  const x = width - 1;
+  const y = height - 1;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalCompositeOperation = "source-over";
+  ctx.globalAlpha = 1;
+  ctx.filter = "none";
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(x, y, 1, 1);
+  const ok = ctx.getImageData(x, y, 1, 1).data[3] === 255;
+  ctx.clearRect(x, y, 1, 1);
+  ctx.restore();
+  return ok;
+};
+
+/** Contexte d'un canvas déjà dimensionné ; refusé (null) ou non alloué → rendu abandonné. */
 const context2d = (canvas: HTMLCanvasElement, options?: CanvasRenderingContext2DSettings): CanvasRenderingContext2D => {
   const ctx = canvas.getContext("2d", options);
-  if (!ctx) throw new CanvasUnavailable();
+  if (!ctx || !canvasAllocated(ctx)) throw new CanvasUnavailable();
   return ctx;
 };
 
-// Canvas de travail réutilisés d'un rendu à l'autre.
-let maskCanvas: HTMLCanvasElement | undefined;
-let bigCanvas: HTMLCanvasElement | undefined;
+/** Canvas minuscule (jamais agrandi) pour convertir les couleurs CSS. */
+let colorCanvas: HTMLCanvasElement | undefined;
 
 const toRgba = (color: string): [number, number, number, number] => {
-  const ctx = context2d((maskCanvas ??= document.createElement("canvas")));
+  const ctx = (colorCanvas ??= document.createElement("canvas")).getContext("2d");
+  if (!ctx) throw new CanvasUnavailable();
   ctx.fillStyle = "#000";
   ctx.fillStyle = color;
   const v = String(ctx.fillStyle);
@@ -68,7 +92,6 @@ const toRgba = (color: string): [number, number, number, number] => {
  */
 const drawSmooth = (target: CanvasRenderingContext2D, layers: number[][], model: MapModel, color: string): void => {
   const { x: bx, y: by } = model.bounds;
-  const s = model.scale;
   // Zone utile de la couche (marge d'une case pour l'interpolation).
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const runs of layers) {
@@ -84,7 +107,29 @@ const drawSmooth = (target: CanvasRenderingContext2D, layers: number[][], model:
   const w = x1 - x0;
   const h = y1 - y0;
 
-  const mask = (maskCanvas ??= document.createElement("canvas"));
+  // Canvas de travail neufs à chaque passe (un canvas réutilisé puis agrandi peut être
+  // refusé sans bruit), libérés à la fin même en cas d'échec.
+  const mask = document.createElement("canvas");
+  const big = document.createElement("canvas");
+  try {
+    drawSmoothWith(target, layers, model, color, mask, big, { x0, y0, w, h });
+  } finally {
+    mask.width = mask.height = 0;
+    big.width = big.height = 0;
+  }
+};
+
+const drawSmoothWith = (
+  target: CanvasRenderingContext2D,
+  layers: number[][],
+  model: MapModel,
+  color: string,
+  mask: HTMLCanvasElement,
+  big: HTMLCanvasElement,
+  { x0, y0, w, h }: { x0: number; y0: number; w: number; h: number },
+): void => {
+  const { x: bx, y: by } = model.bounds;
+  const s = model.scale;
   mask.width = w;
   mask.height = h;
   const mctx = context2d(mask);
@@ -96,7 +141,6 @@ const drawSmooth = (target: CanvasRenderingContext2D, layers: number[][], model:
     }
   }
 
-  const big = (bigCanvas ??= document.createElement("canvas"));
   big.width = w * s;
   big.height = h * s;
   const bctx = context2d(big, { willReadFrequently: true });
@@ -136,15 +180,11 @@ const prepare = (canvas: HTMLCanvasElement, model: MapModel, relief: number): Ca
   canvas.width = w * model.scale + 2 * pad;
   canvas.height = h * model.scale + 2 * pad;
   const ctx = canvas.getContext("2d");
-  if (!ctx) return null;
+  // Canvas affiché, gardé d'un rendu à l'autre : son agrandissement peut échouer sans bruit.
+  if (!ctx || !canvasAllocated(ctx)) return null;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.translate(pad, pad);
   return ctx;
-};
-
-/** Libère la mémoire des canvas de travail (ils gardaient la plus grande image). */
-const releaseWorkCanvases = () => {
-  for (const c of [maskCanvas, bigCanvas]) if (c) c.width = c.height = 0;
 };
 
 /** Murs triés (structure / petites taches) : calcul coûteux, gardé par carte. */
@@ -176,8 +216,6 @@ const attempt = (draw: () => void): boolean => {
   } catch (err) {
     if (err instanceof CanvasUnavailable) return false;
     throw err;
-  } finally {
-    releaseWorkCanvases();
   }
 };
 

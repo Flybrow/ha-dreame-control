@@ -26,3 +26,17 @@ describe("rescaleView", () => {
     expect(project(next, c)).toBeCloseTo(center.x);
   });
 });
+
+describe("rescaleView en y", () => {
+  it("le centre vertical suit aussi (hauteur disponible changée)", () => {
+    const view = { scale: 3, tx: -500, ty: -200 };
+    const oldCenter = { x: 400, y: 300 };
+    const newCenter = { x: 400, y: 180 };
+    const cy = (oldCenter.y - view.ty) / view.scale;
+    const next = rescaleView(view, 0.5, oldCenter, newCenter);
+    expect(next.ty + cy * next.scale).toBeCloseTo(newCenter.y);
+    // Et x n'est pas faussé par le changement de y.
+    const cx = (oldCenter.x - view.tx) / view.scale;
+    expect(next.tx + cx * next.scale).toBeCloseTo(newCenter.x);
+  });
+});

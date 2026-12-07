@@ -1,5 +1,9 @@
 """Analyse des phrases Assist."""
 
+import os
+
+import pytest
+
 from custom_components.dreame_control.control.assist import _norm, _parse_rooms, _selected_rooms
 
 
@@ -68,7 +72,147 @@ async def test_rooms_reply_found_several_none(hass):
     assert len(calls) == 1
 
 
-def test_french_sentences_do_not_catch_dishes():
-    from custom_components.dreame_control.control.assist import ROOM_SENTENCES
+def _recognizer(sentences):
+    """Reconnaissance comme le gestionnaire de conversation de HA : vraies phrases, vrai hassil,
+    et toute liste {…} traitée en emplacement libre (comme HA le fait pour les déclencheurs)."""
+    if os.environ.get("CI"):
+        import hassil  # le CI doit exécuter ce test (hassil installé par validate.yml)
+    else:
+        hassil = pytest.importorskip("hassil")
+    from hassil.expression import ListReference, Sequence
+    from hassil.intents import WildcardSlotList
 
-    assert not any(s.startswith("(") and ("lave" in s.split(")")[0]) for s in ROOM_SENTENCES)
+    intents = hassil.Intents.from_dict({"language": "fr", "intents": {"t": {"data": [{"sentences": sentences}]}}})
+
+    def lists(expression, found):
+        if isinstance(expression, ListReference):
+            found.add(expression.list_name)
+        elif isinstance(expression, Sequence):
+            for item in expression.items:
+                lists(item, found)
+
+    names: set[str] = set()
+    for intent in intents.intents.values():
+        for data in intent.data:
+            for sentence in data.sentences:
+                lists(sentence.expression, names)
+    for name in names:
+        intents.slot_lists[name] = WildcardSlotList(name)
+    return lambda text: hassil.recognize(text, intents) is not None
+
+
+def test_room_sentences_only_catch_known_rooms():
+    from custom_components.dreame_control.control.assist import room_sentences
+
+    matches = _recognizer(room_sentences({"Cuisine", "Séjour", "Living room", "Salle de bain (RDC)"}))
+    for text in (
+        "nettoie la cuisine",
+        "Aspire le séjour et la cuisine deux fois",
+        "nettoie la cuisine, le séjour",
+        "nettoie sejour",
+        "nettoie la salle de bain rdc",
+        "clean the living room twice",
+    ):
+        assert matches(text), text
+    # Phrases sans rapport : laissées aux autres intentions de HA ou à l'agent.
+    for text in ("nettoie la vaisselle", "clean the dishes", "nettoie la cuisine et la vaisselle", "lave la vaisselle"):
+        assert not matches(text), text
+
+
+def test_room_names_with_template_characters_compile():
+    r"""Un « \ » (échappement de hassil) ou un « ; » dans un nom de pièce cassait la
+    compilation, donc toutes les commandes vocales de HA ; « & » n'était pas reconnu."""
+    from custom_components.dreame_control.control.assist import room_sentences, sentences_compile
+
+    # « étage\ » est trié en dernier : son « \ » échappait la parenthèse fermante.
+    sentences = room_sentences({"Bureau\\", "Bain & WC", "Cave; garage", "Entrée|nord", "L'atelier-1", "étage\\"})
+    assert sentences_compile(sentences)
+    matches = _recognizer(sentences)
+    for text in (
+        "nettoie le bureau",
+        "nettoie bain wc",
+        "nettoie la cave garage",
+        "nettoie entrée nord",
+        "nettoie l'atelier-1",
+        "nettoie l'étage",
+    ):
+        assert matches(text), text
+
+
+def test_invalid_sentences_are_not_registered():
+    from custom_components.dreame_control.control.assist import sentences_compile
+
+    pytest.importorskip("hassil")
+    assert not sentences_compile([r"nettoie (cuisine|bureau\)"])
+
+
+def test_no_room_sentence_without_known_rooms():
+    from custom_components.dreame_control.control.assist import room_sentences
+
+    assert room_sentences(set()) == []
+    assert room_sentences({"()"}) == []
+
+
+def test_room_list_without_readable_separator():
+    from custom_components.dreame_control.control.assist import _match_rooms, _parse_rooms, rooms_text
+
+    by_name = _selected_rooms(
+        {"rooms": {"M": [{"id": 1, "name": "Cuisine"}, {"id": 3, "name": "Le salon"}]}, "selected_map": "M"}
+    )
+    for text, expected in (
+        # Virgule perdue par la normalisation : découpage selon les noms connus.
+        ("nettoie la cuisine, le salon deux fois", ([(1, "Cuisine"), (3, "Le salon")], 2)),
+        # Article qui fait partie du nom.
+        ("nettoie le salon", ([(3, "Le salon")], 1)),
+        ("nettoie la cuisine zz", None),
+    ):
+        words = rooms_text(text)
+        candidates = [_parse_rooms(words, split=False, strip=False), _parse_rooms(words, split=False), _parse_rooms(words)]
+        assert _match_rooms(by_name, candidates) == expected, text
+
+
+async def test_room_sentences_follow_the_known_rooms(hass):
+    from unittest.mock import patch
+
+    from custom_components.dreame_control.control import assist
+
+    registered: dict[int, list[str]] = {}
+
+    class Manager:
+        def register_trigger(self, sentences, callback):
+            key = len(registered) + 100
+            registered[key] = sentences
+
+            def unregister():
+                registered.pop(key)
+
+            return unregister
+
+    import sys
+    from types import ModuleType
+
+    # Gestionnaire de conversation factice (le vrai exige hassil et l'agent par défaut).
+    package = ModuleType("homeassistant.components.conversation")
+    module = ModuleType("homeassistant.components.conversation.agent_manager")
+    module.get_agent_manager = lambda _hass: Manager()
+    package.agent_manager = module
+    fake = {package.__name__: package, module.__name__: module}
+    with patch.dict(sys.modules, fake), patch.object(assist, "_vacuums", return_value=["vacuum.a"]):
+        unregister = assist.async_setup_assist(hass)
+        # Aucune pièce connue : seulement démarrer, arrêter, renvoyer à la base.
+        assert len(registered) == 3
+        hass.states.async_set("vacuum.a", "docked", {"rooms": {"Maison": [{"id": 4, "name": "Cuisine"}]}})
+        await hass.async_block_till_done()
+        rooms = [s for s in registered.values() if any("Cuisine" in x for x in s)]
+        assert len(registered) == 4 and len(rooms) == 1
+        # Changement d'état sans nouvelle pièce : pas de réenregistrement.
+        before = dict(registered)
+        hass.states.async_set("vacuum.a", "cleaning", {"rooms": {"Maison": [{"id": 4, "name": "Cuisine"}]}})
+        await hass.async_block_till_done()
+        assert registered == before
+        hass.states.async_set("vacuum.a", "docked", {"rooms": {"Maison": [{"id": 4, "name": "Bureau"}]}})
+        await hass.async_block_till_done()
+        assert len(registered) == 4
+        assert not any("Cuisine" in x for s in registered.values() for x in s)
+        unregister()
+    assert registered == {}

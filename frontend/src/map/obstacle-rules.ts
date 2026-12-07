@@ -29,3 +29,9 @@ export const obstacleView = (
     autoIgnored: canIgnore && o.ignoreStatus === 2,
   };
 };
+
+/**
+ * Réponse de « Ignorer » pour l'obstacle `acted` : ne concerne la fenêtre que si c'est
+ * toujours cet obstacle qui est ouvert (un autre a pu l'être entre-temps).
+ */
+export const isOpenObstacle = (open: Obstacle | undefined, acted: Obstacle): boolean => open?.key === acted.key;

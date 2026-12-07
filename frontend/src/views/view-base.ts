@@ -28,8 +28,9 @@ import {
 import type { DcMapView, MapHoldDetail, MapTapDetail, RoomStates } from "../map/map-view";
 import "../map/map-view";
 import { MapModel, type Obstacle } from "../map/model";
-import { obstacleView, type ObstacleView } from "../map/obstacle-rules";
+import { isOpenObstacle, obstacleView, type ObstacleView } from "../map/obstacle-rules";
 import { readPalette, type Palette } from "../map/palette";
+import { SmallerPreview } from "../map/smaller-preview";
 import type { Shape } from "../map/shapes";
 import "./clean-section";
 import "./editor-section";
@@ -186,14 +187,18 @@ export abstract class ViewBase extends LitElement {
     }
   }
 
-  /** Aperçu reconstruit plus petit (mémoire) : utilisé tant que la section montre le même aperçu. */
-  private _smallerOverride?: { source: MapModel; model: MapModel };
+  /**
+   * Aperçu reconstruit plus petit (mémoire) : utilisé tant que la section montre le même
+   * aperçu ; sa reconstruction redessine la vue (sinon l'aperçu restait blanc).
+   */
+  private _smallerOverride = new SmallerPreview(() => this.requestUpdate());
 
   /** Modèle de l'aperçu affiché (reconstruit plus petit s'il a dépassé la mémoire). */
   private _overrideModel(mapState: MapState): MapModel | undefined {
     const preview = mapState.override?.model;
-    if (!preview) return undefined;
-    return this._smallerOverride?.source === preview ? this._smallerOverride.model : preview;
+    // Aperçu fermé ou remplacé : l'ancien modèle reconstruit n'est plus gardé.
+    this._smallerOverride.forget(preview);
+    return this._smallerOverride.model(preview);
   }
 
   /** Élément qui avait le focus avant l'ouverture d'un menu ou d'une fenêtre. */
@@ -469,9 +474,10 @@ export abstract class ViewBase extends LitElement {
     try {
       await callDreame(this.hass, "vacuum_set_obstacle_ignore", vac.entity_id, { x: o.x, y: o.y, obstacle_ignored: ignored });
       // Fermée seulement si c'est toujours cet obstacle (un autre a pu être ouvert entre-temps).
-      if (this._obstacle?.key === o.key) this._obstacle = undefined;
+      if (isOpenObstacle(this._obstacle, o)) this._obstacle = undefined;
     } catch (err) {
-      this._obstacleError = errorText(err, this.hass);
+      // Erreur affichée seulement dans la fenêtre de cet obstacle (pas dans celle d'un autre).
+      if (isOpenObstacle(this._obstacle, o)) this._obstacleError = errorText(err, this.hass);
     } finally {
       this._obstacleBusy = false;
     }
@@ -528,7 +534,7 @@ export abstract class ViewBase extends LitElement {
               // Canvas refusé (mémoire) : la carte affichée est reconstruite à plus petite échelle,
               // carte en direct comme aperçu (historique, récupération, Wi-Fi).
               const preview = mapState.override?.model;
-              if (preview) this._smallerOverride = { source: preview, model: (this._overrideModel(mapState) ?? preview).rebuilt() };
+              if (preview) this._smallerOverride.shrink(preview);
               else if (this._lastMap) this._model = this._buildModel(this._lastMap);
             }}
             @obstacle-tap=${(e: CustomEvent<Obstacle>) => {
@@ -680,6 +686,7 @@ export const mapLayerStyles = css`
     padding: 4px 10px;
     border-radius: 16px;
     font-size: 13px;
+    background: var(--card-background-color, #fff);
     background: color-mix(in srgb, var(--card-background-color, #fff) 85%, transparent);
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
   }
@@ -707,6 +714,7 @@ export const mapLayerStyles = css`
     border-radius: 18px;
     font-size: 13px;
     font-weight: 500;
+    background: var(--card-background-color, #fff);
     background: color-mix(in srgb, var(--card-background-color, #fff) 90%, transparent);
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
     z-index: 2;
@@ -809,6 +817,7 @@ export const mapLayerStyles = css`
     cursor: pointer;
   }
   .hold-menu button:hover {
+    background: rgba(127, 127, 127, 0.12);
     background: color-mix(in srgb, var(--primary-text-color) 8%, transparent);
   }
   .hold-menu button[disabled] {

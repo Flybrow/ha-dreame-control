@@ -1,5 +1,6 @@
 """Commandes d'édition : étage vérifié, identifiant de carte enregistrée, droits admin."""
 
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -89,6 +90,68 @@ async def test_history_restore_other_floor_has_its_own_code(hass, client):
     assert msg["error"]["code"] == "other_floor"
 
 
+@pytest.mark.parametrize(
+    ("marked", "map_id", "ok"),
+    [
+        # Ancien instantané (sans marqueur) : l'identifiant en direct (17) est accepté.
+        (False, 17, True),
+        # Nouvel instantané : 17 est une clé d'étage, celle d'un AUTRE étage (refus).
+        (True, 17, False),
+        (True, 3, True),
+        # Sans étage noté : refus (l'étage ne peut pas être vérifié).
+        (False, None, False),
+    ],
+)
+async def test_history_restore_strict_for_new_snapshots(hass, client, marked, map_id, ok):
+    from custom_components.dreame_control.control.history import get_history
+
+    device, sent = _zones_device(True)
+    snapshot = {"id": "abc", "ts": 1.0, "map_id": map_id, "reason": "edit", "data": {"walls": [], "zones": [], "no_mops": []}}
+    if marked:
+        snapshot["floor_key"] = True
+    history = get_history(hass, ENTRY)
+    (await history._load()).append(snapshot)
+    with patch.object(editor_api, "get_coordinator", return_value=SimpleNamespace(device=device)):
+        await client.send_json({"id": 1, "type": "dreame_control/history/restore", "entry_id": ENTRY, "snapshot_id": "abc"})
+        msg = await client.receive_json()
+    if ok:
+        assert msg["success"], msg
+    else:
+        assert msg["error"]["code"] == "other_floor"
+        assert not sent
+
+
+async def test_new_snapshots_are_marked_and_marker_survives_import(hass, client):
+    from custom_components.dreame_control.control.history import get_history
+
+    device, _ = _zones_device(True)
+    with patch.object(editor_api, "get_coordinator", return_value=SimpleNamespace(device=device)):
+        await client.send_json(
+            {"id": 1, "type": "dreame_control/restrictions/save", "entry_id": ENTRY, "map_id": 3, "walls": [], "zones": [[1, 2, 3, 4]], "no_mops": []}
+        )
+        assert (await client.receive_json())["success"]
+        snapshot = (await get_history(hass, ENTRY).async_list())[0]
+        assert snapshot["floor_key"] is True and snapshot["map_id"] == 3
+        data = {"walls": [], "zones": [], "no_mops": []}
+        await client.send_json(
+            {
+                "id": 2,
+                "type": "dreame_control/history/import",
+                "entry_id": ENTRY,
+                "snapshots": [
+                    {"id": "a1", "ts": 5.0, "map_id": 3, "floor_key": True, "reason": "edit", "data": data},
+                    # Étage inconnu : ignoré.
+                    {"id": "a2", "ts": 6.0, "map_id": None, "reason": "edit", "data": data},
+                ],
+            }
+        )
+        msg = await client.receive_json()
+    assert msg["result"] == {"added": 1}
+    imported = {s["id"]: s for s in await get_history(hass, ENTRY).async_list()}
+    assert imported["a1"]["floor_key"] is True
+    assert "a2" not in imported
+
+
 async def test_restrictions_save_refuses_other_floor(hass, client):
     device, _ = _device()
     with patch.object(editor_api, "get_coordinator", return_value=SimpleNamespace(device=device)):
@@ -165,6 +228,8 @@ async def test_map_actions_refused_while_cleaning(hass, client, op):
         {"type": "dreame_control/maps/action", "op": "select", "map_id": 3},
         {"type": "dreame_control/settings/set", "settings": {}},
         {"type": "dreame_control/map_objects/save", "curtains": []},
+        {"type": "dreame_control/rooms/settings", "setting": "hidden_segments", "segments": []},
+        {"type": "dreame_control/map/temporary", "op": "keep"},
         {"type": "dreame_control/migration/plan"},
         {"type": "dreame_control/migration/run"},
     ],
@@ -217,7 +282,7 @@ def _zones_device(accept: bool):
 async def test_restrictions_save_confirmed_only_on_robot_acknowledgement(hass, client, monkeypatch):
     from custom_components.dreame_control.control.history import get_history
 
-    monkeypatch.setattr(editor_api, "ZONES_CONFIRM_TIMEOUT", 0.05)
+    monkeypatch.setattr(editor_api, "CONFIRM_TIMEOUT", 0.05)
     zones = {"walls": [[0, 0, 10, 10]], "zones": [[1, 2, 3, 4]], "no_mops": []}
     for i, accept in enumerate((True, False), 1):
         device, sent = _zones_device(accept)
@@ -268,7 +333,8 @@ async def test_map_objects_save_order_and_result(hass, client):
     assert msg["success"], msg
     assert msg["result"] == {"applied": ["carpets", "furniture", "curtains"]}
     assert [c[0] for c in calls] == ["set_carpet_area", "set_furniture", "set_curtain"]
-    assert calls[0][1:] == ([[0, 0, 10, 10, None]], [])
+    # Identifiant nul → -1 (nouveau tapis) : l'éditeur amont lèverait TypeError sur None.
+    assert calls[0][1:] == ([[0, 0, 10, 10, -1]], [])
     assert calls[1][1] == [[1, 2, 3, 4, 5, 6, 7, 8, 1.5, 9, 10]]
 
 
@@ -509,7 +575,12 @@ async def test_snapshot_of_unsaved_map_restores_on_same_map(hass, client, select
 async def test_rename_map_requires_a_name(hass, client):
     # Sans nom, l'amont effacerait le nom personnalisé de la carte.
     device, calls = _device()
-    device.rename_map = lambda map_id, name: calls.append(("rename", map_id, name))
+
+    def rename_map(map_id, name, cb=None):
+        calls.append(("rename", map_id, name))
+        cb()
+
+    device.rename_map = rename_map
     with patch.object(maps_api, "get_coordinator", return_value=SimpleNamespace(device=device)):
         await client.send_json({"id": 1, "type": "dreame_control/maps/action", "entry_id": ENTRY, "op": "rename", "map_id": 3})
         msg = await client.receive_json()
@@ -517,7 +588,67 @@ async def test_rename_map_requires_a_name(hass, client):
         await client.send_json({"id": 2, "type": "dreame_control/maps/action", "entry_id": ENTRY, "op": "rename", "map_id": 3, "name": "Étage"})
         msg = await client.receive_json()
     assert msg["success"], msg
+    # Envoi asynchrone : confirmé par l'accusé de réception du robot.
+    assert msg["result"] == {"confirmed": True}
     assert calls == [("rename", 3, "Étage")]
+
+
+async def test_room_rename_confirmed_only_on_acknowledgement(hass, client, monkeypatch):
+    monkeypatch.setattr(editor_api, "CONFIRM_TIMEOUT", 0.05)
+    for i, accept in enumerate((True, False), 1):
+        device, calls = _device()
+
+        def set_segment_name(segment, segment_type, name, cb=None, accept=accept, calls=calls):
+            calls.append(("name", segment, segment_type, name))
+            if accept:
+                cb()
+
+        device.set_segment_name = set_segment_name
+        with patch.object(editor_api, "get_coordinator", return_value=SimpleNamespace(device=device)):
+            await client.send_json(
+                {"id": i, "type": "dreame_control/rooms/edit", "entry_id": ENTRY, "op": "rename", "segment": 4, "name": "Bureau", "map_id": 3}
+            )
+            msg = await client.receive_json()
+        assert msg["success"], msg
+        assert msg["result"] == {"confirmed": accept}
+        assert calls == [("name", 4, 0, "Bureau")]
+
+
+async def test_room_rename_unchanged_name_answers_at_once(hass, client, monkeypatch):
+    # Nom identique : l'amont n'envoie rien et n'appelle jamais le rappel ; sans ce cas,
+    # le verrou restait pris pendant tout le délai et la réponse était « non confirmé ».
+    monkeypatch.setattr(editor_api, "CONFIRM_TIMEOUT", 5)
+    device, calls = _device()
+    device.status.current_map.segments = {4: SimpleNamespace(type=0, custom_name="Bureau")}
+    device.set_segment_name = lambda *a, **k: calls.append(("name", *a))
+    with patch.object(editor_api, "get_coordinator", return_value=SimpleNamespace(device=device)):
+        await client.send_json(
+            {"id": 1, "type": "dreame_control/rooms/edit", "entry_id": ENTRY, "op": "rename", "segment": 4, "name": "Bureau", "map_id": 3}
+        )
+        msg = await asyncio.wait_for(client.receive_json(), 1)
+    assert msg["result"] == {"confirmed": True}
+    assert calls == []
+
+
+async def test_room_type_op_removed(hass, client):
+    # L'ancienne opération « type » envoyait un format que l'amont ne comprend pas
+    # (succès annoncé sans effet) : le type passe par l'entité « select » de la pièce.
+    await client.send_json(
+        {"id": 1, "type": "dreame_control/rooms/edit", "entry_id": ENTRY, "op": "type", "segment": 4, "room_type": 2}
+    )
+    msg = await client.receive_json()
+    assert msg["error"]["code"] == "invalid_format"
+
+
+async def test_deleted_carpets_alone_refused(hass, client):
+    # L'amont remplace toute la liste : sans `carpets`, tous les tapis manuels seraient effacés.
+    device, calls = _objects_device()
+    with patch.object(editor_api, "get_coordinator", return_value=SimpleNamespace(device=device)):
+        await client.send_json(
+            {"id": 1, "type": "dreame_control/map_objects/save", "entry_id": ENTRY, "deleted_carpets": [[0, 0, 1, 1]]}
+        )
+        msg = await client.receive_json()
+    assert msg["error"]["code"] == "invalid_format" and not calls
 
 
 def test_robot_id_is_stable_and_salted():
@@ -558,3 +689,92 @@ async def test_setup_control_reads_the_instance_salt(hass):
     ):
         await control.async_setup_control(hass)
     assert hass.data[DATA_ROBOT_SALT] == await instance_id.async_get(hass)
+
+
+def _settings_device():
+    device, calls = _device()
+
+    def recorder(name):
+        return lambda *args: calls.append((name, *args))
+
+    for name in ("set_hidden_segments", "set_floor_material", "set_carpet_type", "set_custom_carpet_cleaning"):
+        setattr(device, name, recorder(name))
+    return device, calls
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        # L'étage (carte enregistrée n° 3, pas la carte en direct 17) est passé à l'amont :
+        # sans lui, ou avec un autre, l'amont ferait changer le robot d'étage.
+        ({"setting": "hidden_segments", "segments": [2, 5]}, ("set_hidden_segments", [2, 5], 3)),
+        ({"setting": "floor_material", "material": {"2": [1, 0]}}, ("set_floor_material", {"2": [1, 0]}, 3)),
+        ({"setting": "carpet_type", "carpet_id": 4, "object_type": 1, "value": 6}, ("set_carpet_type", 4, 1, 6)),
+        ({"setting": "carpet_cleaning", "carpet_id": 4, "object_type": 0, "value": 2}, ("set_custom_carpet_cleaning", 4, 0, 2)),
+    ],
+)
+async def test_room_settings_go_through_the_guards(hass, client, payload, expected):
+    device, calls = _settings_device()
+    with patch.object(editor_api, "get_coordinator", return_value=SimpleNamespace(device=device)):
+        await client.send_json({"id": 1, "type": "dreame_control/rooms/settings", "entry_id": ENTRY, "map_id": 4, **payload})
+        msg = await client.receive_json()
+        assert msg["error"]["code"] == "other_map" and not calls
+        device.device_connected = False
+        await client.send_json({"id": 2, "type": "dreame_control/rooms/settings", "entry_id": ENTRY, "map_id": 3, **payload})
+        msg = await client.receive_json()
+        assert msg["error"]["code"] == "offline" and not calls
+        device.device_connected = True
+        await client.send_json({"id": 3, "type": "dreame_control/rooms/settings", "entry_id": ENTRY, "map_id": 3, **payload})
+        msg = await client.receive_json()
+    assert msg["success"], msg
+    assert calls == [expected]
+
+
+async def test_room_settings_refused_while_another_change_runs(hass, client):
+    from custom_components.dreame_control.control.robot_ops import edit_lock
+
+    device, calls = _settings_device()
+    lock = edit_lock(hass, ENTRY)
+    await lock.acquire()
+    try:
+        with patch.object(editor_api, "get_coordinator", return_value=SimpleNamespace(device=device)):
+            await client.send_json(
+                {"id": 1, "type": "dreame_control/rooms/settings", "entry_id": ENTRY, "setting": "hidden_segments", "segments": []}
+            )
+            msg = await client.receive_json()
+    finally:
+        lock.release()
+    assert msg["error"]["code"] == "busy" and not calls
+
+
+async def test_room_settings_missing_value(hass, client):
+    device, calls = _settings_device()
+    with patch.object(editor_api, "get_coordinator", return_value=SimpleNamespace(device=device)):
+        await client.send_json({"id": 1, "type": "dreame_control/rooms/settings", "entry_id": ENTRY, "setting": "carpet_type", "carpet_id": 4})
+        msg = await client.receive_json()
+    assert msg["error"]["code"] == "invalid_format" and not calls
+
+
+@pytest.mark.parametrize("op", ["keep", "discard"])
+async def test_temporary_map_decision_checked(hass, client, op):
+    device, calls = _device()
+    device.status.has_temporary_map = True
+    response = {"value": [{"code": 0}]}
+    device.save_temporary_map = lambda: calls.append("keep") or response["value"]
+    device.discard_temporary_map = lambda: calls.append("discard") or response["value"]
+    with patch.object(maps_api, "get_coordinator", return_value=SimpleNamespace(device=device)):
+        await client.send_json({"id": 1, "type": "dreame_control/map/temporary", "entry_id": ENTRY, "op": op})
+        msg = await client.receive_json()
+        assert msg["success"], msg
+        assert calls == [op]
+        # Refus du robot : plus annoncé réussi.
+        response["value"] = [{"code": -1}]
+        await client.send_json({"id": 2, "type": "dreame_control/map/temporary", "entry_id": ENTRY, "op": op})
+        msg = await client.receive_json()
+        assert msg["error"]["code"] == "refused"
+        # Plus de nouvelle carte en attente (décidée ailleurs) : refus explicite, rien envoyé.
+        device.status.has_temporary_map = False
+        await client.send_json({"id": 3, "type": "dreame_control/map/temporary", "entry_id": ENTRY, "op": op})
+        msg = await client.receive_json()
+    assert msg["error"]["code"] == "not_found"
+    assert calls == [op, op]

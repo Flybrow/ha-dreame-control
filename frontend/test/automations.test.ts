@@ -5,7 +5,10 @@
 import { describe, expect, it } from "vitest";
 import {
   buildConfig,
+  defaultScheduleName,
+  editableName,
   hasLegacyFloor,
+  schedulesOnFloor,
   hasLegacyWait,
   needsResave,
   isSafeId,
@@ -370,5 +373,31 @@ describe("nextOccurrence", () => {
     const wednesday = nextOccurrence(s({ time: "10:00", days: [2] }), from, "Europe/Paris");
     expect(wednesday?.toISOString()).toBe("2026-03-04T09:00:00.000Z");
     expect(nextOccurrence(s({ days: [] }), from, "Europe/Paris")).toBeUndefined();
+  });
+});
+
+describe("nom par défaut d'une programmation", () => {
+  it("« Robot 10:00 » relu puis heure changée : le nom suit la nouvelle heure", () => {
+    const saved = parseConfig(buildConfig({ ...newSchedule(), name: "", time: "10:00" }, targets, "dreame_control_a", defaultScheduleName("Robot", "10:00")))!;
+    expect(saved.name).toBe("Robot 10:00");
+    const draft = { ...saved, name: editableName(saved, "Robot"), time: "11:00" };
+    expect(buildConfig(draft, targets, "dreame_control_a", defaultScheduleName("Robot", draft.time)).alias).toBe("Robot 11:00");
+  });
+  it("nom choisi par l'utilisateur : gardé", () => {
+    expect(editableName({ ...newSchedule(), name: "Cuisine", time: "10:00" }, "Robot")).toBe("Cuisine");
+    // Nom par défaut d'une autre heure : c'est un choix de l'utilisateur (gardé).
+    expect(editableName({ ...newSchedule(), name: "Robot 09:00", time: "10:00" }, "Robot")).toBe("Robot 09:00");
+  });
+});
+
+describe("schedulesOnFloor", () => {
+  it("pièces et zones de l'étage seulement (pas les nettoyages complets ni les avancées)", () => {
+    const items = [
+      { name: "a", simple: rooms(3) },
+      { name: "b", simple: rooms(5) },
+      { name: "c", simple: { ...newSchedule(), mode: "all" as const, mapId: 3 } },
+      { name: "d" },
+    ];
+    expect(schedulesOnFloor(items, 3).map((i) => i.name)).toEqual(["a"]);
   });
 });

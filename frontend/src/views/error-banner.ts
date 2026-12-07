@@ -7,6 +7,7 @@ import { callVacuum, DOMAIN, vacuumEntityOf, type DeviceInfo } from "../api";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import { icon, mdiAlertCircle, mdiChevronDown, mdiChevronUp } from "../icons";
+import { canResume } from "./vacuum-actions";
 
 interface ErrorInfo {
   code: number;
@@ -72,7 +73,7 @@ export class DcErrorBanner extends LitElement {
     if (description?.startsWith(title)) description = description.slice(title.length).replace(/^[\s.:]+/, "");
     const vacuum = this.device && vacuumEntityOf(this.device);
     // « Reprendre » seulement pour une tâche interrompue : sinon « start » lancerait un nettoyage complet.
-    const resumable = !!vacuum && ["paused", "error"].includes(hass.states[vacuum]?.state ?? "");
+    const resumable = !!vacuum && canResume(hass.states[vacuum]);
     const call = (service: string) => vacuum && callVacuum(hass, service, vacuum).catch(() => undefined);
     const clear = this._entity("button", "clear_warning");
     return html`
@@ -121,6 +122,7 @@ export class DcErrorBanner extends LitElement {
       gap: 8px;
       padding: 10px 12px;
       border: none;
+      background: rgba(219, 68, 55, 0.14);
       background: color-mix(in srgb, var(--error-color, #db4437) 14%, transparent);
       color: var(--primary-text-color);
       font: inherit;
@@ -128,6 +130,7 @@ export class DcErrorBanner extends LitElement {
       cursor: pointer;
     }
     .warning .head {
+      background: rgba(255, 166, 0, 0.14);
       background: color-mix(in srgb, var(--warning-color, #ffa600) 14%, transparent);
     }
     .head > .icon {
@@ -177,6 +180,7 @@ export class DcErrorBanner extends LitElement {
       font-size: 14px;
       font-weight: 500;
       cursor: pointer;
+      background: rgba(127, 127, 127, 0.09);
       background: color-mix(in srgb, var(--primary-text-color) 9%, transparent);
       color: var(--primary-text-color);
     }
