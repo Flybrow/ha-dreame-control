@@ -100,6 +100,27 @@ def check_commit(tag: str, repo: Path) -> str:
     return sha
 
 
+# Fichiers texte : fins de ligne normalisées en LF (certains fichiers amont sont en CRLF ;
+# sans cela, le résultat dépendrait du système et le contrôle CI de la synchro échouerait).
+TEXT_SUFFIXES = {".py", ".json", ".yaml", ".yml", ".md", ".txt"}
+
+
+CRLF = bytes((13, 10))
+LF = bytes((10,))
+
+
+def lf(data: bytes) -> bytes:
+    return data.replace(CRLF, LF)
+
+
+def normalize_line_endings(root: Path) -> None:
+    for path in root.rglob("*"):
+        if path.is_file() and (path.suffix in TEXT_SUFFIXES or path.name.startswith("LICENSE")):
+            data = path.read_bytes()
+            if CRLF in data:
+                path.write_bytes(lf(data))
+
+
 def copy_upstream(src: Path) -> dict:
     found = {item.name for item in src.iterdir() if item.name != "__pycache__"}
     if found != EXPECTED_UPSTREAM:
@@ -118,6 +139,7 @@ def copy_upstream(src: Path) -> dict:
             continue
         target = WORK / item.name
         shutil.copytree(item, target) if item.is_dir() else shutil.copy2(item, target)
+    normalize_line_endings(WORK)
     return json.loads((src / "manifest.json").read_text(encoding="utf-8"))
 
 
@@ -355,7 +377,7 @@ def main() -> None:
             sha = check_commit(tag, Path(tmp) / "upstream")
             upstream_manifest = copy_upstream(src)
             write_flow_base(src)
-            license_text = (Path(tmp) / "upstream" / "LICENSE").read_bytes()
+            license_text = lf((Path(tmp) / "upstream" / "LICENSE").read_bytes())
         patch_const()
         patch_camera()
         patch_init()
