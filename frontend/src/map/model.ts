@@ -10,6 +10,8 @@ export interface RawMap {
   data?: Record<string, number[]> | null;
   empty_map?: boolean;
   map_id?: number;
+  /** Carte enregistrée (étage) dont la carte en direct est issue. */
+  saved_map_id?: number | null;
   frame_id?: number;
   robot_position?: number[] | null;
   charger_position?: number[] | null;
@@ -125,15 +127,30 @@ export const roomOfPixel = (type: number): number => {
   return 0;
 };
 
-/** Rectangle (4 valeurs) ou quadrilatère (8 valeurs) en liste de points mm. */
-const toPolygon = (values: number[]): Polygon => {
+/**
+ * Rectangle (4 valeurs) ou quadrilatère (8 valeurs) en liste de points mm.
+ * `angle` (degrés) : zone en biais, coins tournés autour du centre comme le fait
+ * le backend pour son rendu (Area.to_img).
+ */
+const toPolygon = (values: number[], angle = 0): Polygon => {
   if (values.length >= 8) {
-    return [
+    const points = [
       [values[0], values[1]],
       [values[2], values[3]],
       [values[4], values[5]],
       [values[6], values[7]],
     ];
+    if (!angle) return points;
+    const theta = (-angle * Math.PI) / 180;
+    const cos = Math.cos(theta);
+    const sin = Math.sin(theta);
+    const cx = points.reduce((s, p) => s + p[0], 0) / 4;
+    const cy = points.reduce((s, p) => s + p[1], 0) / 4;
+    return points.map(([x, y]) => {
+      const tx = x - cx;
+      const ty = y - cy;
+      return [tx * cos + ty * sin + cx, -tx * sin + ty * cos + cy];
+    });
   }
   const [x0, y0, x1, y1] = values;
   return [
@@ -168,7 +185,14 @@ export class MapModel {
   /** Pièces terminées pendant le nettoyage en cours (si le robot les signale). */
   readonly completedSegments: number[];
   readonly path: PathLine[];
+  /** Carte en direct (identité du rendu). */
   readonly mapId: number;
+  /** Étage : carte enregistrée dont vient la carte en direct (programmations, éditeur, sauvegardes). */
+  readonly floorId: number;
+  /** Au moins une zone interdite / sans serpillière en biais : le backend ne sait les réécrire que droites. */
+  readonly angledZones: boolean;
+  /** Tapis dessinés en ellipse (même ordre que `carpets`). */
+  readonly carpetEllipses: boolean[];
   readonly frameId: number;
   /** Empreinte des cases : le dessin n'est refait que si elles changent. */
   readonly layersKey: string;
@@ -204,7 +228,9 @@ export class MapModel {
     this.empty = !!raw.empty_map || !size || !raw.data;
     const [left, top, , , width, height, grid, rotation, crop, visibleCrop] = size ?? [0, 0, 0, 0, 1, 1, 50, 0, [0, 0, 0, 0], null];
     // Pièces masquées : ni dessinées, ni cliquables, hors du cadrage.
-    const hiddenRooms = new Set((raw.segments ?? []).filter((seg) => seg[10] === false).map((seg) => Number(seg[0])));
+    // Visibilité : false ou 0 selon la façon dont le backend l'a enregistrée.
+    const isHidden = (seg: unknown[]) => seg[10] === false || seg[10] === 0;
+    const hiddenRooms = new Set((raw.segments ?? []).filter(isHidden).map((seg) => Number(seg[0])));
     this.left = left;
     this.top = top;
     this.width = width;
@@ -218,6 +244,7 @@ export class MapModel {
     // Au moins 1 px par case : au-delà de 3 M cases, 2 px dépasseraient la limite.
     this.scale = Math.max(1, Math.min(6, Math.floor(Math.sqrt(MAX_CANVAS_PIXELS / (this.bounds.w * this.bounds.h)))));
     this.mapId = raw.map_id ?? 0;
+    this.floorId = raw.saved_map_id || raw.map_id || 0;
     this.frameId = raw.frame_id ?? 0;
     this.docked = !!raw.docked;
 
@@ -232,7 +259,8 @@ export class MapModel {
     const cells = new Map<number, number>();
     for (const [key, runs] of Object.entries(raw.data ?? {})) {
       const type = Number(key);
-      const room = roomOfPixel(type);
+      // Carte Wi-Fi : les codes 10 à 14 sont des niveaux de signal, pas des pièces.
+      const room = wifi ? 0 : roomOfPixel(type);
       if (hiddenRooms.has(room)) continue;
       this.layers.set(type, runs);
       if (!room) continue;
@@ -255,7 +283,7 @@ export class MapModel {
         y: Number(seg[2]),
         colorIndex: Number(seg[6] ?? id),
         order: Number(seg[12] ?? 0),
-        hidden: seg[10] === false,
+        hidden: isHidden(seg),
         floorMaterial: Number(seg[8] ?? 0),
         floorDirection: seg[9] == null ? null : Number(seg[9]),
         area: ((cells.get(id) ?? 0) * this.grid * this.grid) / 1e6,
@@ -266,9 +294,12 @@ export class MapModel {
     this.charger = pose(raw.charger_position);
     this.robot = pose(raw.robot_position) ?? (robotAtDock && this.charger ? { ...this.charger } : null);
     this.walls = raw.virtual_walls ?? [];
-    this.noGo = (raw.no_go ?? []).map(toPolygon);
-    this.noMop = (raw.no_mop ?? []).map(toPolygon);
-    this.activeAreas = (raw.active_areas ?? []).map(toPolygon);
+    // Zones : 8 coordonnées puis l'angle (indice 8).
+    const zone = (v: number[]) => toPolygon(v.slice(0, 8), v.length >= 9 ? Number(v[8]) || 0 : 0);
+    this.noGo = (raw.no_go ?? []).map(zone);
+    this.noMop = (raw.no_mop ?? []).map(zone);
+    this.angledZones = [...(raw.no_go ?? []), ...(raw.no_mop ?? [])].some((v) => v.length >= 9 && Number(v[8]) !== 0 && !!v[8]);
+    this.activeAreas = (raw.active_areas ?? []).map((v) => toPolygon(v));
     this.activeSegments = raw.active_segments ?? [];
     this.activePoints = (raw.active_points ?? []).filter((p) => p.length >= 2);
     this.completedSegments = raw.completed_segments ?? [];
@@ -282,6 +313,7 @@ export class MapModel {
       ignoreStatus: o[5] == null ? null : Number(o[5]),
     }));
     this.carpets = raw.carpets ? raw.carpets.map((c) => toPolygon(c.slice(0, 8))) : null;
+    this.carpetEllipses = (raw.carpets ?? []).map((c) => !!c[9]);
     const info = (c: unknown[], objectType: 0 | 1): CarpetInfo | null => {
       if (c.length < 9 || c[8] == null) return null;
       const xs = [0, 2, 4, 6].map((i) => Number(c[i]));
@@ -304,7 +336,7 @@ export class MapModel {
     this.virtualThresholds = raw.virtual_thresholds ?? null;
     this.passableThresholds = raw.passable_thresholds ?? [];
     this.impassableThresholds = raw.impassable_thresholds ?? [];
-    this.ramps = (raw.ramps ?? []).map((r) => toPolygon(r.slice(0, 8)));
+    this.ramps = (raw.ramps ?? []).map(zone);
     this.furnitures = (raw.furnitures ?? []).map((f) => ({
       x: f[0],
       y: f[1],

@@ -45,9 +45,14 @@ export class DreameControlTileCard extends LitElement {
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
-    // Tableau de bord quitté : la fenêtre ouverte depuis la tuile se ferme aussi.
-    this._popup?.close();
-    this._popup = undefined;
+    // Tableau de bord quitté : la fenêtre ouverte depuis la tuile se ferme aussi. Fermeture
+    // différée : une réorganisation du tableau de bord (rotation d'une tablette) déplace
+    // la tuile (retirée puis remise aussitôt), ce qui ne doit pas fermer la fenêtre.
+    requestAnimationFrame(() => {
+      if (this.isConnected) return;
+      this._popup?.close();
+      this._popup = undefined;
+    });
   }
 
   setConfig(config: TileConfig): void {

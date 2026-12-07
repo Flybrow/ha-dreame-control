@@ -18,7 +18,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
 from ..const import LOGGER
-from .devices import DeviceNotFound, get_coordinator
+from .devices import DeviceNotFound, floor_id, get_coordinator, same_floor
 from .history import Restrictions, current_restrictions, get_history
 from .robot_ops import RobotError, backup_map, check_response, map_change
 
@@ -42,7 +42,7 @@ async def _apply(hass: HomeAssistant, entry_id: str, data: Restrictions, reason:
         previous = current_restrictions(device)
         if previous is not None:
             map_data = device.status.current_map
-            await get_history(hass, entry_id).async_add(map_data.map_id if map_data else None, previous, reason)
+            await get_history(hass, entry_id).async_add(floor_id(map_data), previous, reason)
         # Envoi asynchrone côté amont : pas de réponse à vérifier ici.
         await hass.async_add_executor_job(
             device.set_restricted_zone, data["walls"], data["zones"], data["no_mops"]
@@ -67,9 +67,7 @@ def _guard(handler):
     return wrapper
 
 
-def _current_map_id(device):
-    current = device.status.current_map
-    return current.map_id if current is not None else None
+OTHER_MAP = "The map changed while editing: reload it and try again."
 
 
 @websocket_api.websocket_command(
@@ -86,10 +84,9 @@ def _current_map_id(device):
 @_guard
 async def ws_save_restrictions(hass, connection, msg) -> None:
     device = get_coordinator(hass, msg["entry_id"]).device
-    current = _current_map_id(device)
-    if msg.get("map_id") is not None and current is not None and current != msg["map_id"]:
+    if not same_floor(device.status.current_map, msg.get("map_id")):
         # La carte a changé pendant l'édition : ne pas écrire ces zones sur un autre étage.
-        connection.send_error(msg["id"], "other_map", "The map changed while editing: reload it and try again.")
+        connection.send_error(msg["id"], "other_map", OTHER_MAP)
         return
     data = {k: msg[k] for k in ("walls", "zones", "no_mops")}
     await _apply(hass, msg["entry_id"], data, "edit")
@@ -120,10 +117,10 @@ async def ws_history_restore(hass, connection, msg) -> None:
     if snapshot is None:
         connection.send_error(msg["id"], "not_found", "Unknown snapshot")
         return
-    current = _current_map_id(device)
-    if snapshot.get("map_id") is not None and current is not None and current != snapshot["map_id"]:
+    if not same_floor(device.status.current_map, snapshot.get("map_id")):
         # Les zones d'un étage ne doivent pas être écrites sur un autre.
-        connection.send_error(msg["id"], "other_map", "This version belongs to another map: select that map first.")
+        # Code distinct de « other_map » (carte changée pendant l'édition).
+        connection.send_error(msg["id"], "other_floor", "This version belongs to another floor: select that floor on the robot first.")
         return
     await _apply(hass, msg["entry_id"], snapshot["data"], "restore")
     connection.send_result(msg["id"])
@@ -132,7 +129,8 @@ async def ws_history_restore(hass, connection, msg) -> None:
 SNAPSHOT = vol.Schema(
     {
         vol.Required("id"): vol.All(str, vol.Match(r"^[0-9a-f]{1,32}$")),
-        vol.Required("ts"): vol.Coerce(float),
+        # Date finie et plausible : NaN ou une date lointaine fausseraient le tri de l'historique.
+        vol.Required("ts"): vol.All(vol.Coerce(float), vol.Range(min=0, max=4102444800)),
         vol.Required("map_id"): vol.Any(None, int),
         vol.Required("reason"): vol.In(["edit", "restore"]),
         vol.Required("data"): RESTRICTIONS,
@@ -168,6 +166,8 @@ async def ws_history_import(hass, connection, msg) -> None:
         vol.Optional("line"): RECT,
         vol.Optional("name"): str,
         vol.Optional("room_type"): vol.Coerce(int),
+        # Étage sur lequel l'utilisateur a choisi les pièces (absent : anciennes interfaces).
+        vol.Optional("map_id"): vol.Any(None, int),
         # Continuer même si la sauvegarde échoue (confirmé par l'utilisateur).
         vol.Optional("skip_backup", default=False): bool,
     }
@@ -183,9 +183,14 @@ async def ws_rooms_edit(hass, connection, msg) -> None:
     if missing or (op == "merge" and len(msg["segments"]) != 2):
         connection.send_error(msg["id"], "invalid_format", f"Missing or invalid: {', '.join(missing) or 'segments (2 rooms)'}")
         return
+    if not same_floor(device.status.current_map, msg.get("map_id")):
+        # Les numéros de pièce sont propres à chaque étage : ne pas fusionner ceux d'un autre.
+        connection.send_error(msg["id"], "other_map", OTHER_MAP)
+        return
     async with map_change(hass, msg["entry_id"], device):
-        map_data = device.status.current_map
-        map_id = map_data.map_id if map_data else None
+        # Identifiant de la carte enregistrée : celui qu'attendent fusion, division, type et
+        # sauvegarde (avec celui de la carte en direct, l'amont lève « carte introuvable »).
+        map_id = floor_id(device.status.current_map)
 
         # Les modifications de structure passent d'abord par une sauvegarde du robot.
         if op in ("merge", "split") and device.capability.backup_map and not msg["skip_backup"]:

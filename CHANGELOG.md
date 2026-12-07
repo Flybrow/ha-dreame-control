@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- **Important fixes**
+  - Room or zone schedules: they compared the wrong map identifier (live map instead of the floor) and never ran. A schedule saved with the old identifier is flagged in Schedules, with a "Save again" button (nothing changes without your click).
+  - Room merge and split: the wrong map identifier was sent to the robot (likely failure on a single floor).
+  - Several floors: editing a schedule of another floor no longer moves it to the displayed floor; "Run" refuses a schedule of another floor; room names no longer mixed between floors; merge or split refused if the floor changed while editing.
+  - Robot backup before a change: an old "success" is no longer taken for the new one, a brief success is no longer missed. The backup only counts as done on real proof (otherwise you choose to go on without it); restore always preceded by a backup whatever the floor; deletion, restore and mapping refused while cleaning; clearer deletion and mapping confirmations (cannot be undone, recovery versions lost).
+  - Backup import: updates without overwriting changes made in HA, without duplicates, ignores a suction level the robot does not know.
+  - History version of another floor: clear message. Changed wear threshold applied immediately. Long press on a preview map (recovery, history): no more action sent to the robot; on the Wi-Fi map only "The Wi-Fi router is here" is offered.
+  - The "auto empty not performed (Do not disturb)" notification no longer comes back at every Home Assistant start.
+- **Map**: angled zones shown with their angle (warning before saving, the robot only accepts straight zones); oval carpets; Wi-Fi map without fake rooms; pinch also pans; reliable two-finger gesture in cooperative mode; cooperative mode correct on a landscape iPad; map no longer stays blank if the iPhone refuses a canvas; animation resumes correctly when coming back to the page.
+- **Interface**: unsaved changes also reported when closing the pop-up or switching robots; Schedules read-only for non-admins; readable error messages; sensor units respected; user wear threshold used everywhere; history without wrong "Interrupted"; rooms selectable with the keyboard (room list); accessibility (roles, labels, keyboard menu).
+- **Server**: safer switch from Dreame Vacuum (resume kept after a partial failure, no double run, aliases and Assist exposure kept, only user-disabled entities stay disabled); sidebar panel removed when there is no device left; Assist: room names containing "and", sentences removed without a device; notifications separated by type; inactive leftovers of the paid card removed.
+- **Translations**: setup wizard translated into German, Spanish, Italian and Dutch; German formal, Spanish informal; unused keys removed.
+- **Quality**: Home Assistant 2026.10 minimum (tested version); interface tests (Vitest), interface ↔ server contract test, static analysis (ruff), tests on the minimum HA version in CI, full check script, read-only post-update check, English README screenshots.
+
 ## 1.0.0 — 2026-12-06
 
 First stable release. Everything below was added or fixed since the 0.9.0 beta.

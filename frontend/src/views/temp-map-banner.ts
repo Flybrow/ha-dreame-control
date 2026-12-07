@@ -28,7 +28,7 @@ export class DcTempMapBanner extends LitElement {
     try {
       await callDreame(this.hass, service, vacuum);
     } catch (err) {
-      this._error = this._t("error_prefix", { error: errorText(err) });
+      this._error = this._t("error_prefix", { error: errorText(err, this.hass) });
     } finally {
       this._busy = false;
     }

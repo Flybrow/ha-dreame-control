@@ -1,0 +1,24 @@
+{
+  "config": {
+    "step": {
+      "start": {
+        "title": "Dreame Control",
+        "description": "Es wurde eine vorhandene Dreame-Vacuum-Integration gefunden. Sie können ihr Gerät und ihre Zugangsdaten übernehmen oder sich mit einem Konto anmelden.",
+        "menu_options": {
+          "import_tasshack": "Aus Dreame Vacuum importieren",
+          "account": "Mit einem Konto anmelden"
+        }
+      },
+      "import_tasshack": {
+        "title": "Aus Dreame Vacuum importieren",
+        "description": "Wählen Sie das zu importierende Gerät. Dreame Vacuum bleibt unverändert.",
+        "data": {
+          "source_entry": "Gerät"
+        }
+      }
+    },
+    "abort": {
+      "nothing_to_import": "Kein Dreame-Vacuum-Gerät mehr zum Importieren vorhanden."
+    }
+  }
+}

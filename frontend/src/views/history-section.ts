@@ -3,7 +3,7 @@
 
 import { html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
-import { errorText, fetchHistoryMap, roomNamesOf } from "../api";
+import { errorText, fetchHistoryMap, roomNamesFor } from "../api";
 import type { StringKey } from "../i18n";
 import { MapModel } from "../map/model";
 import { formatDateTime } from "./format";
@@ -29,6 +29,7 @@ const STATUS_KEYS: Record<string, StringKey> = {
 
 @customElement("dc-history-section")
 export class DcHistorySection extends SectionBase {
+  /** Nettoyage affiché, repéré par sa date (sa position change à chaque nouveau nettoyage). */
   @state() private _selected?: number;
   @state() private _override?: MapState["override"];
   @state() private _error?: string;
@@ -58,22 +59,25 @@ export class DcHistorySection extends SectionBase {
 
   private async _open(entry: Entry): Promise<void> {
     if (!this.hass || !this.device) return;
-    if (this._selected === entry.index) {
+    if (this._selected === entry.timestamp) {
       this.onOverrideClose();
       return;
     }
-    this._selected = entry.index;
+    this._selected = entry.timestamp;
     this._loading = true;
     this._error = undefined;
     try {
       const ev = await fetchHistoryMap(this.hass, this.device.entry_id, entry.index, entry.timestamp);
-      if (this._selected !== entry.index) return;
-      this._override = { model: new MapModel(ev.map, { ...ev.names, ...roomNamesOf(this.vacuum) }), label: `${this._status(entry.status)} · ${this._date(entry.timestamp)}` };
+      if (this._selected !== entry.timestamp) return;
+      // Noms du serveur d'abord ; ceux de l'aspirateur (carte sélectionnée) en repli.
+      this._override = { model: new MapModel(ev.map, roomNamesFor(ev.map, ev.names, this.vacuum)), label: `${this._status(entry.status)} · ${this._date(entry.timestamp)}` };
     } catch (err) {
+      // Requête périmée (autre nettoyage choisi entre-temps) : la nouvelle sélection reste.
+      if (this._selected !== entry.timestamp) return;
       this._error = this.t("error_prefix", { error: errorText(err, this.hass) });
       this._selected = undefined;
     } finally {
-      this._loading = false;
+      if (this._selected === entry.timestamp || this._selected === undefined) this._loading = false;
     }
   }
 
@@ -86,10 +90,10 @@ export class DcHistorySection extends SectionBase {
       <div class="list">
         ${entries.map(
           (e) => html`<div
-            class="item clickable ${this._selected === e.index ? "active" : ""}"
+            class="item clickable ${this._selected === e.timestamp ? "active" : ""}"
             role="button"
             tabindex="0"
-            aria-pressed=${this._selected === e.index ? "true" : "false"}
+            aria-pressed=${this._selected === e.timestamp ? "true" : "false"}
             @click=${() => this._open(e)}
             @keydown=${onActivateKey(() => this._open(e))}
           >
@@ -97,9 +101,11 @@ export class DcHistorySection extends SectionBase {
               <div class="title">${this._date(e.timestamp)}</div>
               <div class="sub">${this._status(e.status)} · ${e.duration} · ${e.area}</div>
             </div>
-            ${this._selected === e.index && this._loading
+            ${this._selected === e.timestamp && this._loading
               ? html`<span class="hint">…</span>`
-              : html`<span class="badge ${e.completed ? "" : "warn"}">${e.completed ? this.t("completed") : this.t("interrupted")}</span>`}
+              : e.completed === undefined
+                ? nothing
+                : html`<span class="badge ${e.completed ? "" : "warn"}">${e.completed ? this.t("completed") : this.t("interrupted")}</span>`}
           </div>`,
         )}
       </div>

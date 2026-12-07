@@ -5,8 +5,12 @@
 - Restaurer, renommer, supprimer, choisir une carte, cartographie rapide :
   robot joignable, une action à la fois, réponse du robot vérifiée (robot_ops).
 - Restauration : sauvegarde de la carte actuelle d'abord, quand le modèle le
-  permet (la version visée est retrouvée par son fichier, pas par son numéro,
-  qui se décale quand le robot ajoute la sauvegarde).
+  permet, quel que soit l'étage (l'amont bascule de toute façon sur la carte
+  restaurée) ; la version visée est retrouvée par son fichier, pas par son
+  numéro, qui se décale quand le robot ajoute la sauvegarde.
+- Suppression et cartographie rapide : pas de sauvegarde (les versions de
+  récupération sont rattachées à la carte supprimée ou remplacée, elles
+  disparaissent avec elle) ; l'interface prévient que c'est irréversible.
 """
 
 from __future__ import annotations
@@ -28,6 +32,9 @@ from .robot_ops import RobotError, backup_map, check_response, map_change
 CHECKED_ACTIONS = {"restore": "restore map", "delete": "delete map", "select": "select map"}
 # Paramètres obligatoires par action.
 REQUIRED = {"restore": ("index",), "rename": ("map_id",), "delete": ("map_id",), "select": ("map_id",)}
+# Actions qui effacent ou remplacent une carte : refusées d'avance pendant un nettoyage
+# (l'amont les refuse aussi, mais après la sauvegarde, qui peut changer l'étage actif).
+NOT_WHILE_RUNNING = ("restore", "delete", "fast_mapping")
 
 
 def register(hass: HomeAssistant) -> None:
@@ -116,7 +123,7 @@ async def ws_recovery_map(hass, connection, msg) -> None:
         vol.Optional("map_id"): int,
         vol.Optional("index"): vol.All(int, vol.Range(min=1)),
         vol.Optional("name"): str,
-        # Continuer même si la sauvegarde avant restauration échoue (confirmé par l'utilisateur).
+        # Continuer même si la sauvegarde préalable échoue (confirmé par l'utilisateur).
         vol.Optional("skip_backup", default=False): bool,
     }
 )
@@ -131,11 +138,14 @@ async def ws_maps_action(hass, connection, msg) -> None:
     if missing:
         connection.send_error(msg["id"], "invalid_format", f"Missing: {', '.join(missing)}")
         return
+    if op in NOT_WHILE_RUNNING and device.status.started:
+        connection.send_error(msg["id"], "running", "Not available while the robot is cleaning")
+        return
     calls = {
         "rename": lambda: device.rename_map(msg["map_id"], msg.get("name", "")),
         "delete": lambda: device.delete_map(msg["map_id"]),
         "select": lambda: device.set_selected_map(msg["map_id"]),
-        "fast_mapping": device.start_fast_mapping,
+        "fast_mapping": lambda: device.start_fast_mapping(),
     }
     try:
         async with map_change(hass, msg["entry_id"], device):
@@ -161,7 +171,11 @@ def _recovery_list(device, map_id) -> list:
 
 
 async def _restore(hass: HomeAssistant, device, msg: dict[str, Any]):
-    """Restaure une version de récupération, après sauvegarde de la carte actuelle si possible."""
+    """Restaure une version de récupération, après sauvegarde de la carte actuelle si possible.
+
+    Sauvegarde quel que soit l'étage : l'amont (restore_map_from_file) bascule de toute
+    façon le robot sur la carte restaurée.
+    """
     map_id = msg.get("map_id")
     if map_id is None and device.status.selected_map:
         map_id = device.status.selected_map.map_id
@@ -171,12 +185,18 @@ async def _restore(hass: HomeAssistant, device, msg: dict[str, Any]):
         if index > len(versions):
             raise RobotError("not_found", "Unknown recovery map")
         target = versions[index - 1].object_name
+        # La sauvegarde attend elle-même que la liste soit relue (preuve par l'état).
         await backup_map(hass, device, map_id)
-        # La sauvegarde a pu décaler les numéros, voire remplacer la version visée.
-        names = [info.object_name for info in _recovery_list(device, map_id)]
-        if target not in names:
-            raise RobotError("recovery_gone", "The robot replaced this version with the new backup")
-        index = names.index(target) + 1
+
+        def restore():
+            # Nom → numéro résolu juste avant la restauration, dans la même tâche : une
+            # relecture de la liste entre les deux ne peut pas faire viser une autre version.
+            names = [info.object_name for info in _recovery_list(device, map_id)]
+            if target not in names:
+                raise RobotError("recovery_gone", "The robot replaced this version with the new backup")
+            return device.restore_map(names.index(target) + 1, map_id)
+
+        return await hass.async_add_executor_job(restore)
     return await hass.async_add_executor_job(device.restore_map, index, map_id)
 
 

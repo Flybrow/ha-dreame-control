@@ -20,8 +20,15 @@ export class DcPopup extends LitElement {
     // Échap dans une boîte de dialogue HA ouverte par-dessus : c'est elle qui se ferme.
     const active = document.activeElement;
     if (!ev.composedPath().includes(this) && active && active !== document.body) return;
-    this.close();
+    this._requestClose();
   };
+
+  /** Fermeture demandée par l'utilisateur : modifications non enregistrées confirmées d'abord. */
+  private _requestClose(): void {
+    const view = this.renderRoot.querySelector<HTMLElement & { confirmLeave(): boolean }>("dc-console-view");
+    if (view && !view.confirmLeave()) return;
+    this.close();
+  }
 
   /** Élément qui avait le focus avant l'ouverture (rendu à la fermeture). */
   private _opener: Element | null = null;
@@ -57,10 +64,10 @@ export class DcPopup extends LitElement {
 
   render() {
     return html`
-      <div class="backdrop" @click=${() => this.close()}></div>
+      <div class="backdrop" @click=${() => this._requestClose()}></div>
       <div class="dialog" role="dialog" aria-modal="true" aria-label=${this.heading}>
         <div class="head">
-          <button class="close" title=${localize(this.hass, "close")} @click=${() => this.close()}>${icon(mdiClose)}</button>
+          <button class="close" title=${localize(this.hass, "close")} @click=${() => this._requestClose()}>${icon(mdiClose)}</button>
           <div class="title">${this.heading}</div>
         </div>
         <dc-console-view .hass=${this.hass} .device=${this.device}></dc-console-view>

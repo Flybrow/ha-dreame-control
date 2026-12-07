@@ -3,7 +3,7 @@
 
 import { LitElement, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { DOMAIN, errorText, type DeviceInfo } from "../api";
+import { DOMAIN, errorText, forgetWearThreshold, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import { sectionStyles } from "./styles";
@@ -38,11 +38,12 @@ export class DcNotificationsCard extends LitElement {
 
   connectedCallback(): void {
     super.connectedCallback();
+    this._load().catch((err) => (this._error = errorText(err, this.hass)));
+  }
+
+  private async _load(): Promise<void> {
     if (!this.hass || !this.device) return;
-    this.hass
-      .callWS<Payload>({ type: `${DOMAIN}/settings/get`, entry_id: this.device.entry_id })
-      .then((d) => (this._data = d))
-      .catch((err) => (this._error = errorText(err, this.hass)));
+    this._data = await this.hass.callWS<Payload>({ type: `${DOMAIN}/settings/get`, entry_id: this.device.entry_id });
   }
 
   private async _set(patch: Partial<NotifySettings>): Promise<void> {
@@ -52,13 +53,19 @@ export class DcNotificationsCard extends LitElement {
     this._data = { ...previous, settings };
     try {
       const saved = await this.hass.callWS<NotifySettings>({ type: `${DOMAIN}/settings/set`, entry_id: this.device.entry_id, settings });
+      forgetWearThreshold(this.device.entry_id);
       // Valeurs réellement enregistrées par le serveur.
       if (saved && this._data) this._data = { ...this._data, settings: { ...this._data.settings, ...saved } };
       this._error = undefined;
     } catch (err) {
-      // Refusé : l'affichage revient à l'état enregistré.
-      this._data = previous;
+      // Refusé : l'affichage reprend l'état réellement enregistré (relu au serveur ; un
+      // retour à « previous » effacerait un autre changement envoyé entre-temps avec succès).
       this._error = errorText(err, this.hass);
+      try {
+        await this._load();
+      } catch {
+        this._data = previous;
+      }
       this.requestUpdate();
     }
   }

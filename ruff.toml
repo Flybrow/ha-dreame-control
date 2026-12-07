@@ -1,0 +1,13 @@
+# Analyse statique du code propre au projet. Le code amont (généré par
+# scripts/sync_upstream.py depuis Tasshack/dreame-vacuum) n'est pas analysé.
+target-version = "py313"
+include = [
+  "custom_components/dreame_control/control/**/*.py",
+  "custom_components/dreame_control/config_flow.py",
+  "scripts/**/*.py",
+  "tests/**/*.py",
+]
+
+[lint]
+# Erreurs réelles : noms non définis, imports inutiles, pièges courants, asyncio.
+select = ["F", "E9", "B", "ASYNC", "RUF006"]

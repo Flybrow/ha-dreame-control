@@ -60,7 +60,8 @@ ANSWERS = {
 
 def _norm(text: str) -> str:
     text = unicodedata.normalize("NFD", text.lower())
-    text = re.sub(r"[^a-z0-9 ]", " ", "".join(c for c in text if unicodedata.category(c) != "Mn"))
+    # Lettres de toutes les écritures gardées (un nom de pièce non latin ne devient pas vide).
+    text = re.sub(r"[\W_]", " ", "".join(c for c in text if unicodedata.category(c) != "Mn"))
     return re.sub(r"\s+", " ", text).strip()
 
 
@@ -96,7 +97,9 @@ def _selected_rooms(attributes) -> dict[str, tuple[int, str]]:
     return {_norm(r["name"]): (r["id"], r["name"]) for r in rooms or [] if r.get("name")}
 
 
-def _parse_rooms(text: str) -> tuple[list[str], int]:
+def _parse_rooms(text: str, split: bool = True) -> tuple[list[str], int]:
+    """Pièces nommées et nombre de passages. `split=False` : la phrase entière est une
+    seule pièce (« Salle de bain et WC » peut être le nom d'une pièce)."""
     words = _norm(text)
     repeats = 1
     match = re.search(r"\b(\w+) fois\b|\b(\w+) times\b|\btwice\b", words)
@@ -104,9 +107,18 @@ def _parse_rooms(text: str) -> tuple[list[str], int]:
         word = match.group(1) or match.group(2) or "twice"
         repeats = REPEATS.get(word, 1)
         words = words[: match.start()].strip()
-    parts = [p.strip() for p in re.split(r"\b(?:et|and|puis|then)\b|,", words) if p.strip()]
+    parts = [p.strip() for p in re.split(r"\b(?:et|and|puis|then)\b|,", words) if p.strip()] if split else [words]
     cleaned = [re.sub(r"^(la|le|les|l|the|dans)\s+", "", p) for p in parts]
-    return cleaned, repeats
+    return [c for c in cleaned if c], repeats
+
+
+def _match_rooms(by_name: dict[str, tuple[int, str]], candidates: list[tuple[list[str], int]]):
+    """Première lecture de la phrase dont toutes les pièces existent : (pièces, passages)."""
+    for names, repeats in candidates:
+        found = [by_name[n] for n in names if n in by_name]
+        if found and len(found) == len(names):
+            return found, repeats
+    return None
 
 
 def async_setup_assist(hass: HomeAssistant) -> CALLBACK_TYPE | None:
@@ -127,16 +139,17 @@ def async_setup_assist(hass: HomeAssistant) -> CALLBACK_TYPE | None:
     async def on_rooms(user_input, result) -> str | None:
         answers = ANSWERS[_lang(user_input)]
         text = str(result.entities["rooms"].value) if "rooms" in result.entities else ""
-        names, repeats = _parse_rooms(text)
         vacuums = _vacuums(hass)
         if not vacuums:
             return answers["none"]
+        # D'abord la phrase entière comme une seule pièce, puis découpée (« et », « puis »…).
+        candidates = [_parse_rooms(text, split=False), _parse_rooms(text)]
         for vacuum in vacuums:
             state = hass.states.get(vacuum)
             # Noms traduits par l'intégration (attribut « rooms » de l'aspirateur).
-            by_name = _selected_rooms(state.attributes) if state else {}
-            found = [by_name[n] for n in names if n in by_name]
-            if found and len(found) == len(names):
+            match = _match_rooms(_selected_rooms(state.attributes) if state else {}, candidates)
+            if match:
+                found, repeats = match
                 data = {"entity_id": vacuum, "segments": [i for i, _ in found], "repeats": repeats}
                 reply = answers["rooms"].format(rooms=", ".join(n for _, n in found))
                 return await call(answers, DOMAIN, "vacuum_clean_segment", data, reply)

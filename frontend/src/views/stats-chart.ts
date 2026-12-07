@@ -22,6 +22,20 @@ const METRICS: Array<{ key: Metric; label: StringKey; unit: string; scale: numbe
 
 @customElement("dc-stats-chart")
 export class DcStatsChart extends LitElement {
+  /**
+   * Unité affichée : celle du capteur pour les surfaces (m² ou ft² selon l'utilisateur,
+   * statistiques enregistrées dans cette unité) ; heures traduites pour les durées
+   * (statistiques demandées en minutes).
+   */
+  private _unit(metric: (typeof METRICS)[number]): string {
+    if (metric.key === "total_cleaned_area") {
+      const id = this.device?.entities.sensor?.total_cleaned_area;
+      return (id && this.hass?.states[id]?.attributes.unit_of_measurement) || metric.unit;
+    }
+    if (metric.key === "total_cleaning_time") return this._t("unit_hours");
+    return metric.unit;
+  }
+
   @property({ attribute: false }) hass?: HomeAssistant;
   @property({ attribute: false }) device?: DeviceInfo;
 
@@ -109,6 +123,7 @@ export class DcStatsChart extends LitElement {
 
   private _chart(points: Point[]) {
     const metric = METRICS.find((m) => m.key === this._metric)!;
+    const unit = this._unit(metric);
     const values = points.map((p) => p.change * metric.scale);
     const max = Math.max(1, ...values);
     const total = values.reduce((a, b) => a + b, 0);
@@ -117,12 +132,12 @@ export class DcStatsChart extends LitElement {
     const bw = w / Math.max(points.length, 1);
     const fmt = (v: number) => (metric.key === "total_cleaning_time" ? v.toFixed(1) : String(Math.round(v)));
     return html`
-      <div class="total">${fmt(total)} ${metric.unit} · ${this._t(this._period === "week" ? "last_12_weeks" : "last_12_months")}</div>
-      <svg viewBox="0 0 ${w} ${h + 18}" class="chart" role="img" aria-label="${this._t(metric.label)} · ${fmt(total)} ${metric.unit}">
+      <div class="total">${fmt(total)} ${unit} · ${this._t(this._period === "week" ? "last_12_weeks" : "last_12_months")}</div>
+      <svg viewBox="0 0 ${w} ${h + 18}" class="chart" role="img" aria-label="${this._t(metric.label)} · ${fmt(total)} ${unit}">
         ${values.map((v, i) => {
           const bh = (v / max) * h;
           return svg`<g>
-            <rect x=${i * bw + 3} y=${h - bh} width=${bw - 6} height=${Math.max(bh, 1)} rx="3" class="bar"><title>${this._label(points[i].start)} : ${fmt(v)} ${metric.unit}</title></rect>
+            <rect x=${i * bw + 3} y=${h - bh} width=${bw - 6} height=${Math.max(bh, 1)} rx="3" class="bar"><title>${this._label(points[i].start)} : ${fmt(v)} ${unit}</title></rect>
             ${i % 2 === 0 || points.length <= 6 ? svg`<text x=${i * bw + bw / 2} y=${h + 13} class="axis">${this._label(points[i].start)}</text>` : nothing}
           </g>`;
         })}

@@ -67,6 +67,13 @@ export class DreameControlCard extends LitElement {
       : { columns: 6, rows: variant === "map" ? 4 : 5, min_columns: 3, min_rows: 3 };
   }
 
+  /** Changement de robot : modifications non enregistrées confirmées d'abord. */
+  private _chooseRobot(entryId: string): void {
+    const view = this.renderRoot.querySelector<HTMLElement & { confirmLeave(): boolean }>("dc-vacuum-view");
+    if (view && !view.confirmLeave()) return;
+    this._choice.choose(entryId);
+  }
+
   render() {
     const config = this._config;
     const devices = this._devices ?? [];
@@ -84,7 +91,7 @@ export class DreameControlCard extends LitElement {
                   role="tab"
                   aria-selected=${d === device}
                   class=${d === device ? "on" : ""}
-                  @click=${() => this._choice.choose(d.entry_id)}
+                  @click=${() => this._chooseRobot(d.entry_id)}
                 >
                   ${icon(mdiRobotVacuum, 18)}<span>${d.name}</span>
                 </button>`,

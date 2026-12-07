@@ -9,7 +9,7 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
-from ..const import CONF_ICON_SET
+from ..const import CONF_ICON_SET, LOGGER
 from . import editor_api, maps_api, migration
 from .const import DATA_STREAMS
 from .devices import DeviceNotFound, describe_devices, get_coordinator
@@ -67,6 +67,13 @@ def ws_subscribe_map(hass: HomeAssistant, connection: websocket_api.ActiveConnec
 
     streams: dict[str, set] = hass.data.setdefault(DATA_STREAMS, {})
 
+    try:
+        unsubscribe = async_subscribe(hass, msg["entry_id"], coordinator, msg["map_index"], icon_set, send)
+    except Exception as err:  # noqa: BLE001 - carte illisible : le client réessaiera
+        LOGGER.warning("Dreame Control : abonnement à la carte impossible : %s", err)
+        connection.send_error(msg_id, "failed", str(err) or type(err).__name__)
+        return
+
     @callback
     def stop() -> None:
         unsubscribe()
@@ -75,7 +82,6 @@ def ws_subscribe_map(hass: HomeAssistant, connection: websocket_api.ActiveConnec
     streams.setdefault(msg["entry_id"], set()).add(reload)
     connection.subscriptions[msg_id] = stop
     connection.send_result(msg_id)
-    unsubscribe = async_subscribe(hass, msg["entry_id"], coordinator, msg["map_index"], icon_set, send)
 
 
 @websocket_api.websocket_command(

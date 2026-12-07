@@ -724,17 +724,8 @@ class DreameVacuumFlowHandler(ConfigFlow, domain=DOMAIN):
                 options=self.options,
             )
 
-        from .const import DVC
-
-        return self.async_show_form(
-            step_id="dvc",
-            data_schema=vol.Schema({vol.Optional(CONF_DVC_KEY): str}),
-            description_placeholders={
-                "text": f'<center><a href="https://dvc.tasshack.com"><img src="data:image/png;base64,{DVC}"/></a></center>',
-                "url": "https://dvc.tasshack.com/get-dvc#get",
-            },
-            errors={},
-        )
+        # Carte payante non reprise : pas de formulaire de clé.
+        return await self.async_step_dvc({})
 
     def extract_info(self, device_info: dict[str, Any]) -> None:
         """Extract the device info."""

@@ -26,13 +26,12 @@ RELOAD = '{"reload":true}'
 
 
 class _Client:
-    """Un abonné : sa fonction d'envoi et s'il a déjà reçu les icônes."""
+    """Un abonné : sa fonction d'envoi."""
 
-    __slots__ = ("send", "has_resources")
+    __slots__ = ("send",)
 
     def __init__(self, send: Send) -> None:
         self.send = send
-        self.has_resources = False
 
 
 @callback
@@ -73,12 +72,19 @@ class MapStream:
     def add(self, send: Send) -> CALLBACK_TYPE:
         client = _Client(send)
         self._clients.append(client)
-        if len(self._clients) == 1:
-            self._start()
-        else:
-            # Le nouveau venu doit recevoir la carte tout de suite, avec les icônes.
-            self._signature = None
-            self._on_update()
+        try:
+            if len(self._clients) == 1:
+                self._start()
+            else:
+                # Le nouveau venu doit recevoir la carte tout de suite.
+                self._signature = None
+                self._on_update()
+        except Exception:
+            # Abonnement raté : pas de client fantôme ni d'écouteur oublié.
+            self._clients.remove(client)
+            if not self._clients:
+                self.stop()
+            raise
 
         @callback
         def remove() -> None:
@@ -149,6 +155,8 @@ class MapStream:
         self._hass.async_create_task(self._render())
 
     async def _render(self) -> None:
+        # hass.async_create_task démarre la tâche immédiatement : ce drapeau est posé avant
+        # qu'un second abonné du même tour de boucle n'appelle _on_update (vérifié par test).
         self._rendering = True
         try:
             while self._clients:
@@ -157,12 +165,8 @@ class MapStream:
                 map_data = self._map_data()
                 if device is None or map_data is None:
                     return
-                # Icônes incluses seulement si un client ne les a pas encore.
-                include_resources = any(not c.has_resources for c in self._clients)
-                payload = await self._hass.async_add_executor_job(self._build, device, map_data, include_resources)
+                payload = await self._hass.async_add_executor_job(self._build, device, map_data)
                 for client in list(self._clients):
-                    if include_resources:
-                        client.has_resources = True
                     client.send(payload)
                 if not self._pending:
                     return
@@ -171,12 +175,14 @@ class MapStream:
         finally:
             self._rendering = False
 
-    def _build(self, device, map_data, include_resources: bool) -> str:
+    def _build(self, device, map_data) -> str:
+        # Sans les icônes de la carte (resources) : l'interface ne s'en sert pas, et elles
+        # pèsent lourd à chaque nouvel abonné.
         return build_payload(
             device,
             device.get_map_for_render(map_data),
             self._icon_set,
-            include_resources,
+            False,
             device.status.robot_status,
             device.status.station_status,
         )

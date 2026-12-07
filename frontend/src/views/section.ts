@@ -68,14 +68,24 @@ export abstract class SectionBase extends LitElement {
   onShapeDelete(_shape: Shape): void {}
   onOverrideClose(): void {}
 
-  /** Prévient la vue quand l'état de carte voulu change. */
-  protected updated(): void {
+  /**
+   * État de carte stable : le même objet tant que rien n'a changé (formes, sélection…),
+   * pour que la carte ne soit pas redessinée à chaque rendu de la vue.
+   */
+  stableMapState(): MapState {
     const state = this.mapState();
     const prev = this._lastState;
     if (prev && sameShapes(prev.shapes, state.shapes) && prev.selected === state.selected && prev.hideRestrictions === state.hideRestrictions && prev.override === state.override) {
-      return;
+      return prev;
     }
     this._lastState = state;
+    return state;
+  }
+
+  /** Prévient la vue quand l'état de carte voulu change. */
+  protected updated(): void {
+    const prev = this._lastState;
+    if (this.stableMapState() === prev) return;
     this.dispatchEvent(new CustomEvent("map-state-changed", { bubbles: true, composed: true }));
   }
 }

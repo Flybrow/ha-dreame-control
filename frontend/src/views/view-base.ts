@@ -3,7 +3,7 @@
 
 import { LitElement, css, html, nothing } from "lit";
 import { property, query, state } from "lit/decorators.js";
-import { callDreame, errorText, isAdmin, roomNamesOf, subscribeMap, vacuumEntityOf, type DeviceInfo, type MapEvent } from "../api";
+import { callDreame, errorText, isAdmin, roomNamesFor, subscribeMap, vacuumEntityOf, type DeviceInfo, type MapEvent } from "../api";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import {
@@ -122,6 +122,8 @@ export abstract class ViewBase extends LitElement {
     super.connectedCallback();
     document.addEventListener("visibilitychange", this._onVisibility);
     this._subscribe();
+    // Ouvert dans un onglet déjà caché : aucun « visibilitychange » ne viendra, on arme la pause.
+    if (document.hidden) this._onVisibility();
   }
 
   disconnectedCallback(): void {
@@ -150,9 +152,13 @@ export abstract class ViewBase extends LitElement {
     }
   }
 
-  protected updated(): void {
+  protected updated(changed: Map<string, unknown>): void {
     // Les sections ont besoin de la carte (centre de la vue pour les nouvelles formes).
     if (this._map !== this._mapView) this._mapView = this._map;
+    // Menu d'appui long ouvert : focus sur la première action (clavier, lecteurs d'écran).
+    if (changed.has("_hold") && this._hold) {
+      this.renderRoot.querySelector<HTMLButtonElement>(".hold-menu button:not([disabled])")?.focus();
+    }
   }
 
   // --- Données --------------------------------------------------------------
@@ -179,9 +185,17 @@ export abstract class ViewBase extends LitElement {
    */
   protected _goSection(section: Section): boolean {
     if (section === this._currentSection) return true;
-    if (this._sectionEl?.isDirty() && !confirm(this._t("unsaved_confirm"))) return false;
+    if (!this.confirmLeave()) return false;
     this._section = section;
     return true;
+  }
+
+  /**
+   * Quitter la section affichée (onglet, robot, fenêtre fermée) : si elle a des
+   * modifications non enregistrées, l'utilisateur confirme d'abord.
+   */
+  confirmLeave(): boolean {
+    return !this._sectionEl?.isDirty() || confirm(this._t("unsaved_confirm"));
   }
 
   /** Ouvre un onglet puis agit sur sa section (une fois affichée). */
@@ -271,7 +285,7 @@ export abstract class ViewBase extends LitElement {
       if ((ev as { reload?: boolean }).reload) return this._onReady();
       this._error = false;
       this._retryDelay = RETRY_MIN;
-      this._model = new MapModel(ev.map, { ...ev.names, ...roomNamesOf(this._vacuum) }, this._vacuum?.state === "docked");
+      this._model = new MapModel(ev.map, roomNamesFor(ev.map, ev.names, this._vacuum), this._vacuum?.state === "docked");
     });
     this._unsub = unsub;
     unsub.catch(() => {
@@ -307,7 +321,7 @@ export abstract class ViewBase extends LitElement {
   }
 
   protected get _mapState(): MapState {
-    return this._sectionEl?.mapState() ?? DEFAULT_MAP_STATE;
+    return this._sectionEl?.stableMapState() ?? DEFAULT_MAP_STATE;
   }
 
   // --- Rendu ----------------------------------------------------------------
@@ -355,7 +369,7 @@ export abstract class ViewBase extends LitElement {
         <b>${obstacleName(this.hass, o.type)}</b>
         <button class="banner-close" @click=${() => (this._obstacle = undefined)}>${icon(mdiClose, 16)}</button>
       </div>
-      ${src ? html`<img src=${src} alt="" />` : html`<div class="chip">${this._t("no_photo")}</div>`}
+      ${src ? html`<img src=${src} alt=${this._t("obstacle_label")} />` : html`<div class="chip">${this._t("no_photo")}</div>`}
       ${this._renderObstacleIgnore(o)}
     </div>`;
   }
@@ -442,7 +456,13 @@ export abstract class ViewBase extends LitElement {
               this._obstacle = e.detail;
               this._obstacleError = undefined;
             }}
-            @map-hold=${(e: CustomEvent<MapHoldDetail>) => (this._hold = e.detail)}
+            @map-hold=${(e: CustomEvent<MapHoldDetail>) => {
+              // Carte d'aperçu (récupération, historique) : ses pièces et ses points ne sont pas
+              // ceux du robot, aucune action. Carte Wi-Fi : seulement placer le routeur.
+              const preview = mapState.override?.model;
+              if (preview && !preview.wifi) return;
+              this._hold = e.detail;
+            }}
             .roomStates=${this._roomStates}
           ></dc-map-view>`
         : html`<div class="message">${this._error ? this._t("map_error") : model ? this._t("empty_map") : this._t("loading_map")}</div>`}
@@ -466,7 +486,11 @@ export abstract class ViewBase extends LitElement {
 
   /** Menu de l'appui long : actions sur la pièce touchée et sur le point. */
   private _renderHoldMenu(hold: MapHoldDetail) {
-    const room = this._model?.rooms.find((r) => r.id === hold.room && !r.hidden);
+    const wifiPreview = !!this._mapState.override?.model.wifi;
+    const shown = this._mapState.override?.model ?? this._model;
+    const room = wifiPreview ? undefined : shown?.rooms.find((r) => r.id === hold.room && !r.hidden);
+    const router = this.device?.capabilities?.wifi_map && isAdmin(this.hass);
+    if (wifiPreview && !router) return nothing;
     const ready = isAvailable(this._vacuum);
     const w = this._map?.clientWidth ?? 300;
     const h = this._map?.clientHeight ?? 300;
@@ -474,10 +498,10 @@ export abstract class ViewBase extends LitElement {
     const left = Math.max(8, Math.min(hold.x - 110, w - 228));
     const top = hold.y + 230 > h ? Math.max(8, hold.y - 230) : hold.y + 12;
     const item = (kind: Parameters<ViewBase["_holdAction"]>[0], path: string, label: string) =>
-      html`<button ?disabled=${!ready} @click=${() => this._holdAction(kind)}>${icon(path, 18)}<span>${label}</span></button>`;
+      html`<button role="menuitem" ?disabled=${!ready} @click=${() => this._holdAction(kind)}>${icon(path, 18)}<span>${label}</span></button>`;
     return html`
       <div class="hold-backdrop" @click=${() => (this._hold = undefined)} @contextmenu=${(e: Event) => e.preventDefault()}></div>
-      <div class="hold-menu" role="menu" style="left:${left}px;top:${top}px">
+      <div class="hold-menu" role="menu" style="left:${left}px;top:${top}px" @keydown=${this._holdMenuKey}>
         ${room
           ? html`<div class="hold-title">${room.name}</div>
               ${item("clean", mdiBroom, this._t("clean_this_room"))}
@@ -489,11 +513,27 @@ export abstract class ViewBase extends LitElement {
                 : nothing}
               <div class="hold-sep"></div>`
           : nothing}
-        ${item("goto", mdiMapMarker, this._t("go_here"))} ${item("spot", mdiBullseye, this._t("clean_spot"))}
-        ${this.device?.capabilities?.wifi_map && isAdmin(this.hass) ? item("router", mdiRouterWireless, this._t("router_here")) : nothing}
+        ${wifiPreview ? nothing : html`${item("goto", mdiMapMarker, this._t("go_here"))} ${item("spot", mdiBullseye, this._t("clean_spot"))}`}
+        ${router ? item("router", mdiRouterWireless, this._t("router_here")) : nothing}
       </div>
     `;
   }
+
+  /** Menu d'appui long au clavier : Échap ferme, flèches haut / bas passent d'une action à l'autre. */
+  private _holdMenuKey = (ev: KeyboardEvent) => {
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      this._hold = undefined;
+      return;
+    }
+    if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
+    ev.preventDefault();
+    const items = [...this.renderRoot.querySelectorAll<HTMLButtonElement>(".hold-menu button:not([disabled])")];
+    const index = items.indexOf((this.renderRoot as ShadowRoot).activeElement as HTMLButtonElement);
+    const next = (index + (ev.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+    items[next]?.focus();
+  };
 
   /** Boutons localiser / verrouiller (flottants ou dans un en-tête). */
   protected _renderMapButtons(cls: string) {

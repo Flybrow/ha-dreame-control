@@ -80,3 +80,107 @@ async def test_run_resumes_after_interruption(hass, hass_ws_client):
     battery = er.async_get(hass).async_get("sensor.robot_battery")
     assert battery.platform == DOMAIN
     assert battery.name == "Batterie aspi"
+
+
+async def test_partial_failure_keeps_resume_plan(hass, hass_ws_client):
+    old_entry, new_entry = await _setup(hass)
+    migration.register(hass)
+    client = await hass_ws_client(hass)
+    reg = er.async_get(hass)
+    real_update = reg.async_update_entity
+
+    def update(entity_id, **kwargs):
+        # Identifiant visé encore occupé (Dreame Vacuum mal déchargé) : échec pour la batterie.
+        if kwargs.get("new_entity_id") == "sensor.robot_battery":
+            raise ValueError("Entity with this ID is already registered")
+        return real_update(entity_id, **kwargs)
+
+    with patch.object(migration, "get_coordinator", return_value=_coordinator()), patch.object(
+        reg, "async_update_entity", side_effect=update
+    ):
+        await client.send_json({"id": 1, "type": "dreame_control/migration/run", "entry_id": new_entry.entry_id})
+        msg = await client.receive_json()
+    assert msg["success"], msg
+    assert msg["result"]["renamed"] == 1 and len(msg["result"]["failed"]) == 1
+    # Le plan reste, réduit à l'entité restante : la bascule pourra être terminée plus tard.
+    pending = await migration._store(hass, new_entry.entry_id).async_load()
+    assert [r["to"] for r in pending["renames"]] == ["sensor.robot_battery"]
+    with patch.object(migration, "get_coordinator", return_value=_coordinator()):
+        await client.send_json({"id": 2, "type": "dreame_control/migration/run", "entry_id": new_entry.entry_id})
+        msg = await client.receive_json()
+    assert msg["success"] and not msg["result"]["failed"]
+    assert await migration._store(hass, new_entry.entry_id).async_load() is None
+    assert reg.async_get("sensor.robot_battery").platform == DOMAIN
+
+
+async def test_run_keeps_aliases_and_assist_exposure(hass, hass_ws_client):
+    old_entry, new_entry = await _setup(hass)
+    reg = er.async_get(hass)
+    reg.async_update_entity("vacuum.robot", aliases=["aspirateur"])
+    reg.async_update_entity_options("vacuum.robot", "conversation", {"should_expose": True})
+    migration.register(hass)
+    client = await hass_ws_client(hass)
+    with patch.object(migration, "get_coordinator", return_value=_coordinator()):
+        await client.send_json({"id": 1, "type": "dreame_control/migration/run", "entry_id": new_entry.entry_id})
+        msg = await client.receive_json()
+    assert msg["success"], msg
+    vacuum = reg.async_get("vacuum.robot")
+    assert vacuum.platform == DOMAIN
+    assert "aspirateur" in vacuum.aliases
+    assert vacuum.options.get("conversation", {}).get("should_expose") is True
+
+
+async def test_resume_reapplies_options_after_failure(hass, hass_ws_client):
+    # 1er essai : le renommage réussit mais l'exposition à Assist échoue. À la reprise,
+    # l'entité est déjà renommée : ses options doivent quand même être appliquées.
+    old_entry, new_entry = await _setup(hass)
+    reg = er.async_get(hass)
+    reg.async_update_entity_options("vacuum.robot", "conversation", {"should_expose": True})
+    migration.register(hass)
+    client = await hass_ws_client(hass)
+    real_options = reg.async_update_entity_options
+    with patch.object(migration, "get_coordinator", return_value=_coordinator()), patch.object(
+        reg, "async_update_entity_options", side_effect=OSError("panne passagère")
+    ):
+        await client.send_json({"id": 1, "type": "dreame_control/migration/run", "entry_id": new_entry.entry_id})
+        msg = await client.receive_json()
+    assert msg["success"], msg
+    assert any(f["entity"] == "vacuum.robot_2" for f in msg["result"]["failed"])
+    assert reg.async_get("vacuum.robot").platform == DOMAIN
+    with patch.object(migration, "get_coordinator", return_value=_coordinator()), patch.object(
+        reg, "async_update_entity_options", side_effect=real_options
+    ):
+        await client.send_json({"id": 2, "type": "dreame_control/migration/run", "entry_id": new_entry.entry_id})
+        msg = await client.receive_json()
+    assert msg["success"] and not msg["result"]["failed"], msg
+    assert reg.async_get("vacuum.robot").options.get("conversation", {}).get("should_expose") is True
+    assert await migration._store(hass, new_entry.entry_id).async_load() is None
+
+
+async def test_run_keeps_only_user_choices_for_disabled_and_hidden(hass, hass_ws_client):
+    """Désactivée parce que Dreame Vacuum l'était : ne doit pas le rester après la bascule."""
+    old_entry, new_entry = await _setup(hass)
+    reg = er.async_get(hass)
+    reg.async_update_entity("vacuum.robot", disabled_by=er.RegistryEntryDisabler.CONFIG_ENTRY)
+    reg.async_update_entity("sensor.robot_battery", disabled_by=er.RegistryEntryDisabler.USER, hidden_by=er.RegistryEntryHider.USER)
+    migration.register(hass)
+    client = await hass_ws_client(hass)
+    with patch.object(migration, "get_coordinator", return_value=_coordinator()):
+        await client.send_json({"id": 1, "type": "dreame_control/migration/run", "entry_id": new_entry.entry_id})
+        msg = await client.receive_json()
+    assert msg["success"], msg
+    assert reg.async_get("vacuum.robot").disabled_by is None
+    battery = reg.async_get("sensor.robot_battery")
+    assert battery.disabled_by is er.RegistryEntryDisabler.USER
+    assert battery.hidden_by is er.RegistryEntryHider.USER
+
+
+async def test_double_run_reports_already_running(hass, hass_ws_client):
+    _, new_entry = await _setup(hass)
+    hass.data.setdefault(migration.DATA_RUNNING, set()).add(new_entry.entry_id)
+    migration.register(hass)
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": "dreame_control/migration/run", "entry_id": new_entry.entry_id})
+    msg = await client.receive_json()
+    # Code dédié : « busy » était traduit par « une autre modification de carte est en cours ».
+    assert msg["error"]["code"] == "already_running"

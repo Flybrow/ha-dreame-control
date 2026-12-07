@@ -26,8 +26,8 @@ async def test_one_render_for_all_clients(hass):
     coordinator, map_data, listeners = _coordinator()
     calls = []
 
-    def build(self, device, data, include_resources):
-        calls.append(include_resources)
+    def build(self, device, data):
+        calls.append(data.frame_id)
         return f"frame{len(calls)}"
 
     a, b = [], []
@@ -37,11 +37,11 @@ async def test_one_render_for_all_clients(hass):
         stop_b = async_subscribe(hass, "e", coordinator, 1, 0, b.append)
         await hass.async_block_till_done()
         assert len(hass.data[DATA_MAP_STREAMS]) == 1
-        # Nouvelle image : un seul calcul, envoyé aux deux clients, sans les icônes.
+        # Nouvelle image : un seul calcul, envoyé aux deux clients.
         map_data.frame_id = 2
         listeners[0]()
         await hass.async_block_till_done()
-        assert calls[-1] is False
+        assert calls[-1] == 2
         assert a[-1] == b[-1]
         renders = len(calls)
         stop_a()
@@ -51,6 +51,31 @@ async def test_one_render_for_all_clients(hass):
     assert not hass.data[DATA_MAP_STREAMS]
 
 
+async def test_two_subscribers_same_tick_single_render(hass):
+    # Panneau et carte Lovelace qui s'abonnent ensemble : un seul rendu à la fois.
+    coordinator, _map_data, _listeners = _coordinator()
+    running = 0
+    peak = 0
+
+    def build(self, device, data):
+        nonlocal running, peak
+        running += 1
+        peak = max(peak, running)
+        import time
+
+        time.sleep(0.05)
+        running -= 1
+        return "frame"
+
+    with patch.object(MapStream, "_build", build):
+        stop_a = async_subscribe(hass, "e", coordinator, 1, 0, lambda _p: None)
+        stop_b = async_subscribe(hass, "e", coordinator, 1, 0, lambda _p: None)
+        await hass.async_block_till_done()
+        stop_a()
+        stop_b()
+    assert peak == 1
+
+
 def test_history_index_by_timestamp():
     from datetime import datetime
     from types import SimpleNamespace
@@ -58,8 +83,24 @@ def test_history_index_by_timestamp():
     from custom_components.dreame_control.control.websocket_api import history_index
 
     item = lambda ts: SimpleNamespace(date=datetime.fromtimestamp(ts))
-    device = SimpleNamespace(status=SimpleNamespace(_cleaning_history=[item(300), item(200), item(100)]))
-    assert history_index(device, 1, 100) == 3
+    base = 1_700_000_000
+    device = SimpleNamespace(status=SimpleNamespace(_cleaning_history=[item(base + 300), item(base + 200), item(base + 100)]))
+    assert history_index(device, 1, base + 100) == 3
     assert history_index(device, 2, None) == 2
     # Date inconnue : position demandée.
-    assert history_index(device, 2, 999) == 2
+    assert history_index(device, 2, base + 999) == 2
+
+
+async def test_failed_subscription_leaves_nothing_behind(hass):
+    coordinator, _map_data, listeners = _coordinator()
+
+    def broken(_index):
+        raise RuntimeError("map unreadable")
+
+    coordinator.device.get_map = broken
+    import pytest
+
+    with pytest.raises(RuntimeError):
+        async_subscribe(hass, "e", coordinator, 1, 0, lambda _p: None)
+    assert not listeners
+    assert not hass.data.get(DATA_MAP_STREAMS)

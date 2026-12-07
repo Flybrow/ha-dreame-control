@@ -4,7 +4,7 @@
       "already_configured": "El dispositivo ya está configurado",
       "cannot_connect": "No se pudo conectar.",
       "reauth_successful": "La reautenticación se ha realizado con éxito",
-      "nothing_to_import": "No Dreame Vacuum device left to import."
+      "nothing_to_import": "No queda ningún dispositivo Dreame Vacuum por importar."
     },
     "error": {
       "cannot_connect": "No se pudo conectar.",
@@ -102,17 +102,17 @@
       },
       "start": {
         "title": "Dreame Control",
-        "description": "An existing Dreame Vacuum integration was found. You can reuse its device and credentials, or sign in with an account.",
+        "description": "Se ha encontrado una integración Dreame Vacuum existente. Puede reutilizar su dispositivo y sus credenciales, o iniciar sesión con una cuenta.",
         "menu_options": {
-          "import_tasshack": "Import from Dreame Vacuum",
-          "account": "Sign in with an account"
+          "import_tasshack": "Importar desde Dreame Vacuum",
+          "account": "Iniciar sesión con una cuenta"
         }
       },
       "import_tasshack": {
-        "title": "Import from Dreame Vacuum",
-        "description": "Choose the device to import. Dreame Vacuum is left untouched.",
+        "title": "Importar desde Dreame Vacuum",
+        "description": "Elija el dispositivo que desea importar. Dreame Vacuum no se modifica.",
         "data": {
-          "source_entry": "Device"
+          "source_entry": "Dispositivo"
         }
       }
     }

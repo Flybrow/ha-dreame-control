@@ -11,13 +11,17 @@ import {
   buildConfig,
   isSafeId,
   listRobotAutomations,
+  mergeConfig,
   newAutomationId,
   notifySchedulesChanged,
   parseConfig,
   saveAutomation,
   targetsOf,
   type SimpleSchedule,
+  knownFloorsOf,
+  scheduleFloor,
 } from "./automations";
+import { keepSuction, zonesFloor } from "./backup-rules";
 import { formatDateTime } from "./format";
 import { sectionStyles } from "./styles";
 
@@ -60,6 +64,10 @@ const importablesOf = (automations: unknown[]): Importable[] =>
     return schedule ? [{ id: config.id as string, schedule }] : [];
   });
 
+/** Empreinte d'une programmation : même heure, mêmes jours, même nettoyage = doublon. */
+const signature = (s: SimpleSchedule) =>
+  JSON.stringify([s.time, [...s.days].sort(), s.mode, [...s.rooms].sort((a, b) => a - b), s.zones, s.mapId]);
+
 const bbox = (p: Polygon) => {
   const xs = p.map((q) => q[0]);
   const ys = p.map((q) => q[1]);
@@ -92,7 +100,8 @@ export class DcBackupCard extends LitElement {
         created: new Date().toISOString(),
         device: this.device.name,
         entry_id: this.device.entry_id,
-        map_id: m?.mapId ?? null,
+        // Étage = carte enregistrée (l'identifiant de la carte en direct change).
+        map_id: m?.floorId ?? null,
         restrictions: m ? { walls: m.walls.map((w) => w.slice(0, 4)), zones: m.noGo.map(bbox), no_mops: m.noMop.map(bbox) } : null,
         history: await listHistory(this.hass, this.device.entry_id),
         automations,
@@ -112,7 +121,10 @@ export class DcBackupCard extends LitElement {
   }
 
   private async _pick(ev: Event): Promise<void> {
-    const file = (ev.target as HTMLInputElement).files?.[0];
+    const input = ev.target as HTMLInputElement;
+    const file = input.files?.[0];
+    // Remis à zéro : le même fichier peut être choisi de nouveau.
+    input.value = "";
     if (!file) return;
     try {
       const data = JSON.parse(await file.text()) as Partial<Backup> | null;
@@ -132,21 +144,28 @@ export class DcBackupCard extends LitElement {
   /** Zones dessinées sur une autre carte, ou sur un autre robot : pas d'import. */
   private _zonesBlocked(p: Backup): StringKey | undefined {
     if (p.entry_id && p.entry_id !== this.device?.entry_id) return "import_zones_other_robot";
-    if (p.map_id != null && this.model && this.model.mapId !== p.map_id) return "import_zones_other_map";
+    // Les sauvegardes antérieures notaient l'identifiant de la carte en direct : accepté aussi.
+    if (p.map_id != null && this.model && p.map_id !== this.model.floorId && p.map_id !== this.model.mapId) return "import_zones_other_map";
     return undefined;
   }
 
   private async _restoreZones(): Promise<void> {
     const data = this._pending;
-    if (!data?.restrictions || !this.hass || !this.device || this._zonesBlocked(data) || !confirm(this._t("import_zones_confirm"))) return;
+    if (!data?.restrictions || !this.hass || !this.device || this._zonesBlocked(data)) return;
+    // Ancienne sauvegarde sans carte : rien ne garantit que les zones sont de cet étage.
+    if (data.map_id == null && !confirm(this._t("import_zones_no_map"))) return;
+    if (!confirm(this._t("import_zones_confirm"))) return;
     this._busy = true;
     try {
-      await saveRestrictions(this.hass, this.device.entry_id, data.restrictions, data.map_id ?? undefined);
+      await saveRestrictions(this.hass, this.device.entry_id, data.restrictions, zonesFloor(this.model?.floorId, data.map_id));
       // Versions sauvegardées du fichier : reprises dans l'historique (même robot uniquement).
       const added = data.history?.length ? (await importHistory(this.hass, this.device.entry_id, data.history)).added : 0;
       this._message = { text: added ? this._t("import_done_history", { count: added }) : this._t("import_done") };
     } catch (err) {
-      this._message = { text: this._t("error_prefix", { error: errorText(err, this.hass) }), error: true };
+      // Zones d'un autre étage refusées par le serveur : ce n'est pas « la carte a changé ».
+      const code = (err as { code?: string }).code;
+      const text = code === "other_map" ? this._t("error_other_floor") : errorText(err, this.hass);
+      this._message = { text: this._t("error_prefix", { error: text }), error: true };
     } finally {
       this._busy = false;
     }
@@ -154,8 +173,10 @@ export class DcBackupCard extends LitElement {
 
   /**
    * Programmations reconstruites pour le robot actuel (cibles, puissance, historique) :
-   * le contenu du fichier n'est jamais envoyé tel quel. Même robot : mêmes identifiants
-   * (mise à jour) ; autre robot : nouvelles automatisations.
+   * le contenu du fichier n'est jamais envoyé tel quel. Même robot : mêmes identifiants,
+   * fusionnés avec l'automatisation existante (ses ajouts dans HA sont gardés ; devenue
+   * « avancée », elle n'est pas touchée). Autre robot : nouvelles automatisations, sauf
+   * celles déjà présentes à l'identique (pas de doublon en important deux fois).
    */
   private async _restoreAutomations(): Promise<void> {
     const data = this._pending;
@@ -164,19 +185,37 @@ export class DcBackupCard extends LitElement {
     const items = importablesOf(data.automations);
     const sameRobot = !this._otherRobot(data);
     const targets = targetsOf(this.device, vacuum);
+    // Puissance d'aspiration inconnue de ce robot : l'action échouerait et le nettoyage ne partirait pas.
+    const suctionSelect = targets.suction ? this.hass.states[targets.suction] : undefined;
+    const suctions: string[] = suctionSelect?.attributes.options ?? [];
     this._busy = true;
     let done = 0;
+    let skipped = 0;
     const warnings: string[] = [];
     try {
-      for (const { id, schedule } of items) {
-        const config = buildConfig(schedule, targets, sameRobot ? id : newAutomationId(), `${this._t("robot_name")} ${schedule.time}`);
+      const existing = await listRobotAutomations(this.hass, this.device);
+      const present = new Set(existing.filter((a) => a.simple).map((a) => signature(a.simple!)));
+      for (const { id, schedule: original } of items) {
+        const schedule = {
+          ...original,
+          suction: keepSuction(original.suction, suctions),
+          // Sauvegarde de la v1.0.0 : étage noté avec l'identifiant de la carte en direct (même robot).
+          mapId: sameRobot ? scheduleFloor(original.mapId, this.model, knownFloorsOf(this.hass.states[vacuum])) : original.mapId,
+        };
+        const current = sameRobot ? existing.find((a) => a.id === id) : undefined;
+        if ((current && !current.simple) || (!sameRobot && present.has(signature(schedule)))) {
+          skipped++;
+          continue;
+        }
+        const built = buildConfig(schedule, targets, sameRobot ? id : newAutomationId(), `${this._t("robot_name")} ${schedule.time}`);
+        const config = mergeConfig(current?.config, built);
         const warning = await saveAutomation(this.hass, config, () => this.hass);
         if (warning) warnings.push(warning);
         done++;
       }
       this._message = warnings.length
         ? { text: this._t("category_not_applied", { error: warnings[0] }), error: true }
-        : { text: this._t("import_done") };
+        : { text: skipped ? this._t("import_done_skipped", { count: skipped }) : this._t("import_done") };
     } catch (err) {
       // Import interrompu : on dit ce qui a déjà été créé.
       this._message = { text: this._t("import_partial", { done, total: items.length, error: errorText(err, this.hass) }), error: true };
@@ -196,7 +235,17 @@ export class DcBackupCard extends LitElement {
       <div class="hint">${this._t("backup_hint")}</div>
       <div class="actions">
         <button class="btn" ?disabled=${this._busy} @click=${this._export}>${this._t("export")}</button>
-        <label class="btn">${this._t("import")}<input type="file" accept="application/json,.json" hidden @change=${this._pick} /></label>
+        <label
+          class="btn"
+          tabindex="0"
+          role="button"
+          @keydown=${(e: KeyboardEvent) => {
+            if (e.key !== "Enter" && e.key !== " ") return;
+            e.preventDefault();
+            (e.currentTarget as HTMLElement).querySelector("input")?.click();
+          }}
+          >${this._t("import")}<input type="file" accept="application/json,.json" hidden @change=${this._pick}
+        /></label>
       </div>
       ${p
         ? html`<div class="item" style="flex-direction:column;align-items:stretch;gap:8px">

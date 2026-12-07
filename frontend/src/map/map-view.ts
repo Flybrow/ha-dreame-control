@@ -130,6 +130,13 @@ export class DcMapView extends LitElement {
 
   connectedCallback(): void {
     super.connectedCallback();
+    // Retour dans la page pendant une animation (rAF annulé au départ) : le robot
+    // est posé à sa dernière position connue, trajet complet.
+    if (this._anim) {
+      this._pose = { ...this._anim.to };
+      this._anim = undefined;
+      this._pathShown = Infinity;
+    }
     this._resize = new ResizeObserver(() => this._refit(!this._userMoved));
     this._resize.observe(this);
   }
@@ -356,10 +363,17 @@ export class DcMapView extends LitElement {
       this._ty += p.y - prev.y;
       this._userMoved = true;
     } else if (this._pointers.size === 2) {
+      // Deux doigts : la carte suit leur milieu et zoome, comme en mode coopératif.
+      const [pa, pb] = [...this._pointers.values()];
+      const before = { x: (pa.x + pb.x) / 2, y: (pa.y + pb.y) / 2 };
       this._pointers.set(ev.pointerId, p);
       const [a, b] = [...this._pointers.values()];
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      this._tx += mid.x - before.x;
+      this._ty += mid.y - before.y;
+      this._userMoved = true;
       const dist = Math.hypot(a.x - b.x, a.y - b.y);
-      if (this._pinchDist > 0) this._zoomAt(dist / this._pinchDist, (a.x + b.x) / 2, (a.y + b.y) / 2);
+      if (this._pinchDist > 0) this._zoomAt(dist / this._pinchDist, mid.x, mid.y);
       this._pinchDist = dist;
       return;
     }
@@ -406,9 +420,19 @@ export class DcMapView extends LitElement {
     this.dispatchEvent(new CustomEvent("map-tap", { detail, bubbles: true, composed: true }));
   }
 
-  private _touchInfo(ev: TouchEvent) {
+  /**
+   * Doigts posés sur la carte (pas ceux posés ailleurs sur l'écran). Pas `targetTouches` :
+   * il ne garde que les doigts posés sur le MÊME élément (canvas, étiquette, forme…),
+   * donc un doigt sur le canvas et l'autre sur une étiquette ne feraient qu'« un » doigt.
+   */
+  private _mapTouches(ev: TouchEvent): Touch[] {
+    const viewport = ev.currentTarget as Node | null;
+    return [...ev.touches].filter((t) => !viewport || viewport.contains(t.target as Node));
+  }
+
+  private _touchInfo(touches: Touch[]) {
     const rect = this.getBoundingClientRect();
-    const [a, b] = [ev.touches[0], ev.touches[1]];
+    const [a, b] = [touches[0], touches[1]];
     return {
       mid: this._toFlat((a.clientX + b.clientX) / 2 - rect.left, (a.clientY + b.clientY) / 2 - rect.top),
       dist: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
@@ -419,14 +443,15 @@ export class DcMapView extends LitElement {
     passive: false,
     handleEvent: (ev: TouchEvent) => {
       if (!this.cooperative || this.locked) return;
-      if (ev.type === "touchend" || ev.type === "touchcancel" || ev.touches.length < 2) {
+      const touches = this._mapTouches(ev);
+      if (ev.type === "touchend" || ev.type === "touchcancel" || touches.length < 2) {
         this._touch = undefined;
-        if (ev.touches.length === 0) this._gesture = false;
+        if (touches.length === 0) this._gesture = false;
         return;
       }
       // Deux doigts : la carte se déplace et zoome, la page ne défile pas.
       ev.preventDefault();
-      const info = this._touchInfo(ev);
+      const info = this._touchInfo(touches);
       if (this._touch) {
         this._gesture = true;
         this._located = false;
@@ -524,8 +549,14 @@ export class DcMapView extends LitElement {
         }
         return svg`<g>
           ${body}${handle(a, 0)}${handle(b, 1)}
-          <g class="delete" transform="translate(${del[0]} ${del[1]})" role="button" aria-label=${this.deleteLabel}
-            @pointerdown=${(ev: PointerEvent) => ev.stopPropagation()} @click=${(ev: Event) => this._deleteShape(ev, shape)}>
+          <g class="delete" transform="translate(${del[0]} ${del[1]})" role="button" tabindex="0" aria-label=${this.deleteLabel}
+            @pointerdown=${(ev: PointerEvent) => ev.stopPropagation()} @click=${(ev: Event) => this._deleteShape(ev, shape)}
+            @keydown=${(ev: KeyboardEvent) => {
+              if (["Enter", " ", "Delete", "Backspace"].includes(ev.key)) {
+                ev.preventDefault();
+                this._deleteShape(ev, shape);
+              }
+            }}>
             <circle r="11" /><path d="M-4 -4 L4 4 M4 -4 L-4 4" />
           </g>
         </g>`;
@@ -658,14 +689,14 @@ export class DcMapView extends LitElement {
     }
     const base = `${this.model.layersKey}:${this._paletteSerial}:${this.tilted}`;
     const key = `${base}:${this.model.rooms.map((r) => r.colorIndex).join(",")}`;
+    // Clés mémorisées seulement après un rendu réussi : un canvas refusé (mémoire iOS)
+    // sera retenté au prochain rendu au lieu de laisser la carte blanche.
     if (key !== this._drawnKey || this._canvas.width <= 1) {
-      this._drawnKey = key;
-      renderMap(this._canvas, this.model, this.palette, relief);
+      this._drawnKey = renderMap(this._canvas, this.model, this.palette, relief) ? key : "";
     }
     const selectionKey = `${base}:${[...this.selected].join(",")}`;
     if (this._selectionCanvas && selectionKey !== this._selectionKey) {
-      this._selectionKey = selectionKey;
-      renderSelection(this._selectionCanvas, this.model, this.palette, this.selected, relief);
+      this._selectionKey = renderSelection(this._selectionCanvas, this.model, this.palette, this.selected, relief) ? selectionKey : "";
     }
   }
 
@@ -698,7 +729,15 @@ export class DcMapView extends LitElement {
   private _staticOverlay(pt: (x: number, y: number) => string) {
     const model = this.model!;
     return svg`
-        ${(model.carpets ?? []).map((p) => svg`<polygon points=${this._polygon(p)} class="carpet" />`)}
+        ${(model.carpets ?? []).map((p, i) => {
+          if (!model.carpetEllipses[i]) return svg`<polygon points=${this._polygon(p)} class="carpet" />`;
+          // Tapis rond : ellipse inscrite dans son rectangle.
+          const pts = p.map(([x, y]) => pt(x, y).split(",").map(Number));
+          const xs = pts.map((q) => q[0]);
+          const ys = pts.map((q) => q[1]);
+          const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+          return svg`<ellipse cx=${(x0 + x1) / 2} cy=${(y0 + y1) / 2} rx=${(x1 - x0) / 2} ry=${(y1 - y0) / 2} class="carpet" />`;
+        })}
         ${model.ramps.map((p) => svg`<polygon points=${this._polygon(p)} class="ramp" />`)}
         ${model.furnitures.map((f) => {
           const [cx, cy] = pt(f.x, f.y).split(",").map(Number);
@@ -750,16 +789,28 @@ export class DcMapView extends LitElement {
     return lines;
   }
 
+  /** Dernier point affiché du tracé (mm), sans reconstruire les lignes. */
+  private _lastPathPoint(): [number, number] | undefined {
+    let budget = this._pathShown;
+    let last: [number, number] | undefined;
+    for (const line of this.model!.path) {
+      const count = Math.min(Math.floor(line.points.length / 2), budget);
+      if (count > 0) last = [line.points[(count - 1) * 2], line.points[(count - 1) * 2 + 1]];
+      budget -= count;
+      if (budget <= 0) break;
+    }
+    return last;
+  }
+
   /** Segment qui relie la fin du tracé au robot pendant son animation. */
   private _pathTail(pt: (x: number, y: number) => string, color: string) {
     const pose = this._pose;
     if (!this._anim || !pose) return nothing;
-    const lines = this._pathLines(pt);
-    const lastLine = lines[lines.length - 1];
-    const last = lastLine?.pts[lastLine.pts.length - 1];
-    if (!last) return nothing;
+    const end = this._lastPathPoint();
+    if (!end) return nothing;
+    const [x1, y1] = pt(end[0], end[1]).split(",");
     const [x2, y2] = pt(pose.x, pose.y).split(",");
-    return svg`<line class="tail" x1=${last[0]} y1=${last[1]} x2=${x2} y2=${y2} stroke=${color}
+    return svg`<line class="tail" x1=${x1} y1=${y1} x2=${x2} y2=${y2} stroke=${color}
       stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linecap="round" />`;
   }
 
@@ -913,6 +964,9 @@ export class DcMapView extends LitElement {
     .shapes .target,
     .shapes .delete {
       touch-action: none;
+    }
+    .shapes .delete:focus-visible {
+      outline: 2px solid var(--primary-color);
     }
     .hint {
       position: absolute;

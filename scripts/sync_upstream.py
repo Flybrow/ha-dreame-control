@@ -25,6 +25,8 @@ ROOT = Path(__file__).resolve().parent.parent
 DEST = ROOT / "custom_components" / "dreame_control"
 OVERLAY = ROOT / "overlay"
 VERSION_FILE = ROOT / "upstream" / "VERSION"
+# Commit amont du tag synchronisé : un tag déplacé en amont est détecté.
+COMMIT_FILE = ROOT / "upstream" / "COMMIT"
 UPSTREAM_REPO = "https://github.com/Tasshack/dreame-vacuum.git"
 UPSTREAM_DOMAIN = "dreame_vacuum"
 DOMAIN = "dreame_control"
@@ -70,6 +72,22 @@ def clone(tag: str, into: Path) -> Path:
     if result.returncode != 0:
         fail(f"git clone {tag} a échoué :\n{result.stderr.strip()}")
     return into / "custom_components" / UPSTREAM_DOMAIN
+
+
+def check_commit(tag: str, repo: Path) -> str:
+    """SHA du commit cloné ; refus si le tag déjà synchronisé pointe ailleurs qu'avant."""
+    result = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True)
+    if result.returncode != 0:
+        fail(f"commit amont illisible :\n{result.stderr.strip()}")
+    sha = result.stdout.strip()
+    known_tag = VERSION_FILE.read_text(encoding="utf-8").strip() if VERSION_FILE.exists() else None
+    known_sha = COMMIT_FILE.read_text(encoding="utf-8").strip() if COMMIT_FILE.exists() else None
+    if known_tag == tag and known_sha and known_sha != sha:
+        fail(
+            f"le tag {tag} pointe maintenant sur {sha} au lieu de {known_sha} : vérifier l'amont, "
+            f"puis supprimer {COMMIT_FILE.relative_to(ROOT)} pour accepter ce commit"
+        )
+    return sha
 
 
 def copy_upstream(src: Path) -> dict:
@@ -170,9 +188,49 @@ def patch_services() -> None:
     )
 
 
+def patch_coordinator() -> None:
+    def fn(t: str) -> str:
+        # Notification « collecte de poussière non effectuée » : seulement quand l'état y passe
+        # pendant que HA tourne. Au démarrage (valeur précédente inconnue), l'état d'un vidage
+        # sauté la veille (plage Ne pas déranger) la recréait à chaque redémarrage.
+        t = replace_once(
+            t,
+            "    def _dust_collection_changed(self, previous_value=None) -> None:\n"
+            "        if self._device.status.auto_emptying_not_performed:\n",
+            "    def _dust_collection_changed(self, previous_value=None) -> None:\n"
+            "        if self._device.status.auto_emptying_not_performed and previous_value is not None:\n",
+            "coordinator.py",
+        )
+        # Publicité de la Dreame Vacuum Card (non reprise) : bloc retiré, lien compris.
+        t = regex_sub(
+            t,
+            r"\n            # Version check to ensure each user only sees dvc notification once\n"
+            r"            if \(\n                frontend is not None\n.*?notification_id=f\"\{DOMAIN\}_dvc\",\n                \)\n",
+            "\n",
+            "coordinator.py",
+        )
+        return t
+
+    edit(WORK / "coordinator.py", fn)
+
+
 def write_flow_base(upstream_src: Path) -> None:
     # Le flux amont devient une base ; notre config_flow.py l'étend (import Tasshack).
     shutil.copy2(upstream_src / "config_flow.py", WORK / "flow_base.py")
+
+    def fn(t: str) -> str:
+        # Formulaire de clé de la Dreame Vacuum Card (non reprise) : jamais affiché sans elle.
+        # L'étape reste (elle crée l'entrée), sans son formulaire ni ses liens.
+        return regex_sub(
+            t,
+            r"\n        from \.const import DVC\n\n        return self\.async_show_form\(\n"
+            r"            step_id=\"dvc\",\n.*?errors=\{\},\n        \)\n",
+            "\n        # Carte payante non reprise : pas de formulaire de clé.\n"
+            "        return await self.async_step_dvc({})\n",
+            "flow_base.py",
+        )
+
+    edit(WORK / "flow_base.py", fn)
 
 
 def strip_dvc_strings(node, path=""):
@@ -256,6 +314,7 @@ def main() -> None:
     try:
         with tempfile.TemporaryDirectory() as tmp:
             src = clone(tag, Path(tmp) / "upstream")
+            sha = check_commit(tag, Path(tmp) / "upstream")
             upstream_manifest = copy_upstream(src)
             write_flow_base(src)
             license_text = (Path(tmp) / "upstream" / "LICENSE").read_bytes()
@@ -263,6 +322,7 @@ def main() -> None:
         patch_camera()
         patch_init()
         patch_services()
+        patch_coordinator()
         patch_translations()
         write_manifest(upstream_manifest, tag)
         swap()
@@ -270,7 +330,8 @@ def main() -> None:
         remove(WORK)
     (ROOT / "upstream" / "LICENSE").write_bytes(license_text)
     VERSION_FILE.write_text(tag + "\n", encoding="utf-8")
-    print(f"[sync] OK : backend {tag} synchronisé")
+    COMMIT_FILE.write_text(sha + "\n", encoding="utf-8")
+    print(f"[sync] OK : backend {tag} ({sha[:12]}) synchronisé")
 
 
 if __name__ == "__main__":

@@ -28,6 +28,10 @@ from .devices import DeviceNotFound, get_coordinator
 
 TASSHACK_DOMAIN = "dreame_vacuum"
 STORAGE_VERSION = 1
+# Bascule en cours, par appareil : un double clic ne la lance pas deux fois.
+DATA_RUNNING = f"{DOMAIN}_migration_running"
+# Alias « nom calculé » du registre HA (None une fois enregistré en JSON).
+_COMPUTED_NAME = getattr(er, "COMPUTED_NAME", None)
 
 
 def register(hass: HomeAssistant) -> None:
@@ -37,6 +41,11 @@ def register(hass: HomeAssistant) -> None:
 
 def _store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
     return Store(hass, STORAGE_VERSION, f"{DOMAIN}.migration.{entry_id}")
+
+
+async def async_remove_migration(hass: HomeAssistant, entry_id: str) -> None:
+    """Appareil supprimé : plus de bascule à reprendre pour lui."""
+    await _store(hass, entry_id).async_remove()
 
 
 def _key(unique_id: str, mac: str, domain: str) -> str:
@@ -84,7 +93,13 @@ def _customizations(hass: HomeAssistant, plan: dict[str, Any]) -> dict[str, Any]
                 "icon": old.icon,
                 "area_id": old.area_id,
                 "labels": sorted(old.labels),
-                "hidden_by": old.hidden_by.value if old.hidden_by else None,
+                # Seuls les choix de l'utilisateur : une entité désactivée ou masquée parce que
+                # Dreame Vacuum l'était (config_entry, integration, device…) ne doit pas le rester.
+                "hidden_by": old.hidden_by.value if old.hidden_by is er.RegistryEntryHider.USER else None,
+                "disabled_by": old.disabled_by.value if old.disabled_by is er.RegistryEntryDisabler.USER else None,
+                # Alias vocaux et options (exposition à Assist, unités, précision…).
+                "aliases": [None if a is _COMPUTED_NAME else a for a in old.aliases],
+                "options": {domain: dict(values) for domain, values in old.options.items()},
             }
     source_devices = dr.async_entries_for_config_entry(devices, plan["source_entry_id"])
     device = (
@@ -100,28 +115,45 @@ def _customizations(hass: HomeAssistant, plan: dict[str, Any]) -> dict[str, Any]
 
 
 def _changes(custom: dict[str, Any]) -> dict[str, Any]:
-    """Valeurs renseignées seulement, dans les types attendus par les registres."""
-    changes = {k: v for k, v in custom.items() if v not in (None, [])}
+    """Valeurs renseignées seulement, dans les types attendus par les registres.
+
+    Les options d'entité ne passent pas par là (mise à jour à part, domaine par domaine).
+    """
+    changes = {k: v for k, v in custom.items() if v not in (None, [], {}) and k != "options"}
     if "labels" in changes:
         changes["labels"] = set(changes["labels"])
     if "hidden_by" in changes:
         changes["hidden_by"] = er.RegistryEntryHider(changes["hidden_by"])
+    if "disabled_by" in changes:
+        changes["disabled_by"] = er.RegistryEntryDisabler(changes["disabled_by"])
+    if "aliases" in changes:
+        # None = alias « nom calculé » (rétabli seulement si cette version de HA le connaît).
+        changes["aliases"] = [
+            _COMPUTED_NAME if alias is None else alias
+            for alias in changes["aliases"]
+            if alias is not None or _COMPUTED_NAME is not None
+        ]
     return changes
 
 
 def _apply(hass: HomeAssistant, entry_id: str, pending: dict[str, Any]) -> tuple[list[str], list[dict[str, str]]]:
-    """Renommages et personnalisations ; déjà faits (reprise) = ignorés."""
+    """Renommages et personnalisations ; à la reprise, un renommage déjà fait n'est pas
+    refait, mais personnalisations et options sont réappliquées (idempotent)."""
     registry = er.async_get(hass)
     devices = dr.async_get(hass)
     done, failed = [], []
     for item in pending["renames"]:
-        current = registry.async_get(item["to"])
-        if current is not None and current.config_entry_id == entry_id:
-            done.append(item["to"])
-            continue
+        custom = pending["custom"]["entities"].get(item["to"], {})
         try:
-            custom = pending["custom"]["entities"].get(item["to"], {})
-            registry.async_update_entity(item["from"], new_entity_id=item["to"], **_changes(custom))
+            current = registry.async_get(item["to"])
+            if current is None or current.config_entry_id != entry_id:
+                registry.async_update_entity(item["from"], new_entity_id=item["to"], **_changes(custom))
+            elif changes := _changes(custom):
+                # Reprise : déjà renommée, mais ses personnalisations ou options avaient pu
+                # échouer ; on les réapplique (mêmes valeurs : sans effet si déjà en place).
+                registry.async_update_entity(item["to"], **changes)
+            for domain, options in (custom.get("options") or {}).items():
+                registry.async_update_entity_options(item["to"], domain, options)
             done.append(item["to"])
         except Exception as err:  # noqa: BLE001 - on continue et on rend compte
             LOGGER.warning("Dreame Control : bascule de %s impossible : %s", item["from"], err)
@@ -159,6 +191,18 @@ async def ws_migration_plan(hass, connection, msg) -> None:
 @websocket_api.async_response
 async def ws_migration_run(hass, connection, msg) -> None:
     entry_id = msg["entry_id"]
+    running: set[str] = hass.data.setdefault(DATA_RUNNING, set())
+    if entry_id in running:
+        connection.send_error(msg["id"], "already_running", "The switch is already running")
+        return
+    running.add(entry_id)
+    try:
+        await _run(hass, connection, msg, entry_id)
+    finally:
+        running.discard(entry_id)
+
+
+async def _run(hass, connection, msg, entry_id: str) -> None:
     try:
         plan = _plan(hass, entry_id)
     except DeviceNotFound:
@@ -185,6 +229,12 @@ async def ws_migration_run(hass, connection, msg) -> None:
 
     # 3. et 4. Identifiants d'origine, personnalisations des entités et de l'appareil.
     done, failed = _apply(hass, entry_id, pending)
-    await store.async_remove()
+    if failed:
+        # Reprise possible plus tard (après un redémarrage) pour les seules entités restantes.
+        left = {f["entity"] for f in failed}
+        pending["renames"] = [r for r in pending["renames"] if r["from"] in left]
+        await store.async_save(pending)
+    else:
+        await store.async_remove()
     LOGGER.info("Dreame Control : bascule terminée (%d renommées, %d en échec)", len(done), len(failed))
     connection.send_result(msg["id"], {"renamed": len(done), "failed": failed})

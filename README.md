@@ -16,19 +16,23 @@ in your Home Assistant theme.
 
 ## Features
 
-- **Standalone**: one install, nothing else needed. The device backend is
+- **Standalone**: a single install, nothing else needed. The device backend is
   included (see [Credits](#credits)).
-- **Sidebar panel** and **Lovelace card** (`custom:dreame-control-card`),
-  native Home Assistant look (theme colours, light / dark), made for phone,
-  wall tablet and desktop.
-- **Live map**: robot moving smoothly, path, rooms, dock, smooth outlines;
-  pinch / wheel zoom, pan.
-- **Cleaning**: full clean, **rooms** (tap them on the map, tap order = cleaning
-  order), **zones** (up to 5 rectangles to move and resize), passes, suction,
-  pause / stop / dock, shortcuts, **remote control**.
+- **Sidebar panel**, **Lovelace card** (`custom:dreame-control-card`) and a
+  compact **tile** (`custom:dreame-control-tile-card`, which opens the full view
+  in a pop-up). Native Home Assistant style (theme colours, light / dark), made
+  for phone, wall tablet and PC.
+- **Live map**: smoothly moving robot, path, rooms, dock, smoothed outlines, 2D
+  or 3D view; zoom (pinch / wheel), pan. **Long press** (or right click) on the
+  map: clean this room, add it to the selection, open its settings, go to this
+  point, clean around it.
+- **Cleaning**: full, **by rooms** (tapped on the map or in the list, tap order
+  = cleaning order), **by zones** (up to 5 rectangles to move and resize), exact
+  spot, passes, suction, pause / stop / dock, shortcuts, **remote control**
+  (keyboard too), live cleaning progress.
 - **Map editor**: no-go zones, no-mop zones, virtual walls, carpets and
-  thresholds (supported models). Every save keeps the previous version in Home
-  Assistant: **one click to restore**.
+  thresholds (supported models). Each save keeps the previous version in Home
+  Assistant: **one-click restore**.
 - **Rooms**: rename, split, merge, hide, type; per-room suction, water,
   passes, mode, route and mop settings (depending on the model), cleaning
   order, floor selection.
@@ -37,9 +41,9 @@ in your Home Assistant theme.
 - **Maps**: the recovery versions kept by the robot, **previewed on the map**
   before restoring; rename, delete, fast or full mapping; Wi-Fi map with the
   router position.
-- **Schedules run by Home Assistant** (nothing written to the robot): time,
-  days or once, full / rooms / zones, passes, suction, *only when nobody is
-  home*, run now. Event `dreame_control_schedule` after each run.
+- **Schedules run by Home Assistant** (real automations, nothing written to
+  the robot): time and days, full / rooms / zones, passes, suction, *only when
+  nobody is home* (or wait until the home is empty), not twice a day, run now.
 - **Settings** grouped by theme, with search, adapting to each model (do not
   disturb, auto empty, carpets, mop, sound, child lock…). App **shortcuts**:
   run, rename, delete.
@@ -48,35 +52,51 @@ in your Home Assistant theme.
 - **Errors**: banner with the explanation, the illustration of the fix and
   actions; AI obstacles with their photo, which can be ignored when wrongly
   detected (camera models).
+- **Notifications** (phone, Home Assistant app): cleaning finished with the
+  map, error with Resume / Dock buttons, worn consumable; optionally added to a
+  to-do list.
+- **Assist voice commands**: "Clean the kitchen", "Vacuum the living room
+  twice", "Send the vacuum home"…
+- **Backup file**: zones and walls, saved versions and schedules, to export
+  and import again.
+- **Switch from Dreame Vacuum**: a wizard takes over the original entity IDs
+  (`vacuum.xxx`, `sensor.xxx`…) and their customisations, so your automations
+  and dashboards keep working.
 - Interface in English, French, German, Spanish, Italian and Dutch.
 
 | Map editor | Schedules | Phone |
 |---|---|---|
-| ![Editor](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/editor-dark.png) | ![Schedules](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/planning-light.png) | ![Phone](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/phone-light.png) |
+| ![Editor](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/en/editor-dark.png) | ![Schedules](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/en/planning-light.png) | ![Phone](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/en/phone-light.png) |
 
 | 3D view | Settings (with search) | Dashboard tile |
 |---|---|---|
-| ![3D view](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/3d-dark.png) | ![Settings](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/settings-dark.png) | ![Tile](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/tile-light.png) |
+| ![3D view](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/en/3d-dark.png) | ![Settings](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/en/settings-dark.png) | ![Tile](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/en/tile-light.png) |
 
-*Screenshots use a fictitious home (demo mode).*
+*Screenshots show a fictional home (demo mode).*
 
 ## Installation
 
-1. HACS (or the Home Assistant **Marketplace**) → search for **Dreame Control**.
-   If it is not listed yet (inclusion in the default catalogue pending):
-   *Custom repositories* → add `https://github.com/Flybrow/ha-dreame-control`,
-   type *Integration*.
-2. Download **Dreame Control**, restart Home Assistant.
+1. HACS → search for **Dreame Control**. If it is not listed yet (inclusion in
+   the default catalogue pending): *Custom repositories* → add
+   `https://github.com/Flybrow/ha-dreame-control`, type *Integration*.
+2. Download **Dreame Control**, restart Home Assistant (2026.10 or newer).
 3. *Settings → Devices & services → Add integration → Dreame Control*.
    - If **Dreame Vacuum** is installed, choose *Import from Dreame Vacuum*:
      same device and credentials, nothing to type.
-   - Otherwise sign in with your Dreamehome, Xiaomi Home or MOVAhome account.
-4. Open **Dreame Control** in the sidebar, or add the card
-   `custom:dreame-control-card` to a dashboard.
+   - Otherwise, sign in with a Dreamehome, Xiaomi Home, MOVAhome or TROUVER
+     account, or use a local connection (robot IP address and token; without an
+     account the map is not available).
+4. Open **Dreame Control** in the sidebar, or add the
+   `custom:dreame-control-card` card or the `custom:dreame-control-tile-card`
+   tile to a dashboard.
 
-Dreame Control uses its own domain (`dreame_control`), so it can run next to
-*Dreame Vacuum* while you try it. **Rollback**: remove Dreame Control, nothing
-else is touched.
+Dreame Control has its own domain (`dreame_control`): it can run next to
+*Dreame Vacuum* while you try it. **Going back**: as long as you have not run
+the switch, removing Dreame Control is enough, Dreame Vacuum is untouched.
+**The switch itself is final**: it removes the Dreame Vacuum entry to take over
+its IDs; going back to Dreame Vacuum then means setting it up again. Schedules
+created by Dreame Control are automations (category "Dreame Control"): remove
+them too if you uninstall.
 
 ## Good to know
 
@@ -88,21 +108,27 @@ else is touched.
   versions).
 - **Notifications**: if Dreame Vacuum is installed too, both integrations send
   notifications; turn them off in the options of one of them. An error already
-  present when Home Assistant starts is not notified.
-- **Protected map changes**: admins only; refused right away when the robot is
-  offline; one at a time per robot (double click, two tabs); a command refused
-  by the robot is reported as such. If the map changes while editing (another
-  floor), the edit is dropped instead of being written to the wrong map. Before
-  a merge, split or restore, the robot backs up its map when the model supports
-  it (not the D10 Plus).
+  present when Home Assistant starts is not notified, and the "auto empty not
+  performed (Do not disturb)" information is only reported when it happens.
+- **Protected map changes** (in the Dreame Control interface; the
+  `dreame_control.*` Home Assistant actions stay open to whoever can call
+  them): admins only; refused right away when the robot is offline; one at a
+  time per robot (double click, two tabs); a command refused by the robot is
+  reported as such. If the map changes while editing (another floor), the edit
+  is dropped instead of being written to the wrong map. Before a merge, split or
+  restore, the robot backs up its map when the model supports it (not the D10
+  Plus); without a real confirmation of that backup, you choose whether to go
+  on. Deleting a map or mapping again cannot be undone (the recovery versions of
+  that map go with it): a confirmation says so, and these actions are refused
+  while cleaning.
 - **Voice commands**: only rooms of the selected map are recognised. "Start /
   stop the vacuum" and "send it home" only work when Home Assistant has a single
   vacuum.
-- **Backup file**: import lists the schedules before confirming, brings the
-  zone versions back into the history and refuses zones from another robot or
-  another map.
+- **Backup file**: import lists the schedules before confirming, updates
+  without duplicates, brings the zone versions back into the history and
+  refuses zones from another robot or another map.
 - **Several floors**: a room or zone schedule only runs when its map is
-  selected on the robot.
+  selected on the robot; its rooms can only be changed from that floor.
 - **Wall tablet**: the map pauses when the tab has been hidden for 30 s and
   resumes as soon as it comes back.
 
@@ -119,6 +145,7 @@ else is touched.
 - **Live video** (camera models) is not available: Dreame streams it through a proprietary, encrypted channel reserved to its app.
 - **Robot position while driving by hand**: the robot does not report it (remote control, idle). The map updates again at the next cleaning or mapping.
 - **Low-lying areas** are shown but cannot be edited (not supported by the device backend).
+- **Angled zones** (drawn at an angle in the Dreame app, recent models): shown with their angle, but straightened if you save zones from Dreame Control (the backend can only write straight zones; a warning says so before saving).
 - **Furniture and curtain editing** is experimental: not yet tested on a real robot (a confirmation is asked before sending).
 - **Voice commands** (Assist): French and English sentences.
 - **Voice packs, patrols and predefined points** (camera models): not offered
@@ -127,13 +154,22 @@ else is touched.
 ## Development
 
 - `scripts/sync_upstream.py [tag]` regenerates the device backend from
-  Tasshack/dreame-vacuum (version in `upstream/VERSION`), without the paid card;
-  each change is checked and fails loudly if upstream changes.
+  Tasshack/dreame-vacuum (version in `upstream/VERSION`, commit checked against
+  `upstream/COMMIT`), without the paid card; each transformation is checked and
+  fails loudly if upstream changes.
 - Interface: `frontend/` (TypeScript + Lit): `npm ci && npm run build`. The
   bundle is committed in `custom_components/dreame_control/control/www/`.
-- Demo with a fictitious home: `npm run build`, then serve `frontend/demo/`
-  and open `index.html?dark=1` (`&narrow=1`, `&tab=1`…).
-- Tests: `pytest tests` (Linux / CI).
+- **Checks**: `scripts/check.sh` runs everything (types, interface tests with
+  Vitest, bundle up to date, ruff static analysis, pytest). CI does the same,
+  with the Python tests on the latest Home Assistant and on the minimum version
+  (2026.10). A contract test checks that every command and action called by the
+  interface exists on the server.
+- Demo with a fictional home: `npm run build`, then serve `frontend/demo/` and
+  open `index.html?dark=1` (`&narrow=1`, `&tab=1`, `&lang=en`…).
+  `BROWSER=<path to Chrome or Edge> npm run shots` regenerates the README
+  screenshots (French and English) and reports any JavaScript error.
+- `scripts/smoke_ha.py`: **read-only** check of a Home Assistant after an
+  update (map, floor, schedule conditions, log).
 
 ## Credits
 

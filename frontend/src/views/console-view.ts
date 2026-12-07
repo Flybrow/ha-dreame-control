@@ -20,7 +20,9 @@ const NARROW = 900;
 export class DcConsoleView extends ViewBase {
   @state() private _narrow = false;
   private _resize = new ResizeObserver(() => {
-    const narrow = this.clientWidth < NARROW;
+    // Même critère que la mise en page (@container ci-dessous) : la largeur de la vue elle-même,
+    // pas celle de la fenêtre (barre latérale de HA, fenêtre de la tuile).
+    const narrow = this.clientWidth <= NARROW;
     if (narrow !== this._narrow) this._narrow = narrow;
   });
 
@@ -101,6 +103,7 @@ export class DcConsoleView extends ViewBase {
         flex-direction: column;
         min-height: 0;
         min-width: 0;
+        container-type: inline-size;
         color: var(--primary-text-color);
       }
       .console {
@@ -244,8 +247,8 @@ export class DcConsoleView extends ViewBase {
         flex: 1;
         min-height: 0;
       }
-      /* Téléphone et écrans étroits : une colonne qui défile, la carte d'abord. */
-      @media (max-width: ${NARROW}px) {
+      /* Vue étroite (téléphone, tablette avec barre latérale, fenêtre) : une colonne qui défile, la carte d'abord. */
+      @container (max-width: ${NARROW}px) {
         .page-tabs {
           padding: 0 4px;
         }

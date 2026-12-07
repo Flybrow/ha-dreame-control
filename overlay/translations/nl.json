@@ -1,0 +1,24 @@
+{
+  "config": {
+    "step": {
+      "start": {
+        "title": "Dreame Control",
+        "description": "Er is een bestaande Dreame Vacuum-integratie gevonden. Je kunt het apparaat en de inloggegevens ervan hergebruiken, of inloggen met een account.",
+        "menu_options": {
+          "import_tasshack": "Importeren uit Dreame Vacuum",
+          "account": "Inloggen met een account"
+        }
+      },
+      "import_tasshack": {
+        "title": "Importeren uit Dreame Vacuum",
+        "description": "Kies het apparaat om te importeren. Dreame Vacuum blijft ongewijzigd.",
+        "data": {
+          "source_entry": "Apparaat"
+        }
+      }
+    },
+    "abort": {
+      "nothing_to_import": "Geen Dreame Vacuum-apparaat meer om te importeren."
+    }
+  }
+}

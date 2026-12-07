@@ -1,5 +1,21 @@
 # Journal des modifications
 
+## Non publié
+
+- **Correctifs importants**
+  - Programmations par pièces ou zones : elles comparaient le mauvais identifiant de carte (carte en direct au lieu de l'étage) et ne partaient jamais. Une programmation enregistrée avec l'ancien identifiant est signalée dans le Planning, avec un bouton « Réenregistrer » (rien n'est modifié sans votre clic).
+  - Fusion et division de pièces : le mauvais identifiant de carte était envoyé au robot (échec probable sur un seul étage).
+  - Plusieurs étages : modifier une programmation d'un autre étage ne la rattache plus à l'étage affiché ; « Lancer » refuse une programmation d'un autre étage ; noms de pièces plus mélangés entre étages ; fusion ou division refusée si l'étage a changé pendant l'édition.
+  - Sauvegarde du robot avant une modification : un ancien « réussi » n'est plus pris pour le nouveau, une réussite brève n'est plus manquée. La sauvegarde n'est considérée faite que sur une preuve réelle (sinon vous choisissez de continuer sans) ; restauration précédée d'une sauvegarde quel que soit l'étage ; suppression, restauration et cartographie refusées pendant un nettoyage ; confirmations de suppression et de cartographie plus explicites (irréversible, versions de récupération perdues).
+  - Import d'une sauvegarde : met à jour sans écraser les modifications faites dans HA, sans doublon, ignore une puissance inconnue du robot.
+  - Version d'historique d'un autre étage : message clair. Seuil d'usure modifié pris en compte immédiatement. Appui long sur une carte d'aperçu (récupération, historique) : plus d'action envoyée au robot ; sur la carte Wi-Fi, seule « Le routeur Wi-Fi est ici » reste proposée.
+  - La notification « vidage automatique non effectué (Ne pas déranger) » ne revient plus à chaque démarrage de Home Assistant.
+- **Carte** : zones en biais affichées avec leur angle (avertissement avant de les enregistrer, le robot ne reçoit que des zones droites) ; tapis ovales ; carte Wi-Fi sans fausses pièces ; pincement qui déplace aussi la carte ; deux doigts fiables en mode coopératif ; mode coopératif correct sur iPad en paysage ; carte qui ne reste plus blanche si l'iPhone refuse un canvas ; animation reprise correctement au retour sur la page.
+- **Interface** : modifications non enregistrées signalées aussi en fermant la fenêtre ou en changeant de robot ; Planning en lecture seule pour un non-administrateur ; messages d'erreur lisibles ; unités du capteur respectées ; seuil d'usure réglé utilisé partout ; historique sans « Interrompu » à tort ; sélection des pièces possible au clavier (liste de pièces) ; accessibilité (rôles, libellés, menu au clavier).
+- **Serveur** : bascule depuis Dreame Vacuum plus sûre (reprise conservée en cas d'échec partiel, pas de double exécution, alias et exposition à Assist repris, entités désactivées par l'utilisateur seulement) ; panneau latéral retiré quand il n'y a plus d'appareil ; Assist : noms de pièces contenant « et », phrases retirées sans appareil ; notifications distinctes par type ; restes inactifs de la carte payante retirés.
+- **Traductions** : assistant de configuration traduit en allemand, espagnol, italien et néerlandais ; allemand au vouvoiement, espagnol au tutoiement ; clés inutilisées retirées.
+- **Qualité** : Home Assistant 2026.10 minimum (version testée) ; tests de l'interface (Vitest), test de contrat interface ↔ serveur, analyse statique (ruff), tests sur la version minimale de HA dans le CI, script de vérification complet, contrôle en lecture seule après mise à jour, captures du README en anglais.
+
 ## 1.0.0 — 2026-12-06
 
 Première version stable. Tout ce qui suit a été ajouté ou corrigé depuis la bêta 0.9.0.

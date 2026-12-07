@@ -20,15 +20,19 @@ Assistant.
 
 - **Autonome** : une seule installation, rien d'autre à installer. Le backend
   de l'appareil est inclus (voir [Crédits](#crédits)).
-- **Panneau latéral** et **carte Lovelace** (`custom:dreame-control-card`),
-  style natif Home Assistant (couleurs du thème, clair / sombre), pensés pour
-  téléphone, tablette murale et PC.
+- **Panneau latéral**, **carte Lovelace** (`custom:dreame-control-card`) et
+  **tuile** compacte (`custom:dreame-control-tile-card`, qui ouvre la vue
+  complète dans une fenêtre). Style natif Home Assistant (couleurs du thème,
+  clair / sombre), pensé pour téléphone, tablette murale et PC.
 - **Carte en direct** : robot qui se déplace en douceur, trajet, pièces, base,
-  contours lissés ; zoom (pincement / molette), déplacement.
-- **Nettoyage** : complet, **par pièces** (touchées sur la carte, ordre des
-  touches = ordre de nettoyage), **par zones** (jusqu'à 5 rectangles à déplacer
-  et redimensionner), passages, aspiration, pause / arrêt / base, raccourcis,
-  **télécommande**.
+  contours lissés, vue 2D ou 3D ; zoom (pincement / molette), déplacement.
+  **Appui long** (ou clic droit) sur la carte : nettoyer cette pièce, l'ajouter
+  à la sélection, ouvrir ses réglages, aller à ce point, nettoyer autour.
+- **Nettoyage** : complet, **par pièces** (touchées sur la carte ou dans la
+  liste, ordre des touches = ordre de nettoyage), **par zones** (jusqu'à 5
+  rectangles à déplacer et redimensionner), point précis, passages,
+  aspiration, pause / arrêt / base, raccourcis, **télécommande** (aussi au
+  clavier), progression du nettoyage en cours.
 - **Éditeur de carte** : zones interdites, zones sans serpillière, murs
   virtuels, tapis et seuils (modèles compatibles). Chaque enregistrement garde
   la version précédente dans Home Assistant : **restauration en un clic**.
@@ -40,10 +44,10 @@ Assistant.
 - **Cartes** : les versions de récupération gardées par le robot, **en aperçu
   sur la carte** avant restauration ; renommer, supprimer, cartographie rapide
   ou complète ; carte Wi-Fi avec la position du routeur.
-- **Programmations exécutées par Home Assistant** (rien n'est écrit dans le
-  robot) : heure, jours ou une seule fois, complet / pièces / zones, passages,
-  aspiration, *seulement si personne n'est à la maison*, lancement immédiat.
-  Événement `dreame_control_schedule` après chaque exécution.
+- **Programmations exécutées par Home Assistant** (de vraies automatisations,
+  rien n'est écrit dans le robot) : heure et jours, complet / pièces / zones,
+  passages, aspiration, *seulement si personne n'est à la maison* (ou attendre
+  que la maison soit vide), pas deux fois par jour, lancement immédiat.
 - **Réglages** groupés par thème, avec recherche, adaptés à chaque modèle (ne
   pas déranger, vidage automatique, tapis, serpillière, son, verrouillage
   enfant…). **Raccourcis** de l'appli : lancer, renommer, supprimer.
@@ -54,6 +58,16 @@ Assistant.
 - **Erreurs** : bandeau avec l'explication, l'illustration de la solution et des
   actions ; obstacles détectés par l'IA avec leur photo, à ignorer en cas de
   fausse détection (modèles à caméra).
+- **Notifications** (téléphone, appli Home Assistant) : fin de nettoyage avec la
+  carte, erreur avec boutons Reprendre / Base, consommable usé ; ajout possible
+  à une liste « À faire ».
+- **Commandes vocales Assist** : « Nettoie la cuisine », « Aspire le salon deux
+  fois », « Renvoie l'aspirateur à la base »…
+- **Sauvegarde dans un fichier** : zones et murs, versions sauvegardées et
+  programmations, à exporter et réimporter.
+- **Bascule depuis Dreame Vacuum** : un assistant reprend les identifiants
+  d'entités d'origine (`vacuum.xxx`, `sensor.xxx`…) et leurs personnalisations,
+  pour que vos automatisations et tableaux de bord continuent de fonctionner.
 - Interface en français, anglais, allemand, espagnol, italien et néerlandais.
 
 | Éditeur de carte | Planning | Téléphone |
@@ -68,21 +82,29 @@ Assistant.
 
 ## Installation
 
-1. HACS (ou le **Marketplace** de Home Assistant) → rechercher
-   **Dreame Control**. S'il n'apparaît pas encore (inclusion au catalogue par
-   défaut en cours de validation) : *Dépôts personnalisés* → ajouter
-   `https://github.com/Flybrow/ha-dreame-control`, type *Intégration*.
-2. Télécharger **Dreame Control**, redémarrer Home Assistant.
+1. HACS → rechercher **Dreame Control**. S'il n'apparaît pas encore (inclusion
+   au catalogue par défaut en cours de validation) : *Dépôts personnalisés* →
+   ajouter `https://github.com/Flybrow/ha-dreame-control`, type *Intégration*.
+2. Télécharger **Dreame Control**, redémarrer Home Assistant (version 2026.10
+   ou plus récente).
 3. *Paramètres → Appareils et services → Ajouter une intégration → Dreame Control*.
    - Si **Dreame Vacuum** est installé, choisir *Importer depuis Dreame
      Vacuum* : même appareil et mêmes identifiants, rien à saisir.
-   - Sinon, se connecter avec un compte Dreamehome, Xiaomi Home ou MOVAhome.
+   - Sinon, se connecter avec un compte Dreamehome, Xiaomi Home, MOVAhome ou
+     TROUVER, ou en connexion locale (adresse IP et jeton du robot ; sans
+     compte, la carte n'est pas disponible).
 4. Ouvrir **Dreame Control** dans la barre latérale, ou ajouter la carte
-   `custom:dreame-control-card` à un tableau de bord.
+   `custom:dreame-control-card` ou la tuile `custom:dreame-control-tile-card`
+   à un tableau de bord.
 
 Dreame Control a son propre domaine (`dreame_control`) : il peut tourner à
-côté de *Dreame Vacuum* le temps de l'essayer. **Retour en arrière** :
-supprimer Dreame Control, rien d'autre n'est touché.
+côté de *Dreame Vacuum* le temps de l'essayer. **Retour en arrière** : tant que
+vous n'avez pas lancé la bascule, supprimer Dreame Control suffit, Dreame
+Vacuum n'est pas touché. **La bascule, elle, est définitive** : elle supprime
+l'entrée Dreame Vacuum pour en reprendre les identifiants ; revenir ensuite à
+Dreame Vacuum demande de le reconfigurer. Les programmations créées par Dreame
+Control sont des automatisations (catégorie « Dreame Control ») : supprimez-les
+aussi si vous désinstallez.
 
 ## Bon à savoir
 
@@ -95,22 +117,30 @@ supprimer Dreame Control, rien d'autre n'est touché.
 - **Notifications** : si Dreame Vacuum est aussi installé, les deux
   intégrations envoient des notifications ; désactivez-les dans les options de
   l'une d'elles. Une erreur déjà présente au démarrage de Home Assistant n'est
-  pas notifiée.
-- **Modifications de carte protégées** : réservées aux administrateurs ;
-  refusées tout de suite si le robot est hors ligne ; une seule à la fois par
-  robot (double clic, deux onglets) ; une commande refusée par le robot est
-  signalée comme telle. Si la carte change pendant l'édition (autre étage),
-  l'édition est abandonnée plutôt qu'écrite sur la mauvaise carte. Avant une
-  fusion, une division ou une restauration, la carte est sauvegardée par le
-  robot quand le modèle le permet (pas sur le D10 Plus).
+  pas notifiée, et l'information « vidage automatique non effectué (Ne pas
+  déranger) » n'est signalée qu'au moment où elle se produit.
+- **Modifications de carte protégées** (dans l'interface Dreame Control ; les
+  actions `dreame_control.*` de Home Assistant restent ouvertes à qui peut les
+  appeler) : réservées aux administrateurs ; refusées tout de suite si le
+  robot est hors ligne ; une seule à la fois par robot (double clic, deux
+  onglets) ; une commande refusée par le robot est signalée comme telle. Si la
+  carte change pendant l'édition (autre étage), l'édition est abandonnée plutôt
+  qu'écrite sur la mauvaise carte. Avant une fusion, une division ou une
+  restauration, la carte est sauvegardée par le robot quand le modèle le permet
+  (pas sur le D10 Plus) ; sans confirmation réelle de cette sauvegarde, vous
+  choisissez de continuer ou non. Supprimer une carte ou relancer une
+  cartographie est irréversible (les versions de récupération de cette carte
+  disparaissent avec elle) : une confirmation le rappelle, et ces actions sont
+  refusées pendant un nettoyage.
 - **Commandes vocales** : seules les pièces de la carte sélectionnée sont
   reconnues. « Lance / arrête l'aspirateur » et « renvoie-le à la base » ne
   fonctionnent que s'il n'y a qu'un aspirateur dans Home Assistant.
 - **Sauvegarde dans un fichier** : l'import montre la liste des programmations
-  avant de confirmer, reprend les versions de zones dans l'historique et refuse
-  les zones d'un autre robot ou d'une autre carte.
+  avant de confirmer, met à jour sans doublon, reprend les versions de zones
+  dans l'historique et refuse les zones d'un autre robot ou d'une autre carte.
 - **Plusieurs étages** : une programmation par pièces ou zones ne part que si
-  sa carte est sélectionnée sur le robot.
+  sa carte est sélectionnée sur le robot ; ses pièces ne se modifient que
+  depuis cet étage.
 - **Tablette murale** : la carte se met en pause quand l'onglet est caché depuis
   30 s, et reprend dès qu'il revient.
 
@@ -127,6 +157,7 @@ supprimer Dreame Control, rien d'autre n'est touché.
 - **Vidéo en direct** (modèles à caméra) : indisponible, Dreame la diffuse par un canal propriétaire et chiffré réservé à son appli.
 - **Position du robot piloté à la main** : le robot ne la transmet pas (télécommande, arrêt). La carte se remet à jour au prochain nettoyage ou à la prochaine cartographie.
 - **Zones basses** : affichées mais non modifiables (non pris en charge par le backend de l'appareil).
+- **Zones en biais** (dessinées en biais dans l'appli Dreame, modèles récents) : affichées avec leur angle, mais redressées si vous enregistrez les zones depuis Dreame Control (le backend ne sait écrire que des zones droites ; un avertissement le rappelle avant l'enregistrement).
 - **Édition des meubles et rideaux** : expérimentale, pas encore testée sur un vrai robot (confirmation demandée avant l'envoi).
 - **Commandes vocales** (Assist) : phrases en français et en anglais.
 - **Packs de voix, patrouilles et points prédéfinis** (modèles à caméra) :
@@ -135,14 +166,22 @@ supprimer Dreame Control, rien d'autre n'est touché.
 ## Développement
 
 - `scripts/sync_upstream.py [tag]` régénère le backend de l'appareil depuis
-  Tasshack/dreame-vacuum (version dans `upstream/VERSION`), sans la carte
-  payante ; chaque transformation est vérifiée et échoue clairement si l'amont
-  change.
+  Tasshack/dreame-vacuum (version dans `upstream/VERSION`, commit vérifié dans
+  `upstream/COMMIT`), sans la carte payante ; chaque transformation est vérifiée
+  et échoue clairement si l'amont change.
 - Interface : `frontend/` (TypeScript + Lit) : `npm ci && npm run build`. Le
   bundle est versionné dans `custom_components/dreame_control/control/www/`.
+- **Vérifications** : `scripts/check.sh` lance tout (types, tests de
+  l'interface avec Vitest, bundle à jour, analyse statique ruff, tests pytest).
+  Le CI fait de même, avec les tests Python sur la dernière version de Home
+  Assistant et sur la version minimale (2026.10). Un test de contrat vérifie que
+  chaque commande et action appelée par l'interface existe côté serveur.
 - Démo avec un logement fictif : `npm run build`, puis servir `frontend/demo/`
-  et ouvrir `index.html?dark=1` (`&narrow=1`, `&tab=1`…).
-- Tests : `pytest tests` (Linux / CI).
+  et ouvrir `index.html?dark=1` (`&narrow=1`, `&tab=1`, `&lang=en`…).
+  `BROWSER=<chemin de Chrome ou Edge> npm run shots` régénère les captures du
+  README (français et anglais) et signale toute erreur JavaScript.
+- `scripts/smoke_ha.py` : contrôle **en lecture seule** d'un Home Assistant
+  après une mise à jour (carte, étage, conditions des programmations, journal).
 
 ## Crédits
 

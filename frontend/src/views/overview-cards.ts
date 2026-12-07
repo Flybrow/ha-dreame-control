@@ -4,7 +4,7 @@
 
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { vacuumEntityOf, type DeviceInfo } from "../api";
+import { vacuumEntityOf, wearThreshold, WEAR_THRESHOLD_CHANGED, type DeviceInfo } from "../api";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import { icon, mdiAlertCircle, mdiCalendarClock, mdiCheckCircle, mdiChevronRight, mdiHistoryTab, mdiWrench } from "../icons";
@@ -276,8 +276,13 @@ export class DcAgendaCard extends LitElement {
     listRobotAutomations(this.hass, this.device)
       .then((items) => {
         if (this.device?.entry_id !== id) return;
+        // Pièces ou zones d'un autre étage : la programmation ne partira pas (condition de carte).
+        const vac = this.device && vacuumEntityOf(this.device);
+        const floor = vac ? this.hass?.states[vac]?.attributes.selected_map_id : undefined;
+        const onFloor = (s: NonNullable<(typeof items)[number]["simple"]>) =>
+          s.mode === "all" || s.mapId == null || floor == null || s.mapId === Number(floor);
         this._next = items
-          .filter((a) => a.enabled && a.simple)
+          .filter((a) => a.enabled && a.simple && onFloor(a.simple))
           .map((a) => ({ date: nextOccurrence(a.simple!, new Date(), this.hass?.config?.time_zone), name: a.name }))
           .filter((x): x is { date: Date; name: string } => !!x.date)
           .sort((a, b) => a.date.getTime() - b.date.getTime())[0];
@@ -326,6 +331,36 @@ export class DcAgendaCard extends LitElement {
 export class DcCareCard extends LitElement {
   @property({ attribute: false }) hass?: HomeAssistant;
   @property({ attribute: false }) device?: DeviceInfo;
+  /** Seuil réglé dans les notifications (sinon celui par défaut). */
+  @state() private _threshold = WEAR_THRESHOLD;
+  private _thresholdFor?: string;
+
+  /** Seuil modifié dans les notifications : relu sans attendre un nouvel affichage. */
+  private _onThreshold = (ev: Event) => {
+    if ((ev as CustomEvent<string>).detail !== this.device?.entry_id) return;
+    this._thresholdFor = undefined;
+    this.requestUpdate();
+  };
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    window.addEventListener(WEAR_THRESHOLD_CHANGED, this._onThreshold);
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    window.removeEventListener(WEAR_THRESHOLD_CHANGED, this._onThreshold);
+  }
+
+  protected willUpdate(): void {
+    const entry = this.device?.entry_id;
+    if (this.hass && entry && entry !== this._thresholdFor) {
+      this._thresholdFor = entry;
+      wearThreshold(this.hass, entry).then((v) => {
+        if (this._thresholdFor === entry) this._threshold = v ?? WEAR_THRESHOLD;
+      });
+    }
+  }
 
   private _alerts(): Array<{ text: string; error: boolean }> {
     const sensors = this.device?.entities.sensor ?? {};
@@ -338,7 +373,7 @@ export class DcCareCard extends LitElement {
       if (!key.endsWith("_left") || key.endsWith("_time_left")) continue;
       const s = this.hass?.states[id];
       const value = Number(s?.state);
-      if (s?.attributes.unit_of_measurement === "%" && !Number.isNaN(value) && value <= WEAR_THRESHOLD) {
+      if (s?.attributes.unit_of_measurement === "%" && !Number.isNaN(value) && value <= this._threshold) {
         alerts.push({ text: `${String(s.attributes.friendly_name ?? key).replace(`${this.device?.name} `, "")} · ${value} %`, error: false });
       }
     }

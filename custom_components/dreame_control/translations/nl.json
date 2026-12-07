@@ -4,7 +4,7 @@
       "already_configured": "Dit apparaat is al geconfigureerd",
       "cannot_connect": "Verbinding mislukt.",
       "reauth_successful": "De herauthenticatie is geslaagd",
-      "nothing_to_import": "No Dreame Vacuum device left to import."
+      "nothing_to_import": "Geen Dreame Vacuum-apparaat meer om te importeren."
     },
     "error": {
       "cannot_connect": "Verbinding mislukt.",
@@ -102,17 +102,17 @@
       },
       "start": {
         "title": "Dreame Control",
-        "description": "An existing Dreame Vacuum integration was found. You can reuse its device and credentials, or sign in with an account.",
+        "description": "Er is een bestaande Dreame Vacuum-integratie gevonden. Je kunt het apparaat en de inloggegevens ervan hergebruiken, of inloggen met een account.",
         "menu_options": {
-          "import_tasshack": "Import from Dreame Vacuum",
-          "account": "Sign in with an account"
+          "import_tasshack": "Importeren uit Dreame Vacuum",
+          "account": "Inloggen met een account"
         }
       },
       "import_tasshack": {
-        "title": "Import from Dreame Vacuum",
-        "description": "Choose the device to import. Dreame Vacuum is left untouched.",
+        "title": "Importeren uit Dreame Vacuum",
+        "description": "Kies het apparaat om te importeren. Dreame Vacuum blijft ongewijzigd.",
         "data": {
-          "source_entry": "Device"
+          "source_entry": "Apparaat"
         }
       }
     }

@@ -106,9 +106,20 @@ async def ws_settings_set(hass, connection, msg) -> None:
         connection.send_error(msg["id"], "not_found", "Unknown device")
         return
     try:
-        settings.data.update(SCHEMA(msg["settings"]))
+        changes = SCHEMA(msg["settings"])
     except vol.Invalid as err:
         connection.send_error(msg["id"], "invalid_format", str(err))
         return
-    await settings.async_save()
+    previous = settings.data
+    settings.data = {**previous, **changes}
+    try:
+        await settings.async_save()
+    except Exception as err:  # noqa: BLE001 - écriture impossible : rien n'a changé
+        # Ne couvre que les erreurs qui sortent du Store de HA (dossier impossible à créer,
+        # OSError de os.makedirs). Disque plein ou fichier non inscriptible (WriteError) sont
+        # interceptés et seulement journalisés par HA : ils ne sont pas détectables ici.
+        settings.data = previous
+        LOGGER.warning("Dreame Control : réglages non enregistrés : %s", err)
+        connection.send_error(msg["id"], "failed", str(err) or type(err).__name__)
+        return
     connection.send_result(msg["id"], settings.data)

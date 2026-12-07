@@ -54,6 +54,7 @@ type RoomAction = "rename" | "split" | "merge" | undefined;
 
 /** Délai pendant lequel on attend que la carte reflète un enregistrement (ms). */
 const SYNC_TIMEOUT = 20000;
+const NO_SHAPES: Shape[] = [];
 
 const bbox = (poly: Polygon): [number, number, number, number] => {
   const xs = poly.map((p) => p[0]);
@@ -128,24 +129,33 @@ export class DcEditorSection extends SectionBase {
 
   /** Dernier état envoyé, en attente d'apparaître sur la carte. */
   private _pending?: { data: Restrictions; until: number };
-  /** Carte sur laquelle portent les formes affichées. */
+  /** Étage (carte enregistrée) sur lequel portent les formes et la sélection affichées. */
   private _mapId?: number;
+  /**
+   * Pièces masquées et sols envoyés, le temps que la carte les reflète : deux clics rapides
+   * partent de la dernière valeur envoyée, pas de la carte pas encore à jour.
+   */
+  private _roomPending?: { hidden: Set<number>; floors: Map<number, [number, number | null]>; until: number };
 
   isDirty(): boolean {
     return this._dirty;
   }
 
   protected willUpdate(changed: Map<string, unknown>): void {
-    if (changed.has("model") && this.model && this._mapId !== undefined && this.model.mapId !== this._mapId) {
-      // Autre carte (étage changé, carte choisie) : les modifications en cours portaient
-      // sur l'ancienne, elles ne doivent pas être écrites sur celle-ci.
+    if (changed.has("model") && this.model && this._mapId !== undefined && this.model.floorId !== this._mapId) {
+      // Autre étage (changé, carte choisie) : les modifications et la sélection en cours
+      // portaient sur l'ancien, elles ne doivent pas être appliquées à celui-ci.
       if (this._dirty) this._message = { text: this.t("edit_map_changed"), error: true };
       this._dirty = false;
       this._pending = undefined;
       this._history = undefined;
       this._shapes = [];
+      this._rooms = EMPTY_SELECTION;
+      this._roomAction = undefined;
+      this._splitLine = undefined;
+      this._roomPending = undefined;
     }
-    if (changed.has("model") && this.model) this._mapId = this.model.mapId;
+    if (changed.has("model") && this.model) this._mapId = this.model.floorId;
     if (changed.has("model") && this.model && !this._dirty) {
       const fromModel = toRestrictions(shapesFromModel(this.model));
       if (this._pending && Date.now() < this._pending.until && !sameRestrictions(fromModel, this._pending.data)) return;
@@ -160,12 +170,17 @@ export class DcEditorSection extends SectionBase {
     return this.vacuum?.attributes.water_volume !== undefined;
   }
 
+  /** Tableau de formes stable tant que la ligne de division ne change pas (pas de redessin à chaque hass). */
+  private _splitShapes: { line?: Shape; shapes: Shape[] } = { shapes: [] };
+
   mapState(): MapState {
     if (this._tool === "maps") {
-      return { shapes: [], selected: EMPTY_SELECTION, hideRestrictions: false, override: this._preview };
+      return { shapes: NO_SHAPES, selected: EMPTY_SELECTION, hideRestrictions: false, override: this._preview };
     }
     if (this._tool === "rooms") {
-      return { shapes: this._splitLine ? [this._splitLine] : [], selected: this._rooms, hideRestrictions: false };
+      const line = this._splitLine;
+      if (this._splitShapes.line !== line) this._splitShapes = { line, shapes: line ? [line] : NO_SHAPES };
+      return { shapes: this._splitShapes.shapes, selected: this._rooms, hideRestrictions: false };
     }
     return { shapes: this._shapes, selected: EMPTY_SELECTION, hideRestrictions: true };
   }
@@ -273,7 +288,12 @@ export class DcEditorSection extends SectionBase {
 
   private async _save(): Promise<void> {
     if (!this.hass || !this.device) return;
-    if (this.model && this._mapId !== this.model.mapId) return;
+    if (this.model && this._mapId !== this.model.floorId) {
+      this._message = { text: this.t("edit_map_changed"), error: true };
+      return;
+    }
+    // Le backend n'écrit que des zones droites : celles en biais seraient redressées.
+    if (this.model?.angledZones && !confirm(this.t("angled_zones_confirm"))) return;
     const data = toRestrictions(this._shapes);
     const before = this.model ? extrasOf(shapesFromModel(this.model)) : undefined;
     const extras = extrasOf(this._shapes);
@@ -313,6 +333,7 @@ export class DcEditorSection extends SectionBase {
 
   private async _restore(snapshot: Snapshot): Promise<void> {
     if (!this.hass || !this.device) return;
+    if (this._dirty && !confirm(this.t("restore_discard_confirm"))) return;
     const ok = await this._run(() => restoreSnapshot(this.hass!, this.device!.entry_id, snapshot.id), this.t("restored"));
     if (ok) {
       this._pending = { data: snapshot.data, until: Date.now() + SYNC_TIMEOUT };
@@ -353,11 +374,11 @@ export class DcEditorSection extends SectionBase {
     if (!edit) return;
     const ok = await this._run(async () => {
       try {
-        await editRooms(this.hass!, this.device!.entry_id, edit!);
+        await editRooms(this.hass!, this.device!.entry_id, edit!, false, this._mapId);
       } catch (err) {
         // Sauvegarde du robot impossible : l'utilisateur décide de continuer ou non.
         if ((err as { code?: string }).code !== "backup_failed" || !confirm(this.t("backup_failed_confirm", { error: errorText(err, this.hass) }))) throw err;
-        await editRooms(this.hass!, this.device!.entry_id, edit!, true);
+        await editRooms(this.hass!, this.device!.entry_id, edit!, true, this._mapId);
       }
     }, this.t("room_sent"));
     if (ok) {
@@ -410,32 +431,58 @@ export class DcEditorSection extends SectionBase {
     return !!this.device?.capabilities?.[name];
   }
 
-  private _vacuumCall(service: string, data: Record<string, unknown>): void {
+  private async _vacuumCall(service: string, data: Record<string, unknown>): Promise<boolean> {
     const vac = this.vacuum?.entity_id;
-    if (!vac || !this.hass) return;
-    this._run(() => callDreame(this.hass!, service, vac, data), this.t("room_sent"));
+    if (!vac || !this.hass) return false;
+    return this._run(() => callDreame(this.hass!, service, vac, data), this.t("room_sent"));
+  }
+
+  /** Envoi d'un réglage de pièce : refusé, la valeur gardée en attente est abandonnée
+   *  (sinon l'interface afficherait la valeur refusée et un clic suivant repartirait d'elle). */
+  private _sendRoomSetting(pending: NonNullable<DcEditorSection["_roomPending"]>, service: string, data: Record<string, unknown>): void {
+    this._roomPending = pending;
+    this._vacuumCall(service, data).then((ok) => {
+      if (!ok && this._roomPending === pending) this._roomPending = undefined;
+    });
+  }
+
+  /** Valeurs de départ : dernières envoyées si la carte ne les reflète pas encore, sinon la carte. */
+  private _roomState() {
+    const p = this._roomPending;
+    if (p && Date.now() < p.until) return p;
+    const rooms = this.model?.rooms ?? [];
+    return {
+      hidden: new Set(rooms.filter((r) => r.hidden).map((r) => r.id)),
+      floors: new Map(rooms.map((r) => [r.id, [r.floorMaterial, r.floorDirection] as [number, number | null]])),
+      until: 0,
+    };
   }
 
   /** Masquer / afficher une pièce (liste complète des pièces masquées envoyée). */
   private _toggleHidden(room: number): void {
-    const hidden = new Set((this.model?.rooms ?? []).filter((r) => r.hidden).map((r) => r.id));
+    const state = this._roomState();
+    const hidden = new Set(state.hidden);
     hidden.has(room) ? hidden.delete(room) : hidden.add(room);
-    this._vacuumCall("vacuum_set_hidden_segments", { segments: [...hidden] });
+    this._sendRoomSetting({ ...state, hidden, until: Date.now() + SYNC_TIMEOUT }, "vacuum_set_hidden_segments", { segments: [...hidden] });
   }
 
   /** Type de sol d'une pièce ; les autres pièces gardent le leur. */
   private _setFloor(room: number, material: number, direction: number | null): void {
+    const state = this._roomState();
+    const floors = new Map(state.floors);
+    floors.set(room, [material, direction]);
     const map: Record<string, number[]> = {};
-    for (const r of this.model?.rooms ?? []) {
-      const [m, d] = r.id === room ? [material, direction] : [r.floorMaterial, r.floorDirection];
-      if (m) map[String(r.id)] = [m, d ?? 0];
-    }
-    this._vacuumCall("vacuum_set_floor_material", { material: map });
+    for (const [id, [m, d]] of floors) if (m) map[String(id)] = [m, d ?? 0];
+    this._sendRoomSetting({ ...state, floors, until: Date.now() + SYNC_TIMEOUT }, "vacuum_set_floor_material", { material: map });
   }
 
   private _renderRoomExtras(room: number) {
     const r = this.model?.rooms.find((x) => x.id === room);
     if (!r) return nothing;
+    // Valeurs affichées = dernières envoyées tant que la carte ne les reflète pas.
+    const state = this._roomState();
+    const hidden = state.hidden.has(room);
+    const [floorMaterial, floorDirection] = state.floors.get(room) ?? [r.floorMaterial, r.floorDirection];
     const floors: Array<[number, StringKey]> = [
       [0, "floor_none"],
       [1, "floor_wood"],
@@ -447,7 +494,7 @@ export class DcEditorSection extends SectionBase {
         ${this._cap("segment_visibility")
           ? html`<div class="item">
               <div class="grow title">${this.t("hide_room")}</div>
-              ${renderSwitch(r.hidden, () => this._toggleHidden(room), this.t("hide_room"))}
+              ${renderSwitch(hidden, () => this._toggleHidden(room), this.t("hide_room"))}
             </div>`
           : nothing}
       </div>
@@ -456,10 +503,10 @@ export class DcEditorSection extends SectionBase {
             nothing,
             this.t("floor_type"),
             floors.map(([v, k]) => ({ value: v, label: this.t(k) })),
-            r.floorMaterial,
-            (m) => this._setFloor(room, m, r.floorDirection),
+            floorMaterial,
+            (m) => this._setFloor(room, m, floorDirection),
           )}
-          ${r.floorMaterial === 1 && this._cap("floor_direction_cleaning")
+          ${floorMaterial === 1 && this._cap("floor_direction_cleaning")
             ? renderChoice(
                 nothing,
                 this.t("floor_direction"),
@@ -467,7 +514,7 @@ export class DcEditorSection extends SectionBase {
                   { value: 0, label: this.t("floor_horizontal") },
                   { value: 90, label: this.t("floor_vertical") },
                 ],
-                r.floorDirection ?? 0,
+                floorDirection ?? 0,
                 (d) => this._setFloor(room, 1, d),
               )
             : nothing}`

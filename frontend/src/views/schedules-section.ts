@@ -2,9 +2,9 @@
 // Liste de toutes les automatisations du robot ; éditeur simple pour celles
 // qui suivent le modèle Dreame Control, éditeur HA pour les autres.
 
-import { html, nothing } from "lit";
+import { css, html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
-import { errorText, vacuumEntityOf } from "../api";
+import { errorText, isAdmin, vacuumEntityOf } from "../api";
 import { icon, mdiDelete, mdiFan, mdiOpenInNew, mdiPencil, mdiPlayCircleOutline, mdiPlus, mdiRepeat } from "../icons";
 import type { MapTapDetail } from "../map/map-view";
 import { newShapeId, normalized, rectAround, type Shape } from "../map/shapes";
@@ -18,6 +18,10 @@ import {
   notifySchedulesChanged,
   openInHa,
   saveAutomation,
+  hasLegacyFloor,
+  knownFloorsOf,
+  resavedConfig,
+  scheduleFloor,
   targetsOf,
   type Presence,
   type RobotAutomation,
@@ -49,9 +53,12 @@ export class DcSchedulesSection extends SectionBase {
     super.willUpdate?.(changed);
     if (this.hass && this.device && this._loadedFor !== this.device.entry_id) {
       this._loadedFor = this.device.entry_id;
+      // Liste de l'ancien robot : jamais affichée pour le nouveau.
+      this._items = undefined;
       this._reload();
     }
-    const mapId = this.model?.mapId;
+    // Étage = carte enregistrée (floorId), pas la carte en direct dont l'identifiant change.
+    const mapId = this.model?.floorId;
     if (!changed.has("model") || mapId === undefined) return;
     // Autre étage pendant l'édition : les pièces et zones choisies n'y existent pas.
     if (this._mapId !== undefined && mapId !== this._mapId) {
@@ -87,7 +94,28 @@ export class DcSchedulesSection extends SectionBase {
     }
   }
 
+  /** Étages connus du robot : une ancienne valeur (carte en direct) n'est réinterprétée que hors de cette liste. */
+  private get _floors(): number[] {
+    return knownFloorsOf(this.vacuum);
+  }
+
+  /** Étage sélectionné sur le robot (attribut de l'aspirateur, sinon carte affichée). */
+  private _selectedFloor(): number | undefined {
+    const attr = Number(this.vacuum?.attributes.selected_map_id);
+    return Number.isFinite(attr) && this.vacuum?.attributes.selected_map_id != null ? attr : this.model?.floorId;
+  }
+
+  /**
+   * Programmation d'un autre étage que celui affiché : ses pièces et zones n'existent
+   * pas sur cette carte ; seules l'heure, les jours et les options restent modifiables.
+   */
+  private _locked(d?: SimpleSchedule): boolean {
+    const floor = d ? scheduleFloor(d.mapId, this.model, this._floors) : null;
+    return !!d && d.mode !== "all" && floor != null && this.model?.floorId !== undefined && floor !== this.model.floorId;
+  }
+
   mapState(): MapState {
+    if (this._locked(this._draft?.schedule)) return { shapes: EMPTY_SHAPES, selected: EMPTY_SELECTION, hideRestrictions: false };
     const mode = this._draft?.schedule.mode;
     if (mode === "rooms") return { shapes: EMPTY_SHAPES, selected: this._rooms, hideRestrictions: false };
     if (mode === "zone") return { shapes: this._zones, selected: EMPTY_SELECTION, hideRestrictions: false };
@@ -95,7 +123,7 @@ export class DcSchedulesSection extends SectionBase {
   }
 
   onMapTap(detail: MapTapDetail): void {
-    if (this._draft?.schedule.mode !== "rooms" || !detail.room) return;
+    if (this._draft?.schedule.mode !== "rooms" || !detail.room || this._locked(this._draft.schedule)) return;
     const next = new Set(this._rooms);
     next.has(detail.room) ? next.delete(detail.room) : next.add(detail.room);
     this._rooms = next;
@@ -103,11 +131,13 @@ export class DcSchedulesSection extends SectionBase {
   }
 
   onShapeChange(shape: Shape): void {
+    if (this._locked(this._draft?.schedule)) return;
     this._zones = this._zones.map((z) => (z.id === shape.id ? shape : z));
     this._changed = true;
   }
 
   onShapeDelete(shape: Shape): void {
+    if (this._locked(this._draft?.schedule)) return;
     this._zones = this._zones.filter((z) => z.id !== shape.id);
     this._changed = true;
   }
@@ -170,12 +200,15 @@ export class DcSchedulesSection extends SectionBase {
     const draft = this._draft;
     const vacuum = this.device && vacuumEntityOf(this.device);
     if (!draft || !this.hass || !this.device || !vacuum) return;
-    const schedule: SimpleSchedule = {
-      ...draft.schedule,
-      rooms: draft.schedule.mode === "rooms" ? [...this._rooms] : [],
-      zones: draft.schedule.mode === "zone" ? this._zones.map(normalized) : [],
-      mapId: draft.schedule.mode === "all" ? null : (this.model?.mapId ?? draft.schedule.mapId),
-    };
+    // Autre étage : pièces, zones et carte d'origine conservées telles quelles.
+    const schedule: SimpleSchedule = this._locked(draft.schedule)
+      ? { ...draft.schedule, mapId: scheduleFloor(draft.schedule.mapId, this.model, this._floors) }
+      : {
+          ...draft.schedule,
+          rooms: draft.schedule.mode === "rooms" ? [...this._rooms] : [],
+          zones: draft.schedule.mode === "zone" ? this._zones.map(normalized) : [],
+          mapId: draft.schedule.mode === "all" ? null : (this.model?.floorId ?? draft.schedule.mapId),
+        };
     const id = draft.source?.id ?? newAutomationId();
     const built = buildConfig(schedule, targetsOf(this.device, vacuum), id, `${this.t("robot_name")} ${schedule.time}`);
     // Une programmation existante garde ce qui a été ajouté ou modifié dans l'éditeur de HA.
@@ -190,6 +223,16 @@ export class DcSchedulesSection extends SectionBase {
       await this._reload();
       if (warning) this._message = { text: this.t("category_not_applied", { error: warning }), error: true };
     }
+  }
+
+  /** Réenregistre une programmation de la v1.0.0 (étage corrigé) : action explicite. */
+  private async _resave(item: RobotAutomation): Promise<void> {
+    const vacuum = this.device && vacuumEntityOf(this.device);
+    if (!this.hass || !this.device || !vacuum || !item.id || !item.simple) return;
+    const config = resavedConfig(item.config, item.simple, targetsOf(this.device, vacuum), item.id, item.name, this.model, this._floors);
+    const ok = await this._act(() => saveAutomation(this.hass!, config, () => this.hass), this.t("saved_automation"));
+    if (ok) notifySchedulesChanged();
+    await this._reload();
   }
 
   private async _toggle(item: RobotAutomation): Promise<void> {
@@ -208,6 +251,13 @@ export class DcSchedulesSection extends SectionBase {
   }
 
   private async _run(item: RobotAutomation): Promise<void> {
+    // Lancement manuel = conditions sautées : il ne doit pas nettoyer des pièces d'un autre étage.
+    const mapId = item.simple && item.simple.mode !== "all" ? scheduleFloor(item.simple.mapId, this.model, this._floors) : null;
+    const floor = this._selectedFloor();
+    if (mapId != null && floor !== undefined && mapId !== floor) {
+      this._message = { text: this.t("schedule_run_other_map"), error: true };
+      return;
+    }
     await this._act(
       () => this.hass!.callService("automation", "trigger", { entity_id: item.entityId, skip_condition: true }),
       this.t("schedule_started"),
@@ -232,7 +282,8 @@ export class DcSchedulesSection extends SectionBase {
           ? this.t("zones_count", { count: s.zones.length })
           : this.t("mode_all");
     // Pièces ou zones d'un autre étage : la programmation ne part que sur cette carte-là.
-    const otherMap = s.mapId != null && this.model && s.mapId !== this.model.mapId ? this.t("schedule_other_map") : "";
+    const floor = scheduleFloor(s.mapId, this.model, this._floors);
+    const otherMap = s.mode !== "all" && floor != null && this.model && floor !== this.model.floorId ? this.t("schedule_other_map") : "";
     const extra = [s.presence === "skip" ? this.t("cond_away") : s.presence === "wait" ? this.t("cond_wait") : "", s.notToday ? this.t("cond_not_today") : "", otherMap]
       .filter(Boolean)
       .join(" · ");
@@ -241,14 +292,25 @@ export class DcSchedulesSection extends SectionBase {
 
   private _renderItem(item: RobotAutomation) {
     const s = item.simple;
+    const admin = isAdmin(this.hass);
     return html`<div class="item">
       ${renderSwitch(this._enabled(item), () => this._toggle(item), item.name)}
       <div class="grow">
         <div class="title">${s ? `${s.time} · ` : ""}${item.name}</div>
         <div class="sub">${s ? this._summary(s) : this.t("advanced_automation")}</div>
+        ${s && hasLegacyFloor(s, this.model, this._floors)
+          ? html`<div class="sub legacy" role="alert">
+              ${this.t("schedule_legacy_floor")}
+              ${admin
+                ? html`<button class="btn outline" ?disabled=${this._busy} @click=${() => this._resave(item)}>${this.t("schedule_resave")}</button>`
+                : nothing}
+            </div>`
+          : nothing}
       </div>
       <button class="icon-button" title=${this.t("run_now")} @click=${() => this._run(item)}>${icon(mdiPlayCircleOutline)}</button>
-      ${s
+      ${!admin
+        ? nothing
+        : s
         ? html`<button class="icon-button" title=${this.t("edit")} @click=${() => this._edit(item)}>${icon(mdiPencil)}</button>`
         : item.id
           ? html`<button class="icon-button" title=${this.t("open_in_ha")} @click=${() => openInHa(item.id)}>${icon(mdiOpenInNew)}</button>`
@@ -264,7 +326,9 @@ export class DcSchedulesSection extends SectionBase {
         : items.length
           ? html`<div class="list">${items.map((i) => this._renderItem(i))}</div>`
           : html`<div class="hint center">${this.t("no_schedule")}</div>`}
-      <button class="btn outline" @click=${() => this._edit()}>${icon(mdiPlus, 18)} ${this.t("new_schedule")}</button>
+      ${isAdmin(this.hass)
+        ? html`<button class="btn outline" @click=${() => this._edit()}>${icon(mdiPlus, 18)} ${this.t("new_schedule")}</button>`
+        : html`<div class="hint">${this.t("admin_only_schedules")}</div>`}
       <div class="hint">${this.t("schedules_hint_automations")}</div>
     `;
   }
@@ -274,33 +338,41 @@ export class DcSchedulesSection extends SectionBase {
     const names = this._dayNames();
     const sel = this.entity("select", "suction_level");
     const suctions: string[] = sel?.attributes.options ?? [];
+    const locked = this._locked(d);
     return html`
       <div class="actions" style="align-items:center">
-        <input type="time" .value=${d.time} @change=${(e: Event) => this._patch({ time: (e.target as HTMLInputElement).value })} />
+        <input type="time" aria-label=${this.t("schedule_time")} .value=${d.time} @change=${(e: Event) => this._patch({ time: (e.target as HTMLInputElement).value })} />
         <input
           type="text"
           style="flex:1;min-width:0"
           placeholder=${this.t("schedule_name")}
+          aria-label=${this.t("schedule_name")}
           .value=${d.name}
           @input=${(e: Event) => this._patch({ name: (e.target as HTMLInputElement).value })}
         />
       </div>
       <div class="segmented">
-        ${names.map((n, i) => html`<button class=${d.days.includes(i) ? "on" : ""} @click=${() => this._toggleDay(i)}>${n}</button>`)}
+        ${names.map(
+          (n, i) =>
+            html`<button class=${d.days.includes(i) ? "on" : ""} aria-pressed=${d.days.includes(i) ? "true" : "false"} @click=${() => this._toggleDay(i)}>${n}</button>`,
+        )}
       </div>
-      ${renderChoice(
-        nothing,
-        this.t("what"),
-        [
-          { value: "all" as const, label: this.t("mode_all") },
-          { value: "rooms" as const, label: this.t("mode_rooms") },
-          { value: "zone" as const, label: this.t("mode_zone") },
-        ],
-        d.mode,
-        (mode) => this._patch({ mode }),
-      )}
-      ${d.mode === "rooms" ? html`<div class="hint">${this._rooms.size ? this.t("rooms_selected", { count: this._rooms.size }) : this.t("select_rooms")}</div>` : nothing}
-      ${d.mode === "zone"
+      ${locked
+        ? html`<div class="hint">${this._summary(d)}</div>
+            <div class="message">${this.t("schedule_locked_other_map")}</div>`
+        : renderChoice(
+            nothing,
+            this.t("what"),
+            [
+              { value: "all" as const, label: this.t("mode_all") },
+              { value: "rooms" as const, label: this.t("mode_rooms") },
+              { value: "zone" as const, label: this.t("mode_zone") },
+            ],
+            d.mode,
+            (mode) => this._patch({ mode }),
+          )}
+      ${d.mode === "rooms" && !locked ? html`<div class="hint">${this._rooms.size ? this.t("rooms_selected", { count: this._rooms.size }) : this.t("select_rooms")}</div>` : nothing}
+      ${d.mode === "zone" && !locked
         ? html`<button class="btn outline" ?disabled=${this._zones.length >= MAX_ZONES} @click=${this._addZone}>${icon(mdiPlus, 18)} ${this.t("add_zone")}</button>`
         : nothing}
       ${d.mode !== "all" ? renderRepeats(icon(mdiRepeat, 18), this.t("passes"), d.repeats, (repeats) => this._patch({ repeats })) : nothing}
@@ -328,7 +400,7 @@ export class DcSchedulesSection extends SectionBase {
         ? html`<label class="check">
             ${this.t("wait_up_to")}
             <select @change=${(e: Event) => this._patch({ waitHours: Number((e.target as HTMLSelectElement).value) })}>
-              ${[...new Set([1, 2, 3, 4, 6, 8, 12, d.waitHours])].sort((a, b) => a - b).map((h) => html`<option value=${h} ?selected=${d.waitHours === h}>${h} h</option>`)}
+              ${[...new Set([1, 2, 3, 4, 6, 8, 12, d.waitHours])].sort((a, b) => a - b).map((h) => html`<option value=${h} ?selected=${d.waitHours === h}>${this.t("hours_short", { count: h })}</option>`)}
             </select>
           </label>`
         : nothing}
@@ -338,7 +410,10 @@ export class DcSchedulesSection extends SectionBase {
       <div class="actions">
         <button
           class="btn primary big"
-          ?disabled=${this._busy || !d.days.length || (d.mode === "rooms" && !this._rooms.size) || (d.mode === "zone" && !this._zones.length)}
+          ?disabled=${this._busy ||
+          !d.days.length ||
+          (!locked && d.mode === "rooms" && !this._rooms.size) ||
+          (!locked && d.mode === "zone" && !this._zones.length)}
           @click=${this._save}
         >
           ${this.t("save")}
@@ -362,5 +437,17 @@ export class DcSchedulesSection extends SectionBase {
     </div>`;
   }
 
-  static styles = sectionStyles;
+  static styles = [
+    sectionStyles,
+    css`
+      .legacy {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-top: 4px;
+        color: var(--warning-color, #ffa600);
+      }
+    `,
+  ];
 }

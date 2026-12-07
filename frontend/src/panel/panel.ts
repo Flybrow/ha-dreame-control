@@ -30,7 +30,14 @@ export class DreameControlPanel extends LitElement {
   }
 
   private _select(ev: Event): void {
-    this._current = (ev.target as HTMLSelectElement).value;
+    const select = ev.target as HTMLSelectElement;
+    // Modifications non enregistrées sur le robot affiché : confirmer avant d'en changer.
+    const view = this.renderRoot.querySelector<HTMLElement & { confirmLeave(): boolean }>("dc-console-view");
+    if (view && !view.confirmLeave()) {
+      select.value = this._current ?? "";
+      return;
+    }
+    this._current = select.value;
     localStorage.setItem(STORAGE_KEY, this._current);
   }
 

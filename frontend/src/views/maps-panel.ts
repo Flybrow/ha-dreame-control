@@ -9,7 +9,7 @@ import {
   fetchRecoveryMap,
   listMaps,
   mapAction,
-  roomNamesOf,
+  roomNamesFor,
   vacuumEntityOf,
   type DeviceInfo,
   type MapAction,
@@ -112,10 +112,14 @@ export class DcMapsPanel extends LitElement {
       // Réponse d'un aperçu déjà remplacé par un autre : ignorée.
       if (this._preview?.mapId !== map.map_id || this._preview.index !== rec.index) return;
       this._emitPreview({
-        model: new MapModel(ev.map, { ...ev.names, ...roomNamesOf(this._vacuum()) }),
+        // Noms du serveur d'abord ; ceux de l'aspirateur seulement pour la carte sélectionnée
+        // (les numéros de pièce se répètent d'un étage à l'autre).
+        model: new MapModel(ev.map, roomNamesFor(ev.map, ev.names, this._vacuum())),
         label: `${this._mapName(map)} · ${this._date(rec.ts)}`,
       });
     } catch (err) {
+      // Requête périmée (autre aperçu choisi entre-temps) : le nouvel aperçu reste.
+      if (this._preview?.mapId !== map.map_id || this._preview.index !== rec.index) return;
       this._preview = undefined;
       this._message = { text: this._t("error_prefix", { error: errorText(err, this.hass) }), error: true };
     } finally {
@@ -166,7 +170,9 @@ export class DcMapsPanel extends LitElement {
       try {
         await mapAction(this.hass!, this.device!.entry_id, action);
       } catch (err) {
-        // Sauvegarde avant restauration impossible : l'utilisateur décide de continuer ou non.
+        // Sauvegarde préalable impossible (restauration uniquement : suppression et
+        // cartographie rapide n'en font pas, leurs versions disparaissant avec la carte) :
+        // l'utilisateur décide de continuer sans, ou non.
         const code = (err as { code?: string }).code;
         if (action.op !== "restore" || code !== "backup_failed") throw err;
         if (!confirm(this._t("restore_without_backup_confirm", { error: errorText(err, this.hass) }))) return;
@@ -203,7 +209,10 @@ export class DcMapsPanel extends LitElement {
                 : nothing}
               <button class="btn" @click=${() => ((this._renaming = map.map_id), (this._name = name))}>${this._t("rename")}</button>
               ${info.maps.length > 1
-                ? html`<button class="btn danger" ?disabled=${this._busy} @click=${() => this._do({ op: "delete", map_id: map.map_id }, this._t("delete_map_confirm", { name }))}>${this._t("delete")}</button>`
+                ? html`<button class="btn danger" ?disabled=${this._busy} @click=${() => this._do(
+                    { op: "delete", map_id: map.map_id },
+                    this._t("delete_map_confirm", { name }),
+                  )}>${this._t("delete")}</button>`
                 : nothing}
             `}
       </div>

@@ -103,6 +103,7 @@ class Notifier:
             self._texts()["finished"],
             self._texts()["finished_body"].format(area=area or "?", time=time or "?"),
             {"image": f"/api/camera_proxy/{camera}"} if camera else {},
+            "finished",
         )
 
     @callback
@@ -136,6 +137,7 @@ class Notifier:
                         {"action": f"{ACTION_PREFIX}_DOCK_{self._entry_id}", "title": t["dock"]},
                     ]
                 },
+                "error",
             )
         self._last_error = error_key
 
@@ -174,7 +176,7 @@ class Notifier:
             name = state.attributes.get("friendly_name", key)
             t = self._texts()
             if data["notify_consumable"]:
-                self._notify(t["consumable"].format(name=name, value=int(value)), t["consumable_body"], {})
+                self._notify(t["consumable"].format(name=name, value=int(value)), t["consumable_body"], {}, f"consumable_{key}")
             if data["todo_entity"]:
                 self._hass.async_create_task(
                     self._safe_call("todo", "add_item", {"entity_id": data["todo_entity"], "item": t["todo"].format(name=name)})
@@ -185,11 +187,11 @@ class Notifier:
     # --- Envoi et actions ---------------------------------------------------
 
     @callback
-    def _notify(self, title: str, message: str, extra: dict[str, Any]) -> None:
+    def _notify(self, title: str, message: str, extra: dict[str, Any], kind: str) -> None:
+        """Une étiquette par type (et par consommable) : sur le téléphone, une fin de
+        nettoyage ne remplace plus une erreur encore non lue."""
         for target in self._settings.data["notify_targets"]:
-            payload = {"title": title, "message": message}
-            if extra:
-                payload["data"] = {"tag": f"{DOMAIN}_{self._entry_id}", **extra}
+            payload = {"title": title, "message": message, "data": {"tag": f"{DOMAIN}_{self._entry_id}_{kind}", **extra}}
             self._hass.async_create_task(self._safe_call("notify", target, payload))
 
     async def _safe_call(self, domain: str, service: str, data: dict[str, Any]) -> None:

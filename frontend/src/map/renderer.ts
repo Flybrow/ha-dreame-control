@@ -34,12 +34,21 @@ const colorForType = (
   }
 };
 
+/** Canvas refusé par le navigateur (mémoire saturée, iOS) : le rendu est abandonné puis retenté. */
+class CanvasUnavailable extends Error {}
+
+const context2d = (canvas: HTMLCanvasElement, options?: CanvasRenderingContext2DSettings): CanvasRenderingContext2D => {
+  const ctx = canvas.getContext("2d", options);
+  if (!ctx) throw new CanvasUnavailable();
+  return ctx;
+};
+
 // Canvas de travail réutilisés d'un rendu à l'autre.
 let maskCanvas: HTMLCanvasElement | undefined;
 let bigCanvas: HTMLCanvasElement | undefined;
 
 const toRgba = (color: string): [number, number, number, number] => {
-  const ctx = (maskCanvas ??= document.createElement("canvas")).getContext("2d")!;
+  const ctx = context2d((maskCanvas ??= document.createElement("canvas")));
   ctx.fillStyle = "#000";
   ctx.fillStyle = color;
   const v = String(ctx.fillStyle);
@@ -77,7 +86,7 @@ const drawSmooth = (target: CanvasRenderingContext2D, layers: number[][], model:
   const mask = (maskCanvas ??= document.createElement("canvas"));
   mask.width = w;
   mask.height = h;
-  const mctx = mask.getContext("2d")!;
+  const mctx = context2d(mask);
   mctx.fillStyle = "#fff";
   for (const runs of layers) {
     for (let i = 0; i + 2 < runs.length; i += 3) {
@@ -89,7 +98,7 @@ const drawSmooth = (target: CanvasRenderingContext2D, layers: number[][], model:
   const big = (bigCanvas ??= document.createElement("canvas"));
   big.width = w * s;
   big.height = h * s;
-  const bctx = big.getContext("2d", { willReadFrequently: true })!;
+  const bctx = context2d(big, { willReadFrequently: true });
   bctx.imageSmoothingEnabled = true;
   bctx.imageSmoothingQuality = "high";
   bctx.drawImage(mask, 0, 0, w * s, h * s);
@@ -158,6 +167,19 @@ const drawWalls = (ctx: CanvasRenderingContext2D, model: MapModel, palette: Pale
   else if (structure.length) drawSmooth(ctx, [structure], model, palette.wall);
 };
 
+/** Exécute un rendu ; false si un canvas a été refusé (rien n'est mémorisé, nouvel essai plus tard). */
+const attempt = (draw: () => void): boolean => {
+  try {
+    draw();
+    return true;
+  } catch (err) {
+    if (err instanceof CanvasUnavailable) return false;
+    throw err;
+  } finally {
+    releaseWorkCanvases();
+  }
+};
+
 /**
  * Calque de sélection, posé sur la carte : pièces choisies, puis les mêmes murs
  * par-dessus (identiques à ceux de la carte, donc le relief 3D reste devant).
@@ -169,26 +191,30 @@ export const renderSelection = (
   palette: Palette,
   selected: ReadonlySet<number>,
   relief = 0,
-): void => {
+): boolean => {
   if (!selected.size || model.wifi) {
     canvas.width = canvas.height = 0;
-    return;
+    return true;
   }
-  const ctx = prepare(canvas, model, relief);
-  if (!ctx) return;
-  const runs = [...model.layers].filter(([type]) => selected.has(roomOfPixel(type))).map(([, r]) => r);
-  if (runs.length) drawSmooth(ctx, runs, model, palette.selected);
-  drawWalls(ctx, model, palette, relief);
-  releaseWorkCanvases();
+  return attempt(() => {
+    const ctx = prepare(canvas, model, relief);
+    if (!ctx) throw new CanvasUnavailable();
+    const runs = [...model.layers].filter(([type]) => selected.has(roomOfPixel(type))).map(([, r]) => r);
+    if (runs.length) drawSmooth(ctx, runs, model, palette.selected);
+    drawWalls(ctx, model, palette, relief);
+  });
 };
 
 /**
  * Dessine les couches dans l'ordre : sols et pièces, tapis, puis murs par-dessus.
  * @param relief hauteur des murs en cases (vue 3D) ; 0 = vue de dessus.
  */
-export const renderMap = (canvas: HTMLCanvasElement, model: MapModel, palette: Palette, relief = 0): void => {
+export const renderMap = (canvas: HTMLCanvasElement, model: MapModel, palette: Palette, relief = 0): boolean =>
+  attempt(() => drawMap(canvas, model, palette, relief));
+
+const drawMap = (canvas: HTMLCanvasElement, model: MapModel, palette: Palette, relief: number): void => {
   const ctx = prepare(canvas, model, relief);
-  if (!ctx) return;
+  if (!ctx) throw new CanvasUnavailable();
   const selected = NO_SELECTION;
 
   const roomColors = new Map(model.rooms.map((r) => [r.id, r.colorIndex]));
@@ -207,7 +233,6 @@ export const renderMap = (canvas: HTMLCanvasElement, model: MapModel, palette: P
   if (carpet) drawCarpet(ctx, carpet, model, palette.carpet);
   // Murs : la structure d'un côté, les petites taches isolées (pieds de meubles) de l'autre.
   drawWalls(ctx, model, palette, relief);
-  releaseWorkCanvases();
 };
 
 /** Taille (cases) sous laquelle un morceau de mur isolé est un obstacle (pied de chaise, de table…). */
@@ -287,7 +312,7 @@ const drawSlab = (ctx: CanvasRenderingContext2D, model: MapModel, palette: Palet
   const floor = document.createElement("canvas");
   floor.width = ctx.canvas.width;
   floor.height = ctx.canvas.height;
-  const fctx = floor.getContext("2d")!;
+  const fctx = context2d(floor);
   fctx.drawImage(ctx.canvas, 0, 0);
   fctx.globalCompositeOperation = "source-in";
   fctx.fillStyle = palette.slab;
@@ -310,7 +335,7 @@ const drawRelief = (ctx: CanvasRenderingContext2D, walls: number[][], model: Map
   const layer = document.createElement("canvas");
   layer.width = ctx.canvas.width;
   layer.height = ctx.canvas.height;
-  const lctx = layer.getContext("2d")!;
+  const lctx = context2d(layer);
   drawSmooth(lctx, walls, model, palette.wallSide);
   const height = Math.round(relief * model.scale);
   // Ombre douce au pied des murs, côté avant : donne la profondeur et sépare murs et sol.
@@ -321,7 +346,7 @@ const drawRelief = (ctx: CanvasRenderingContext2D, walls: number[][], model: Map
   const shade = document.createElement("canvas");
   shade.width = layer.width;
   shade.height = layer.height;
-  const sctx = shade.getContext("2d")!;
+  const sctx = context2d(shade);
   sctx.drawImage(layer, 0, 0);
   sctx.globalCompositeOperation = "source-in";
   sctx.fillStyle = "#000";

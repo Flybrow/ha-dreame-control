@@ -3,7 +3,8 @@
 // (+ « <x>_time_left », bouton « reset_<x> » s'ils existent).
 
 import { html, nothing } from "lit";
-import { customElement } from "lit/decorators.js";
+import { customElement, state } from "lit/decorators.js";
+import { wearThreshold, WEAR_THRESHOLD_CHANGED } from "../api";
 import { entityLabel, isUsable } from "./entity-controls";
 import { durationMinutes, formatDateTime, WEAR_THRESHOLD } from "./format";
 import { SectionBase } from "./section";
@@ -11,11 +12,42 @@ import { sectionStyles } from "./styles";
 import "./stats-chart";
 
 /** Vert au-dessus de 3 × le seuil d'usure, orange jusqu'au seuil, rouge en dessous (même seuil que les alertes). */
-const levelColor = (pct: number) =>
-  pct > WEAR_THRESHOLD * 3 ? "var(--success-color, #43a047)" : pct > WEAR_THRESHOLD ? "var(--warning-color, #ffa600)" : "var(--error-color, #db4437)";
+const levelColor = (pct: number, threshold: number) =>
+  pct > threshold * 3 ? "var(--success-color, #43a047)" : pct > threshold ? "var(--warning-color, #ffa600)" : "var(--error-color, #db4437)";
 
 @customElement("dc-maintenance-section")
 export class DcMaintenanceSection extends SectionBase {
+  /** Seuil réglé dans les notifications (sinon celui par défaut). */
+  @state() private _threshold = WEAR_THRESHOLD;
+  private _thresholdFor?: string;
+
+  /** Seuil modifié dans les notifications : relu sans attendre un nouvel affichage. */
+  private _onThreshold = (ev: Event) => {
+    if ((ev as CustomEvent<string>).detail !== this.device?.entry_id) return;
+    this._thresholdFor = undefined;
+    this.requestUpdate();
+  };
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    window.addEventListener(WEAR_THRESHOLD_CHANGED, this._onThreshold);
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    window.removeEventListener(WEAR_THRESHOLD_CHANGED, this._onThreshold);
+  }
+
+  protected willUpdate(changed: Map<string, unknown>): void {
+    super.willUpdate?.(changed);
+    const entry = this.device?.entry_id;
+    if (this.hass && entry && entry !== this._thresholdFor) {
+      this._thresholdFor = entry;
+      wearThreshold(this.hass, entry).then((v) => {
+        if (this._thresholdFor === entry) this._threshold = v ?? WEAR_THRESHOLD;
+      });
+    }
+  }
   private _sensor(key: string) {
     const id = this.device?.entities.sensor?.[key];
     const obj = id ? this.hass?.states[id] : undefined;
@@ -55,7 +87,7 @@ export class DcMaintenanceSection extends SectionBase {
             <div class="grow">
               <div class="title">${label}</div>
               <div class="sub">${value} %${time && durationMinutes(time) !== undefined ? ` · ${this.t("hours_left", { hours: Math.round(durationMinutes(time)! / 60) })}` : ""}</div>
-              <div class="bar"><div style="width:${Math.max(0, Math.min(100, value))}%;background:${levelColor(value)}"></div></div>
+              <div class="bar"><div style="width:${Math.max(0, Math.min(100, value))}%;background:${levelColor(value, this._threshold)}"></div></div>
             </div>
             ${canReset ? html`<button class="btn" @click=${() => this._reset(prefix, label)}>${this.t("reset")}</button>` : nothing}
           </div>`;
@@ -74,8 +106,9 @@ export class DcMaintenanceSection extends SectionBase {
     const count = this._sensor("cleaning_count");
     const first = this._sensor("first_cleaning_date");
     const stats = [
-      area && { label: this.t("total_area"), value: `${Number(area.state).toLocaleString(lang)} m²` },
-      minutes !== undefined && { label: this.t("total_time"), value: `${Math.round(minutes / 60).toLocaleString(lang)} h` },
+      // Unité du capteur (m² ou ft² selon le choix de l'utilisateur).
+      area && { label: this.t("total_area"), value: `${Number(area.state).toLocaleString(lang)} ${area.attributes.unit_of_measurement ?? "m²"}` },
+      minutes !== undefined && { label: this.t("total_time"), value: this.t("hours_short", { count: Math.round(minutes / 60).toLocaleString(lang) }) },
       count && { label: this.t("total_count"), value: Number(count.state).toLocaleString(lang) },
       first && { label: this.t("first_clean"), value: formatDateTime(this.hass, new Date(first.state), { dateStyle: "medium" }) },
     ].filter(Boolean) as Array<{ label: string; value: string }>;

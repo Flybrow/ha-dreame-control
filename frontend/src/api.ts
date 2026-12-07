@@ -95,12 +95,31 @@ export const entityOf = (
 
 export const vacuumEntityOf = (device: DeviceInfo) => entityOf(device, "vacuum", undefined, true);
 
-/** Noms des pièces traduits par l'intégration (attribut « rooms » de l'aspirateur). */
+/**
+ * Noms des pièces traduits par l'intégration (attribut « rooms » de l'aspirateur),
+ * pour la carte SÉLECTIONNÉE seulement : les numéros de pièce se répètent d'un étage
+ * à l'autre. Préférer `roomNamesFor`, qui choisit selon l'étage de la carte affichée.
+ */
 export const roomNamesOf = (vacuum?: HassEntity): Record<string, string> => {
   const rooms = vacuum?.attributes.rooms as Record<string, Array<{ id: number; name: string }>> | undefined;
+  const maps = Object.entries(rooms ?? {});
+  const selected = vacuum?.attributes.selected_map as string | undefined;
+  const list = maps.find(([name]) => name === selected)?.[1] ?? (maps.length === 1 ? maps[0][1] : []);
   const names: Record<string, string> = {};
-  for (const list of Object.values(rooms ?? {})) for (const r of list) names[String(r.id)] = r.name;
+  for (const r of list ?? []) names[String(r.id)] = r.name;
   return names;
+};
+
+/**
+ * Noms des pièces d'une carte reçue : noms traduits de l'aspirateur si la carte
+ * est celle de l'étage sélectionné (« Cuisine » plutôt que « Kitchen »), sinon
+ * les noms envoyés avec la carte (autre étage : les numéros ne correspondent pas).
+ */
+export const roomNamesFor = (map: RawMap, serverNames: Record<string, string>, vacuum?: HassEntity): Record<string, string> => {
+  const floor = map.saved_map_id || map.map_id;
+  const selected = vacuum?.attributes.selected_map_id;
+  const sameFloor = floor != null && selected != null && Number(selected) === Number(floor);
+  return sameFloor ? { ...serverNames, ...roomNamesOf(vacuum) } : serverNames;
 };
 
 export const callVacuum = (hass: HomeAssistant, service: string, entityId: string) =>
@@ -154,8 +173,15 @@ export type RoomEdit =
   | { op: "rename"; segment: number; name: string };
 
 /** @param skipBackup continuer sans la sauvegarde de carte du robot (après confirmation). */
-export const editRooms = (hass: HomeAssistant, entryId: string, edit: RoomEdit, skipBackup = false) =>
-  hass.callWS<void>({ type: `${DOMAIN}/rooms/edit`, entry_id: entryId, ...edit, ...(skipBackup ? { skip_backup: true } : {}) });
+/** @param mapId étage sur lequel l'utilisateur a choisi les pièces (refus « other_map » si le robot a changé d'étage). */
+export const editRooms = (hass: HomeAssistant, entryId: string, edit: RoomEdit, skipBackup = false, mapId?: number) =>
+  hass.callWS<void>({
+    type: `${DOMAIN}/rooms/edit`,
+    entry_id: entryId,
+    ...edit,
+    ...(skipBackup ? { skip_backup: true } : {}),
+    ...(mapId !== undefined ? { map_id: mapId } : {}),
+  });
 
 /** Message lisible d'une erreur WebSocket. */
 // Refus connus du backend (robot_ops) : message traduit quand hass est fourni.
@@ -164,17 +190,55 @@ const ERROR_KEYS: Record<string, StringKey> = {
   busy: "error_busy",
   refused: "error_refused",
   other_map: "error_other_map",
+  other_floor: "error_other_floor",
   recovery_gone: "error_recovery_gone",
+  running: "error_running",
+  already_running: "error_already_running",
   unauthorized: "admin_only",
 };
 
 /** Utilisateur administrateur (actions de modification réservées par le serveur). */
 export const isAdmin = (hass?: HomeAssistant) => hass?.user?.is_admin !== false;
 
+/** Seuil d'usure réglé par l'utilisateur (réglages Dreame Control), lu une fois par appareil. */
+const thresholdCache = new Map<string, Promise<number | undefined>>();
+
+/** `undefined` si indisponible (utilisateur non admin, erreur) : prendre le seuil par défaut. */
+export const wearThreshold = (hass: HomeAssistant, entryId: string): Promise<number | undefined> => {
+  if (!isAdmin(hass)) return Promise.resolve(undefined);
+  let cached = thresholdCache.get(entryId);
+  if (!cached) {
+    cached = hass
+      .callWS<{ settings: { consumable_threshold?: number } }>({ type: `${DOMAIN}/settings/get`, entry_id: entryId })
+      .then((r) => r.settings.consumable_threshold)
+      .catch(() => {
+        // Erreur passagère : pas mise en cache (sinon le seuil par défaut resterait figé).
+        thresholdCache.delete(entryId);
+        return undefined;
+      });
+    thresholdCache.set(entryId, cached);
+  }
+  return cached;
+};
+
+/** Seuil d'usure modifié (détail : entry_id) : les vues déjà affichées le relisent. */
+export const WEAR_THRESHOLD_CHANGED = "dc-wear-threshold-changed";
+
+/** Réglage modifié : relu tout de suite par les vues affichées, et au prochain affichage. */
+export const forgetWearThreshold = (entryId: string) => {
+  thresholdCache.delete(entryId);
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(WEAR_THRESHOLD_CHANGED, { detail: entryId }));
+};
+
 export const errorText = (err: unknown, hass?: HomeAssistant): string => {
   const key = ERROR_KEYS[(err as { code?: string })?.code ?? ""];
   if (key && hass) return localize(hass, key);
-  return (err as { message?: string })?.message ?? String(err);
+  // hass.callApi rejette avec { error, status_code, body } (sans message).
+  const e = err as { message?: string; error?: unknown; body?: { message?: string } | null } | null;
+  if (typeof e?.message === "string") return e.message;
+  if (typeof e?.body?.message === "string") return e.body.message;
+  if (typeof e?.error === "string") return e.error;
+  return typeof err === "string" ? err : JSON.stringify(err);
 };
 
 // --- Gestion des cartes -------------------------------------------------------

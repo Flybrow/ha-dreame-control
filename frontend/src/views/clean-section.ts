@@ -28,12 +28,14 @@ export class DcCleanSection extends SectionBase {
   @state() private _remote = false;
 
   @state() private _target?: Shape;
-  /** Carte de la sélection en cours : un autre étage a d'autres pièces. */
+  /** Étage (carte enregistrée) de la sélection en cours : un autre étage a d'autres pièces. */
   private _mapId?: number;
+  /** Tableau de formes stable tant que le point visé ne change pas (pas de redessin à chaque hass). */
+  private _pointShapes: { target?: Shape; shapes: Shape[] } = { shapes: [] };
 
   protected willUpdate(changed: Map<string, unknown>): void {
     super.willUpdate?.(changed);
-    const mapId = this.model?.mapId;
+    const mapId = this.model?.floorId;
     if (!changed.has("model") || mapId === undefined) return;
     if (this._mapId !== undefined && mapId !== this._mapId) {
       this._selected = EMPTY_SELECTION;
@@ -44,8 +46,10 @@ export class DcCleanSection extends SectionBase {
   }
 
   mapState(): MapState {
-    const shapes = this._mode === "point" ? (this._target ? [this._target] : []) : this._zones;
-    return { shapes, selected: this._selected, hideRestrictions: false };
+    if (this._mode !== "point") return { shapes: this._zones, selected: this._selected, hideRestrictions: false };
+    const target = this._target;
+    if (this._pointShapes.target !== target) this._pointShapes = { target, shapes: target ? [target] : [] };
+    return { shapes: this._pointShapes.shapes, selected: this._selected, hideRestrictions: false };
   }
 
   onMapTap(detail: MapTapDetail): void {
@@ -168,6 +172,20 @@ export class DcCleanSection extends SectionBase {
     );
   }
 
+  /** Pièces en boutons : sélection possible au clavier et aux lecteurs d'écran, pas seulement sur la carte. */
+  private _renderRoomList() {
+    const rooms = (this.model?.rooms ?? []).filter((r) => !r.hidden);
+    if (!rooms.length) return nothing;
+    return html`<div class="actions" role="group" aria-label=${this.t("mode_rooms")}>
+      ${rooms.map((r) => {
+        const on = this._selected.has(r.id);
+        return html`<button class="btn ${on ? "primary" : "outline"}" aria-pressed=${on ? "true" : "false"} @click=${() => this.onMapTap({ room: r.id, mm: [r.x, r.y] as [number, number] })}>
+          ${r.name}
+        </button>`;
+      })}
+    </div>`;
+  }
+
   /** Raccourcis enregistrés dans l'appli (boutons « shortcut_N » des modèles compatibles). */
   private _renderShortcuts() {
     const shortcuts = Object.entries(this.device?.entities.button ?? {})
@@ -258,9 +276,13 @@ export class DcCleanSection extends SectionBase {
       <div class="block">
       <h3 class="block-title">${icon(mdiBroom, 18)} ${this.t("block_clean")}</h3>
       <div class="segmented">
-        ${modes.map(([m, label]) => html`<button class=${this._mode === m ? "on" : ""} @click=${() => this._setMode(m)}>${label}</button>`)}
+        ${modes.map(
+          ([m, label]) =>
+            html`<button class=${this._mode === m ? "on" : ""} aria-pressed=${this._mode === m ? "true" : "false"} @click=${() => this._setMode(m)}>${label}</button>`,
+        )}
       </div>
       ${this._mode === "rooms" && !count ? html`<div class="hint center">${this.t("select_rooms")}</div>` : nothing}
+      ${this._mode === "rooms" ? this._renderRoomList() : nothing}
       ${this._mode === "zone"
         ? html`<div class="actions" style="align-items:center;justify-content:space-between;flex-wrap:nowrap">
             <span class="hint">${this.t("zone_hint")}</span>

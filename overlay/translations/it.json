@@ -1,0 +1,24 @@
+{
+  "config": {
+    "step": {
+      "start": {
+        "title": "Dreame Control",
+        "description": "È stata trovata un'integrazione Dreame Vacuum esistente. Puoi riutilizzare il suo dispositivo e le sue credenziali, oppure accedere con un account.",
+        "menu_options": {
+          "import_tasshack": "Importa da Dreame Vacuum",
+          "account": "Accedi con un account"
+        }
+      },
+      "import_tasshack": {
+        "title": "Importa da Dreame Vacuum",
+        "description": "Scegli il dispositivo da importare. Dreame Vacuum non viene modificato.",
+        "data": {
+          "source_entry": "Dispositivo"
+        }
+      }
+    },
+    "abort": {
+      "nothing_to_import": "Nessun dispositivo Dreame Vacuum rimasto da importare."
+    }
+  }
+}

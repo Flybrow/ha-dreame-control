@@ -10,7 +10,8 @@ export interface HistoryEntry {
   duration: string;
   area: string;
   status: string;
-  completed: boolean;
+  /** `undefined` : le modèle ne le signale pas (ni « terminé » ni « interrompu »). */
+  completed: boolean | undefined;
 }
 
 export const historyEntries = (hass: HomeAssistant | undefined, device: DeviceInfo | undefined): HistoryEntry[] => {
@@ -24,6 +25,6 @@ export const historyEntries = (hass: HomeAssistant | undefined, device: DeviceIn
       duration: String(v.cleaning_time ?? ""),
       area: String(v.cleaned_area ?? ""),
       status: String(v.status ?? ""),
-      completed: !!v.completed,
+      completed: typeof v.completed === "boolean" ? v.completed : undefined,
     }));
 };

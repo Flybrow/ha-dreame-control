@@ -32,6 +32,29 @@ def get_coordinator(hass: HomeAssistant, entry_id: str):
     return coordinator
 
 
+def floor_id(map_data) -> int | None:
+    """Étage d'une carte : identifiant de la carte ENREGISTRÉE.
+
+    La carte en direct a son propre map_id (ex. 17) ; saved_map_id (ex. 3) est celui de la
+    carte enregistrée, le même que l'attribut selected_map_id de l'aspirateur et que les clés
+    de map_data_list attendues par les commandes de carte (fusion, division, sauvegarde…).
+    """
+    if map_data is None:
+        return None
+    return getattr(map_data, "saved_map_id", None) or map_data.map_id
+
+
+def same_floor(map_data, map_id: int | None) -> bool:
+    """`map_id` désigne-t-il l'étage de `map_data` ?
+
+    Les anciennes interfaces et les anciens instantanés envoient l'identifiant de la carte en
+    direct : il est encore accepté. Sans identifiant ou sans carte, rien à comparer.
+    """
+    if map_id is None or map_data is None:
+        return True
+    return map_id in (floor_id(map_data), map_data.map_id)
+
+
 def entities_of(hass: HomeAssistant, entry_id: str, mac: str) -> dict[str, dict[str, str]]:
     """Entités d'un appareil par plateforme, classées par clé (unique_id sans le préfixe MAC)."""
     registry = er.async_get(hass)

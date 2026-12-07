@@ -14,6 +14,54 @@ export const LABEL_NAME = "Dreame Control";
 export const SCHEDULES_CHANGED = "dc-schedules-changed";
 export const notifySchedulesChanged = () => window.dispatchEvent(new Event(SCHEDULES_CHANGED));
 
+/** Carte affichée : identifiant en direct et étage (carte enregistrée). */
+export interface LiveFloor {
+  mapId: number;
+  floorId: number;
+}
+
+/**
+ * Étage d'une programmation. La v1.0.0 enregistrait l'identifiant de la carte EN DIRECT
+ * (ex. 17) au lieu de l'étage (ex. 3) : sa condition ne pouvait jamais être vraie. Une telle
+ * valeur, égale à la carte en direct affichée ET qui n'est l'identifiant d'aucun étage
+ * connu du robot (`knownFloors`, attribut `maps` de l'aspirateur), désigne l'étage affiché.
+ * Sans liste d'étages connus, on ne réinterprète rien (pas de risque de confondre deux étages).
+ */
+export const scheduleFloor = (mapId: number | null, live?: LiveFloor, knownFloors?: readonly number[]): number | null =>
+  mapId != null &&
+  live &&
+  live.mapId !== live.floorId &&
+  mapId === live.mapId &&
+  knownFloors?.length &&
+  !knownFloors.includes(mapId)
+    ? live.floorId
+    : mapId;
+
+/** Programmation enregistrée avec l'identifiant de la carte en direct (corrigée au prochain enregistrement). */
+export const hasLegacyFloor = (s: SimpleSchedule, live?: LiveFloor, knownFloors?: readonly number[]): boolean =>
+  s.mode !== "all" && scheduleFloor(s.mapId, live, knownFloors) !== s.mapId;
+
+/**
+ * Configuration réenregistrée d'une programmation (action explicite de l'utilisateur,
+ * jamais automatique) : seul l'étage est corrigé, le reste de l'automatisation — y compris
+ * ce qui a été modifié dans HA — est conservé.
+ */
+export const resavedConfig = (
+  config: Record<string, any> | undefined,
+  simple: SimpleSchedule,
+  targets: Targets,
+  id: string,
+  name: string,
+  live?: LiveFloor,
+  knownFloors?: readonly number[],
+): Record<string, any> => mergeConfig(config, buildConfig({ ...simple, mapId: scheduleFloor(simple.mapId, live, knownFloors) }, targets, id, name));
+
+/** Identifiants des étages du robot (attribut `maps` de l'aspirateur). */
+export const knownFloorsOf = (vacuum?: { attributes: Record<string, unknown> }): number[] =>
+  ((vacuum?.attributes.maps as Array<{ id?: unknown }> | undefined) ?? [])
+    .map((m) => Number(m?.id))
+    .filter((id) => Number.isFinite(id));
+
 /** Identifiant d'automatisation sûr (inséré dans une URL de l'API). */
 export const isSafeId = (id: unknown): id is string => typeof id === "string" && /^[a-z0-9_]+$/.test(id);
 const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
@@ -78,6 +126,9 @@ export const targetsOf = (device: DeviceInfo, vacuum: string): Targets => ({
 });
 
 const pad = (n: number) => String(n).padStart(2, "0");
+
+/** Données de l'action de nettoyage gérées par l'éditeur simple (les autres viennent de HA). */
+const EDITOR_CLEAN_KEYS = ["segments", "zone", "repeats"];
 
 export const buildConfig = (s: SimpleSchedule, t: Targets, id: string, fallbackName: string): Record<string, unknown> => {
   const trigger: Record<string, unknown> = { trigger: "time", at: `${s.time}:00` };
@@ -164,7 +215,12 @@ export const mergeConfig = (original: Record<string, any> | undefined, built: Re
       case "dc:suction":
         return { ...o, data: { ...o.data, option: a.data.option } };
       case "dc:clean": {
-        const merged = { ...o, action: a.action, data: a.data };
+        // Même action : les clés ajoutées dans HA (suction_level…) sont gardées, seules
+        // celles de l'éditeur simple changent. Autre action (pièces → zones) : données neuves.
+        const sameAction = (o.action ?? o.service) === a.action;
+        const extra = sameAction && o.data ? { ...o.data } : {};
+        for (const key of EDITOR_CLEAN_KEYS) delete extra[key];
+        const merged = { ...o, action: a.action, data: a.data ? { ...extra, ...a.data } : undefined };
         delete merged.service;
         if (!a.data) delete merged.data;
         return merged;
@@ -240,10 +296,13 @@ export const parseConfig = (config: Record<string, any>): SimpleSchedule | undef
 
 // --- Accès à Home Assistant -----------------------------------------------------
 
-/** Heures entières d'un délai HA (« 02:00:00 », secondes, ou { hours, minutes… }) ; sinon undefined. */
+/**
+ * Heures entières d'un délai HA (« 02:00:00 », secondes, ou { hours, minutes… }) ; sinon undefined.
+ * Sans délai, l'attente est illimitée : ce n'est pas un modèle de l'éditeur simple (undefined).
+ */
 export const timeoutHours = (timeout: unknown): number | undefined => {
   let seconds: number;
-  if (timeout == null) return 2;
+  if (timeout == null) return undefined;
   if (typeof timeout === "number") seconds = timeout;
   else if (typeof timeout === "string") {
     const parts = timeout.split(":").map(Number);

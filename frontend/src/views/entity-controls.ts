@@ -6,6 +6,17 @@ import type { HassEntity, HomeAssistant } from "../ha-types";
 import { renderSwitch } from "./widgets";
 
 /** Libellé d'une entité sans le nom de l'appareil en préfixe. */
+/**
+ * Refus de HA : le champ reprend la valeur réelle (Lit ne réécrit pas une valeur
+ * inchangée, le select ou le curseur garderait sinon la valeur refusée).
+ */
+const revertOnError = (e: Event, actual: string, call: Promise<unknown>): void => {
+  const el = e.target as HTMLInputElement | HTMLSelectElement;
+  call.catch(() => {
+    el.value = actual;
+  });
+};
+
 export const entityLabel = (obj: HassEntity, deviceName?: string): string => {
   const name: string = obj.attributes.friendly_name ?? obj.entity_id;
   if (deviceName && name.startsWith(`${deviceName} `)) {
@@ -46,13 +57,18 @@ export const renderEntityControl = (
         return html`<div class="row">
           <span class="row-label">${label}</span>
           <div class="segmented">
-            ${options.map((o) => html`<button class=${obj.state === o ? "on" : ""} @click=${() => pick(o)}>${format(hass, obj, o)}</button>`)}
+            ${options.map(
+              (o) =>
+                html`<button class=${obj.state === o ? "on" : ""} aria-pressed=${obj.state === o ? "true" : "false"} @click=${() => pick(o)}>
+                  ${format(hass, obj, o)}
+                </button>`,
+            )}
           </div>
         </div>`;
       }
       return html`<div class="item">
         <div class="grow title">${label}</div>
-        <select @change=${(e: Event) => pick((e.target as HTMLSelectElement).value)}>
+        <select aria-label=${label} @change=${(e: Event) => revertOnError(e, obj.state, pick((e.target as HTMLSelectElement).value))}>
           ${options.map((o) => html`<option value=${o} ?selected=${obj.state === o}>${format(hass, obj, o)}</option>`)}
         </select>
       </div>`;
@@ -67,8 +83,10 @@ export const renderEntityControl = (
           min=${a.min ?? 0}
           max=${a.max ?? 100}
           step=${a.step ?? 1}
+          aria-label=${label}
           .value=${obj.state}
-          @change=${(e: Event) => hass.callService("number", "set_value", { entity_id: id, value: Number((e.target as HTMLInputElement).value) })}
+          @change=${(e: Event) =>
+            revertOnError(e, obj.state, hass.callService("number", "set_value", { entity_id: id, value: Number((e.target as HTMLInputElement).value) }))}
         />
       </div>`;
     }
@@ -77,8 +95,10 @@ export const renderEntityControl = (
         <div class="grow title">${label}</div>
         <input
           type="time"
+          aria-label=${label}
           .value=${obj.state.slice(0, 5)}
-          @change=${(e: Event) => hass.callService("time", "set_value", { entity_id: id, time: `${(e.target as HTMLInputElement).value}:00` })}
+          @change=${(e: Event) =>
+            revertOnError(e, obj.state.slice(0, 5), hass.callService("time", "set_value", { entity_id: id, time: `${(e.target as HTMLInputElement).value}:00` }))}
         />
       </div>`;
     case "button":
