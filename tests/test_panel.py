@@ -44,3 +44,85 @@ async def test_panel_absent_without_entry_then_added_with_entry(hass):
             await hass.config_entries.async_add(entry)
         await hass.async_block_till_done()
     assert register.await_count == 1
+
+
+# --- Bundle et morceaux à la demande -------------------------------------------------
+
+import re  # noqa: E402
+
+from homeassistant.setup import async_setup_component  # noqa: E402
+
+from custom_components.dreame_control.control.const import WWW_DIR  # noqa: E402
+
+
+async def _client(hass, hass_client_no_auth):
+    await async_setup_component(hass, "http", {})
+    hass.http.register_view(panel.BundleView())
+    hass.http.register_view(panel.ChunkView(hass))
+    return await hass_client_no_auth()
+
+
+def _a_chunk() -> str:
+    return sorted(p.name for p in (WWW_DIR / "chunks").glob("*.js"))[0]
+
+
+async def test_module_url_has_fingerprint_in_path(hass):
+    # Empreinte dans le CHEMIN : les morceaux importent ../dreame-control.js, même adresse
+    # que le module chargé par HA (une empreinte en paramètre ?v= le chargerait deux fois).
+    with patch.object(panel, "add_extra_js_url") as add:
+        await async_setup_component(hass, "http", {})
+        await panel.async_setup_panel(hass)
+    url = hass.data[panel.DATA_MODULE_URL]
+    assert re.fullmatch(r"/dreame_control_static/[0-9a-f]{12}/dreame-control\.js", url)
+    add.assert_called_once_with(hass, url)
+
+
+async def test_bundle_served_with_and_without_fingerprint(hass, hass_client_no_auth):
+    client = await _client(hass, hass_client_no_auth)
+    for url in ("/dreame_control_static/dreame-control.js", "/dreame_control_static/abc123/dreame-control.js"):
+        resp = await client.get(url)
+        assert resp.status == 200, url
+        assert resp.headers["Cache-Control"] == "no-cache"
+        assert "customElements" in await resp.text()
+
+
+async def test_chunk_served_immutable_under_both_addresses(hass, hass_client_no_auth):
+    client = await _client(hass, hass_client_no_auth)
+    name = _a_chunk()
+    for url in (f"/dreame_control_static/chunks/{name}", f"/dreame_control_static/abc123/chunks/{name}"):
+        resp = await client.get(url)
+        assert resp.status == 200, url
+        assert "immutable" in resp.headers["Cache-Control"]
+        assert resp.headers["Content-Type"].endswith("javascript")
+
+
+async def test_chunk_refuses_other_files_and_missing_ones(hass, hass_client_no_auth):
+    client = await _client(hass, hass_client_no_auth)
+    for name in ("absent-0000.js", "..%2Fdreame-control.js", "..%2F..%2Fpanel.py", "x.py", "%2E%2E"):
+        resp = await client.get(f"/dreame_control_static/abc123/chunks/{name}")
+        # 400 : filtre de sécurité de HA (chemin piégé) ; 404 : refusé par la vue.
+        assert resp.status in (400, 404), name
+    resp = await client.get("/dreame_control_static/abc123/chunks/absent-0000.js")
+    assert resp.status == 404
+    assert resp.headers["Cache-Control"] == "no-store"
+    # Contrôle propre à la vue, même si le filtre de HA laissait passer : aucun chemin.
+    view = panel.ChunkView(hass)
+    names = ("../dreame-control.js", "../../panel.py", "x.py", "sub/x.js", "..", "x.js\n", r"x.js\..\y.js")
+    for name in names:
+        resp = await view.get(None, name)
+        assert resp.status == 404, name
+
+
+def test_bundle_chunks_all_shipped_and_import_the_entry_relatively():
+    # Chaque import à la demande du bundle désigne un fichier livré ; les morceaux
+    # n'importent que le point d'entrée (adresse relative) ou d'autres morceaux livrés.
+    bundle = (WWW_DIR / "dreame-control.js").read_text(encoding="utf-8")
+    lazy = re.findall(r'import\("\./chunks/([^"]+)"\)', bundle)
+    assert len(lazy) >= 9
+    shipped = {p.name for p in (WWW_DIR / "chunks").glob("*.js")}
+    assert set(lazy) <= shipped
+    for name in shipped:
+        text = (WWW_DIR / "chunks" / name).read_text(encoding="utf-8")
+        for target in re.findall(r'from"([^"]+)"|import\("([^"]+)"\)', text):
+            target = target[0] or target[1]
+            assert target == "../dreame-control.js" or target.removeprefix("./") in shipped, (name, target)

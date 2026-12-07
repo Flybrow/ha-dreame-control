@@ -1,9 +1,10 @@
 // Fonctions d'accès partagées : noms de pièces selon l'étage, messages d'erreur.
 
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { errorText, forgetWearThreshold, isDisplayedFloorSelected, roomNamesFor, wearThreshold } from "../src/api";
 import type { HassEntity, HomeAssistant } from "../src/ha-types";
 import { fr } from "../src/i18n/fr";
+import { loadLanguage } from "../src/i18n";
 
 const vacuum = {
   entity_id: "vacuum.robot",
@@ -36,6 +37,8 @@ describe("roomNamesFor", () => {
 
 describe("errorText", () => {
   const hass = { language: "fr", locale: { language: "fr" } } as unknown as HomeAssistant;
+  // Français chargé à la demande (comme dans l'interface, avant tout affichage).
+  beforeAll(() => loadLanguage(hass));
 
   it("message d'une erreur WebSocket", () => {
     expect(errorText({ code: "failed", message: "Boom" })).toBe("Boom");

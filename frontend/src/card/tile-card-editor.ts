@@ -4,8 +4,8 @@ import { LitElement, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { EditorDevices } from "./editor-devices";
 import type { HomeAssistant } from "../ha-types";
-import { localize, type StringKey } from "../i18n";
-import { TILE_BUTTONS, type TileConfig } from "./tile-card";
+import { languageGate, localize, type StringKey } from "../i18n";
+import { TILE_BUTTONS, type TileConfig } from "./tile-config";
 
 @customElement("dreame-control-tile-card-editor")
 export class DreameControlTileCardEditor extends LitElement {
@@ -67,7 +67,7 @@ export class DreameControlTileCardEditor extends LitElement {
   }
 
   render() {
-    if (!this.hass || !this._config) return nothing;
+    if (!this.hass || !this._config || !languageGate(this, this.hass)) return nothing;
     return html`<ha-form
       .hass=${this.hass}
       .data=${{ buttons: ["start_pause", "stop", "dock", "locate"], selector: true, ...this._config }}

@@ -1,8 +1,9 @@
 // Traductions : les 6 langues ont les mêmes clés (imposé par le type Strings) ET
 // les mêmes variables {x} — une variable oubliée affiche « {count} » à l'écran.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { de } from "../src/i18n/de";
+import { languageGate, languageReady, loadLanguage, localize } from "../src/i18n";
 import { en } from "../src/i18n/en";
 import { es } from "../src/i18n/es";
 import { fr } from "../src/i18n/fr";
@@ -31,5 +32,35 @@ describe("traductions", () => {
   it("aucune chaîne vide", () => {
     const empty = Object.entries(langs).flatMap(([name, s]) => Object.entries(s).filter(([, v]) => !v.trim()).map(([k]) => `${name}.${k}`));
     expect(empty).toEqual([]);
+  });
+});
+
+describe("langues à la demande", () => {
+  const hassIn = (language: string) => ({ language, locale: { language } }) as unknown as Parameters<typeof localize>[0];
+
+  it("anglais intégré ; autre langue : prête après chargement, textes de cette langue ensuite", async () => {
+    expect(languageReady(hassIn("en"))).toBe(true);
+    expect(languageReady(hassIn("xx"))).toBe(true);
+    const deHass = hassIn("de-CH");
+    expect(languageReady(deHass)).toBe(false);
+    // Pas encore chargée : anglais en attendant (les points d'entrée attendent la langue).
+    expect(localize(deHass, "close")).toBe(en.close);
+    const host = { requestUpdate: vi.fn() };
+    expect(languageGate(host, deHass)).toBe(false);
+    await loadLanguage(deHass);
+    await Promise.resolve();
+    expect(host.requestUpdate).toHaveBeenCalledTimes(1);
+    expect(languageReady(deHass)).toBe(true);
+    expect(localize(deHass, "close")).toBe(de.close);
+    expect(languageGate(host, deHass)).toBe(true);
+  });
+
+  it("un seul téléchargement même demandé plusieurs fois", async () => {
+    const nlHass = hassIn("nl");
+    const a = loadLanguage(nlHass);
+    const b = loadLanguage(nlHass);
+    expect(a).toBe(b);
+    await a;
+    expect(localize(nlHass, "close")).toBe(nl.close);
   });
 });

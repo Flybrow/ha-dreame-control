@@ -5,7 +5,8 @@ import { customElement, property, state } from "lit/decorators.js";
 import type { DeviceInfo } from "../api";
 import { DevicesController } from "../devices-controller";
 import type { HomeAssistant } from "../ha-types";
-import { localize } from "../i18n";
+import { languageGate, localize } from "../i18n";
+import { renderLinesSkeleton, skeletonStyles } from "../views/skeleton";
 import "../views/console-view";
 
 const STORAGE_KEY = "dreame_control.panel.device";
@@ -55,8 +56,8 @@ export class DreameControlPanel extends LitElement {
           : nothing}
       </div>
       <div class="content">
-        ${!this._devices
-          ? html`<div class="message">${localize(this.hass, "loading")}</div>`
+        ${!this._devices || !languageGate(this, this.hass)
+          ? renderLinesSkeleton(localize(this.hass, "loading"))
           : device
             ? html`<dc-console-view .hass=${this.hass} .device=${device}></dc-console-view>`
             : html`<div class="message">${localize(this.hass, "no_device")}</div>`}
@@ -65,6 +66,7 @@ export class DreameControlPanel extends LitElement {
   }
 
   static styles = css`
+    ${skeletonStyles}
     :host {
       display: flex;
       flex-direction: column;

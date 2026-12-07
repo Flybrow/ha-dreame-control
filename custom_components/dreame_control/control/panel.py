@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 
 from aiohttp import web
 
@@ -36,14 +37,46 @@ def _bundle_hash() -> str:
 
 class BundleView(HomeAssistantView):
     """Sert le bundle avec « no-cache » : le navigateur revalide à chaque chargement,
-    une mise à jour de l'interface ne demande donc ni redémarrage ni vidage de cache."""
+    une mise à jour de l'interface ne demande donc ni redémarrage ni vidage de cache.
+
+    Adresse chargée par HA : /dreame_control_static/<empreinte>/dreame-control.js. Les
+    morceaux à la demande l'importent par une adresse relative (../dreame-control.js) :
+    l'empreinte dans le chemin (et non en paramètre) garantit la même adresse, donc un seul
+    chargement du module. L'adresse sans empreinte reste servie (vérification des mises à jour).
+    """
 
     url = f"{STATIC_URL}/{BUNDLE_NAME}"
+    extra_urls = [f"{STATIC_URL}/{{version:[0-9a-z]+}}/{BUNDLE_NAME}"]
     name = "dreame_control:bundle"
     requires_auth = False
 
-    async def get(self, request: web.Request) -> web.FileResponse:
+    async def get(self, request: web.Request, version: str | None = None) -> web.FileResponse:
         return web.FileResponse(WWW_DIR / BUNDLE_NAME, headers={"Cache-Control": "no-cache"})
+
+
+CHUNK_NAME = re.compile(r"[A-Za-z0-9_-]+\.js")
+
+
+class ChunkView(HomeAssistantView):
+    """Morceaux chargés à la demande (langues, onglets rares) : nom = empreinte du contenu,
+    mis en cache sans limite. Après une mise à jour, les anciens n'existent plus (404) :
+    l'interface propose alors de recharger la page."""
+
+    url = f"{STATIC_URL}/chunks/{{name}}"
+    extra_urls = [f"{STATIC_URL}/{{version:[0-9a-z]+}}/chunks/{{name}}"]
+    name = "dreame_control:chunk"
+    requires_auth = False
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self._hass = hass
+
+    async def get(self, request: web.Request, name: str, version: str | None = None) -> web.StreamResponse:
+        # Nom strict (pas de chemin) : seuls les fichiers du dossier des morceaux sont servis.
+        path = WWW_DIR / "chunks" / name
+        if not CHUNK_NAME.fullmatch(name) or not await self._hass.async_add_executor_job(path.is_file):
+            # Pas de mise en cache d'une absence (fichier d'une autre version).
+            return web.Response(status=404, headers={"Cache-Control": "no-store"})
+        return web.FileResponse(path, headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
 async def async_setup_panel(hass: HomeAssistant) -> None:
@@ -51,7 +84,8 @@ async def async_setup_panel(hass: HomeAssistant) -> None:
     n'apparaît qu'avec au moins un appareil (async_show_panel)."""
     version = await hass.async_add_executor_job(_bundle_hash)
     hass.http.register_view(BundleView())
-    module_url = f"{STATIC_URL}/{BUNDLE_NAME}?v={version}"
+    hass.http.register_view(ChunkView(hass))
+    module_url = f"{STATIC_URL}/{version}/{BUNDLE_NAME}"
     hass.data[DATA_MODULE_URL] = module_url
 
     # Le même bundle définit le panneau et la carte Lovelace.

@@ -8,6 +8,7 @@ import { callVacuum } from "../api";
 import type { HassEntity } from "../ha-types";
 import { icon, mdiHomeImportOutline, mdiStop } from "../icons";
 import type { Variant } from "./sections";
+import { renderLinesSkeleton } from "./skeleton";
 import { mapLayerStyles, ViewBase } from "./view-base";
 import { onTabKeys } from "../tab-keys";
 
@@ -71,7 +72,7 @@ export class DcVacuumView extends ViewBase {
 
   render() {
     // Sans appareil : la liste n'est pas encore arrivée (le cas « aucun robot » est traité par la carte).
-    if (!this.device) return html`<div class="message">${this._t("loading")}</div>`;
+    if (!this.device) return renderLinesSkeleton(this._t("loading"));
     const vac = this._vacuum;
     const model = this._mapState.override?.model ?? this._model;
     // Carte tournée d'un quart de tour : largeur et hauteur échangées.

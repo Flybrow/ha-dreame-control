@@ -6,7 +6,8 @@ import { RobotChoice } from "./robot-choice";
 import { DevicesController } from "../devices-controller";
 import type { HomeAssistant } from "../ha-types";
 import { icon, mdiRobotVacuum } from "../icons";
-import { localize } from "../i18n";
+import { languageGate, localize } from "../i18n";
+import { renderLinesSkeleton, skeletonStyles } from "../views/skeleton";
 import "../views/vacuum-view";
 import type { Section, Variant } from "../views/sections";
 import "./card-editor";
@@ -81,7 +82,8 @@ export class DreameControlCard extends LitElement {
     const device = this._choice.pick(devices);
     const variant = config?.variant ?? "full";
     const selector = config?.selector !== false && devices.length > 1;
-    if (!this._devices) return html`<ha-card class="missing">${localize(this.hass, "loading")}</ha-card>`;
+    const langReady = languageGate(this, this.hass);
+    if (!this._devices || !langReady) return html`<ha-card>${renderLinesSkeleton(localize(this.hass, "loading"))}</ha-card>`;
     if (!device) return html`<ha-card class="missing">${localize(this.hass, this._devices.length ? "device_not_found" : "no_device")}</ha-card>`;
     return html`
       <ha-card style=${config?.height ? `height:${config.height}` : ""}>
@@ -116,6 +118,7 @@ export class DreameControlCard extends LitElement {
   }
 
   static styles = css`
+    ${skeletonStyles}
     .missing {
       padding: 16px;
       color: var(--secondary-text-color);

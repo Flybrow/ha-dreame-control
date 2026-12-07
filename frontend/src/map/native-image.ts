@@ -313,3 +313,55 @@ export class NativeImageLoader {
     });
   }
 }
+
+/** Image native posée sur le plateau (adresse et matrice de calage). */
+export interface PlacedNative {
+  src: string;
+  transform: string;
+}
+
+/**
+ * Passage de la carte native au dessin de Dreame Control : la dernière image reste sous le
+ * dessin le temps de son fondu (pas de passage par une carte vide), puis disparaît.
+ */
+export class NativeFade {
+  /** Image quittée, à garder sous le dessin. */
+  leaving?: PlacedNative;
+  private _last?: PlacedNative;
+  private _timer?: ReturnType<typeof setTimeout>;
+
+  constructor(
+    private readonly _onChange: () => void,
+    private readonly _ms: number,
+  ) {}
+
+  /**
+   * À chaque mise à jour : image native affichée (ou aucune).
+   * @param drop autre carte (étage, robot) ou vue retirée : l'ancienne image ne se garde pas.
+   */
+  track(active: PlacedNative | undefined, drop = false): void {
+    if (active || drop) {
+      this._cancel();
+      this.leaving = undefined;
+    } else if (this._last) {
+      this.leaving = { src: this._last.src, transform: this._last.transform };
+      this._cancel();
+      this._timer = setTimeout(() => {
+        this._timer = undefined;
+        this.leaving = undefined;
+        this._onChange();
+      }, this._ms);
+    }
+    this._last = active ? { src: active.src, transform: active.transform } : undefined;
+  }
+
+  stop(): void {
+    this._cancel();
+    this.leaving = this._last = undefined;
+  }
+
+  private _cancel(): void {
+    if (this._timer !== undefined) clearTimeout(this._timer);
+    this._timer = undefined;
+  }
+}

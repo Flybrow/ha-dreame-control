@@ -6,32 +6,17 @@ import { customElement, property, state } from "lit/decorators.js";
 import { vacuumEntityOf, type DeviceInfo } from "../api";
 import { DevicesController } from "../devices-controller";
 import type { HassEntity, HomeAssistant } from "../ha-types";
-import { localize, type StringKey } from "../i18n";
+import { languageGate, localize, type StringKey } from "../i18n";
+import { renderLinesSkeleton, skeletonStyles } from "../views/skeleton";
 import { icon, mdiChevronDown, mdiHomeImportOutline, mdiMapMarker, mdiRobotVacuum, mdiStop } from "../icons";
 import { vacuumActions, type ButtonState } from "../views/vacuum-actions";
 import { openPopup, type DcPopup } from "./popup";
 import { RobotChoice } from "./robot-choice";
 import "./tile-card-editor";
+import type { TileButton, TileConfig } from "./tile-config";
 
 /** Boutons grisés après un appui, le temps que le robot réagisse (ms). */
 const SEND_LOCK_MS = 1500;
-
-export type TileButton = "start_pause" | "stop" | "dock" | "locate";
-export const TILE_BUTTONS: Array<{ id: TileButton; label: StringKey }> = [
-  { id: "start_pause", label: "start" },
-  { id: "stop", label: "stop" },
-  { id: "dock", label: "dock" },
-  { id: "locate", label: "locate_sound" },
-];
-
-export interface TileConfig {
-  type: string;
-  entry_id?: string;
-  name?: string;
-  buttons?: TileButton[];
-  /** Menu de choix du robot sur le nom (s'il y en a plusieurs) ; défaut : oui. */
-  selector?: boolean;
-}
 
 @customElement("dreame-control-tile-card")
 export class DreameControlTileCard extends LitElement {
@@ -151,7 +136,8 @@ export class DreameControlTileCard extends LitElement {
     const device = this._device;
     const id = device && vacuumEntityOf(device);
     const vac = id ? this.hass?.states[id] : undefined;
-    if (!this._devices) return html`<ha-card class="empty">${this._t("loading")}</ha-card>`;
+    const langReady = languageGate(this, this.hass);
+    if (!this._devices || !langReady) return html`<ha-card>${renderLinesSkeleton(this._t("loading"))}</ha-card>`;
     if (!vac) return html`<ha-card class="empty">${this._t(this._devices.length && !device ? "device_not_found" : "no_device")}</ha-card>`;
     const cleaning = vac.state === "cleaning";
     const error = vac.state === "error";
@@ -195,6 +181,7 @@ export class DreameControlTileCard extends LitElement {
   }
 
   static styles = css`
+    ${skeletonStyles}
     .badge:focus-visible {
       outline: 2px solid var(--primary-color);
       outline-offset: 2px;

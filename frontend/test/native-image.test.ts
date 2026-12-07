@@ -1,9 +1,10 @@
 // Carte native : calage de l'image native (style de la caméra de carte) sous les calques de la vue.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MapModel, type RawMap } from "../src/map/model";
 import {
   calibrationAffine,
+  NativeFade,
   NativeFeed,
   nativeAllowed,
   nativeFrame,
@@ -331,5 +332,58 @@ describe("abonnement à l'image native", () => {
     expect(s.calls).toHaveLength(1);
     feed.sync(true, s.subscribe);
     expect(s.calls).toHaveLength(2);
+  });
+});
+
+describe("NativeFade", () => {
+  const img = (n: number) => ({ src: `data:${n}`, transform: `matrix(${n})` });
+
+  it("carte native quittée : la dernière image reste sous le dessin le temps du fondu", () => {
+    vi.useFakeTimers();
+    try {
+      const changed = vi.fn();
+      const fade = new NativeFade(changed, 350);
+      fade.track(img(1));
+      fade.track(img(2));
+      expect(fade.leaving).toBeUndefined();
+      fade.track(undefined);
+      expect(fade.leaving).toEqual(img(2));
+      // Mises à jour pendant le fondu (robot qui bouge) : l'image reste.
+      vi.advanceTimersByTime(200);
+      fade.track(undefined);
+      expect(fade.leaving).toEqual(img(2));
+      vi.advanceTimersByTime(200);
+      expect(fade.leaving).toBeUndefined();
+      expect(changed).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("retour à la carte native pendant le fondu : plus rien à garder, minuterie annulée", () => {
+    vi.useFakeTimers();
+    try {
+      const changed = vi.fn();
+      const fade = new NativeFade(changed, 350);
+      fade.track(img(1));
+      fade.track(undefined);
+      fade.track(img(3));
+      expect(fade.leaving).toBeUndefined();
+      vi.advanceTimersByTime(1000);
+      expect(changed).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("autre carte (étage, robot) ou vue retirée : l'ancienne image n'est pas gardée", () => {
+    const fade = new NativeFade(() => {}, 350);
+    fade.track(img(1));
+    fade.track(undefined, true);
+    expect(fade.leaving).toBeUndefined();
+    fade.track(img(2));
+    fade.track(undefined);
+    fade.stop();
+    expect(fade.leaving).toBeUndefined();
   });
 });

@@ -7,6 +7,7 @@ export const it: Strings = {
   view_3d: "Vista 3D",
   map_native: "Mappa nativa (immagine dell'integrazione del robot)",
   map_tools: "Strumenti della mappa",
+  tab_load_failed: "Impossibile caricare questa scheda (connessione persa o Dreame Control aggiornato).",
   loading: "Caricamento…",
   update_available: "Dreame Control è stato aggiornato.",
   reload: "Ricarica",

@@ -21,7 +21,7 @@ import {
   type Pose,
 } from "./model";
 import type { Palette } from "./palette";
-import { NativeImageLoader, nativeIconRadius, nativeTransform, type NativeImage } from "./native-image";
+import { NativeFade, NativeImageLoader, nativeIconRadius, nativeTransform, type NativeImage } from "./native-image";
 import { canvasPadding, renderMap, renderSelection } from "./renderer";
 import { dragsMap } from "./gestures";
 import { displayRotation } from "./screen-vector";
@@ -75,6 +75,8 @@ const smoothPath = (p: number[][]): string => {
 const TILT = 42;
 /** Durée du passage 2D ↔ 3D (transition CSS de `.world`). */
 const TILT_TRANSITION_MS = 350;
+/** Fondu entre la carte native et le dessin de Dreame Control (ms, comme dans le CSS). */
+export const NATIVE_FADE_MS = 300;
 const TILT_SCALE = 0.86;
 /** Hauteur affichée des murs en 3D (mm) : décorative, pas la hauteur réelle. */
 const WALL_RELIEF_MM = 220;
@@ -128,6 +130,10 @@ export class DcMapView extends LitElement {
    * finale ; masquées le temps que la carte finisse de s'incliner, sinon elles flottent à côté.
    */
   @state() private _tilting = false;
+  /** Image native qui vient d'être quittée : gardée sous le dessin le temps de son fondu. */
+  private readonly _fade = new NativeFade(() => this.requestUpdate(), NATIVE_FADE_MS + 50);
+  /** Dessin effacé (mémoire rendue) seulement après son fondu vers la carte native. */
+  private _clearTimer?: number;
   private _tiltTimer?: number;
   private _hintTimer?: number;
   private _holdTimer?: number;
@@ -209,6 +215,9 @@ export class DcMapView extends LitElement {
     this._selectionRetryAt = 0;
     window.clearTimeout(this._tiltTimer);
     this._tilting = false;
+    this._fade.stop();
+    window.clearTimeout(this._clearTimer);
+    this._clearTimer = undefined;
     this._pointers.clear();
     this._touch = undefined;
     // Mémoire des canvas rendue tout de suite (iOS limite la mémoire totale des canvas).
@@ -673,6 +682,11 @@ export class DcMapView extends LitElement {
       this._tiltTimer = window.setTimeout(() => (this._tilting = false), TILT_TRANSITION_MS);
     }
     if (changed.has("insetBottom") && changed.get("insetBottom") !== undefined && !this._userMoved) this._refit(true);
+    // Autre étage, autre robot, ou aperçu ouvert / fermé (autre carte, même étage) : l'ancienne
+    // image ne se pose plus sur ce plateau.
+    const prevModel = changed.get("model") as MapModel | undefined;
+    const otherMap = (!!prevModel && prevModel.floorId !== this.model?.floorId) || changed.has("preview");
+    this._fade.track(this._nativeActive, otherMap || !this.isConnected);
     if (changed.has("model") && this.model) {
       const prev = changed.get("model") as MapModel | undefined;
       const model = this.model;
@@ -815,10 +829,22 @@ export class DcMapView extends LitElement {
     let selectionFailed = false;
     let drew = false;
     if (this._nativeActive) {
-      // Carte native : le dessin de Dreame Control n'est pas fait (mémoire rendue).
-      if (this._canvas.width) this._canvas.width = this._canvas.height = 0;
-      this._drawnKey = "";
-    } else if (key !== this._drawnKey || this._canvas.width <= 1) {
+      // Carte native : le dessin de Dreame Control n'est plus fait ; celui déjà là s'efface en
+      // fondu au-dessus de l'image, puis sa mémoire est rendue.
+      if (this._canvas.width && this._clearTimer === undefined) {
+        this._clearTimer = window.setTimeout(() => {
+          this._clearTimer = undefined;
+          if (!this._nativeActive || !this._canvas) return;
+          this._canvas.width = this._canvas.height = 0;
+          this._drawnKey = "";
+        }, NATIVE_FADE_MS + 50);
+      }
+    } else {
+      // Revenu au dessin pendant son fondu : il est encore là (et sa clé aussi).
+      window.clearTimeout(this._clearTimer);
+      this._clearTimer = undefined;
+    }
+    if (!this._nativeActive && (key !== this._drawnKey || this._canvas.width <= 1)) {
       drew = true;
       const ok = renderMap(this._canvas, this.model, this.palette, relief);
       this._drawnKey = ok ? key : "";
@@ -1093,6 +1119,7 @@ export class DcMapView extends LitElement {
     // Vue 3D : canvas agrandi d'une marge (relief des murs, épaisseur du plancher).
     const pad = canvasPadding(this.model, this.tilted ? WALL_RELIEF_MM / this.model.grid : 0);
     const native = this._nativeActive;
+    const shownImage = native ?? this._fade.leaving;
     const padStyle = pad ? `inset:-${pad}px;width:calc(100% + ${2 * pad}px);height:calc(100% + ${2 * pad}px)` : "";
     return html`
       <div
@@ -1111,10 +1138,11 @@ export class DcMapView extends LitElement {
       >
         <div class="world" style="transform:${this._tiltMatrix()?.toString() ?? "none"}">
           <div class="stage" style="width:${w}px;height:${h}px;transform:${this._matrix().toString()}">
-            ${native
-              ? html`<img class="native" src=${native.src} alt="" draggable="false" style="transform:${native.transform}" />`
+            ${shownImage
+              ? // Même élément pour l'image affichée et celle qu'on quitte (pas de nouveau décodage).
+                html`<img class="native" src=${shownImage.src} alt="" draggable="false" style="transform:${shownImage.transform}" />`
               : nothing}
-            <canvas class="base" style=${padStyle}></canvas>
+            <canvas class="base ${native ? "under-native" : ""}" style=${padStyle}></canvas>
             <canvas class="selection ${native ? "over-native" : ""}" style=${padStyle}></canvas>
             ${this._overlay()}
           </div>
@@ -1207,9 +1235,23 @@ export class DcMapView extends LitElement {
       pointer-events: none;
       user-select: none;
     }
+    /* Passage carte native ↔ dessin : fondu enchaîné (le dessin passe au-dessus de l'image). */
+    canvas.base,
+    canvas.selection {
+      transition: opacity 0.3s ease;
+    }
+    canvas.base.under-native {
+      opacity: 0;
+    }
     /* Pièces choisies : teinte par-dessus l'image, qui reste visible. */
     canvas.selection.over-native {
       opacity: 0.55;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      canvas.base,
+      canvas.selection {
+        transition: none;
+      }
     }
     .overlay {
       overflow: visible;
@@ -1363,6 +1405,11 @@ export class DcMapView extends LitElement {
       border-radius: 50%;
       background: var(--primary-color);
       animation: pulse 1.4s ease-out infinite;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .pulse {
+        animation: none;
+      }
     }
     @keyframes pulse {
       0% {

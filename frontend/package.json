@@ -7,17 +7,23 @@
     "watch": "rollup -c -w",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "shots": "node demo/shots.mjs"
+    "shots": "node demo/shots.mjs",
+    "visual": "node demo/visual.mjs",
+    "visual:update": "node demo/visual.mjs --update"
   },
   "dependencies": {
     "@mdi/js": "^7.4.47",
     "lit": "^3.3.3"
   },
   "devDependencies": {
+    "@puppeteer/browsers": "^3.3.1",
     "@rollup/plugin-node-resolve": "^16.0.3",
     "@rollup/plugin-terser": "^1.1.0",
     "@rollup/plugin-typescript": "^12.3.1",
     "@types/node": "^26.6.11",
+    "happy-dom": "^21.0.4",
+    "pixelmatch": "^8.0.0",
+    "pngjs": "^7.0.0",
     "puppeteer-core": "^26.0.0",
     "rollup": "^4.70.0",
     "tslib": "^2.9.1",

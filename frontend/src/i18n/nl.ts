@@ -7,6 +7,7 @@ export const nl: Strings = {
   view_3d: "3D-weergave",
   map_native: "Eigen kaart (afbeelding van de robotintegratie)",
   map_tools: "Kaarthulpmiddelen",
+  tab_load_failed: "Dit tabblad kon niet worden geladen (verbinding verbroken of Dreame Control bijgewerkt).",
   loading: "Laden…",
   update_available: "Dreame Control is bijgewerkt.",
   reload: "Herladen",

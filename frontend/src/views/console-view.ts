@@ -9,6 +9,7 @@ import { customElement, state } from "lit/decorators.js";
 import { icon } from "../icons";
 import "./overview-cards";
 import type { Section } from "./sections";
+import { renderLinesSkeleton } from "./skeleton";
 import { mapLayerStyles, ViewBase } from "./view-base";
 import { onTabKeys } from "../tab-keys";
 
@@ -60,7 +61,7 @@ export class DcConsoleView extends ViewBase {
   }
 
   render() {
-    if (!this.device) return html`<div class="message">${this._t("loading")}</div>`;
+    if (!this.device) return renderLinesSkeleton(this._t("loading"));
     const vac = this._vacuum;
     const current = this._currentSection;
     const withMap = !NO_MAP.includes(current);
@@ -94,7 +95,7 @@ export class DcConsoleView extends ViewBase {
             : nothing}
           <div class="side">
             ${control ? html`<dc-status-card .hass=${this.hass} .device=${this.device} .progress=${this._progress}></dc-status-card>` : nothing}
-            ${vac ? this._renderSection() : html`<div class="waiting">${this._t("loading")}</div>`}
+            ${vac ? this._renderSection() : renderLinesSkeleton(this._t("loading"))}
             ${control
               ? html`<dc-agenda-card .hass=${this.hass} .device=${this.device}></dc-agenda-card>
                   <dc-care-card .hass=${this.hass} .device=${this.device}></dc-care-card>`
@@ -189,11 +190,6 @@ export class DcConsoleView extends ViewBase {
         width: 100%;
         max-width: 820px;
         justify-self: center;
-      }
-      .waiting {
-        padding: 24px;
-        text-align: center;
-        color: var(--secondary-text-color);
       }
       .side > * {
         flex-shrink: 0;

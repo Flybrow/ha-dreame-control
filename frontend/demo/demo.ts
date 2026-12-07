@@ -123,6 +123,8 @@ const hass: HomeAssistant = {
         cb(nativeEvent as T);
         return async () => undefined;
       }
+      // ?loading=1 : carte qui n'arrive jamais (capture du chargement).
+      if (params.get("loading") === "1") return async () => undefined;
       // ?map=fichier.json : carte enregistrée (essai local d'une vraie carte, jamais publiée).
       const file = params.get("map");
       if (file) {
@@ -165,6 +167,19 @@ const hass: HomeAssistant = {
 };
 
 document.body.classList.toggle("dark", dark);
+// <ha-card> de HA, réduit à son apparence (fond, coins, ombre) : la carte et la tuile de la démo.
+if (!customElements.get("ha-card")) {
+  customElements.define(
+    "ha-card",
+    class extends HTMLElement {
+      constructor() {
+        super();
+        this.attachShadow({ mode: "open" }).innerHTML =
+          "<style>:host{display:block;background:var(--card-background-color);color:var(--primary-text-color);border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,.2)}</style><slot></slot>";
+      }
+    },
+  );
+}
 if (params.get("card") === "1" || params.get("tile") === "1") {
   // ?card=1 : la carte Lovelace complète ; ?tile=1 : la tuile (au lieu du panneau).
   const tag = params.get("tile") === "1" ? "dreame-control-tile-card" : "dreame-control-card";

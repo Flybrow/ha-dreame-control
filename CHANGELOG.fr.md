@@ -2,6 +2,10 @@
 
 ## Non publié
 
+- **Chargement plus léger** : le fichier chargé sur chaque page de HA passe de 416 à 243 Ko. Seule la langue de l'utilisateur est téléchargée, et les onglets Carte & zones, Planning, Réglages et Historique ne sont chargés qu'à leur première ouverture. Si leurs fichiers ont changé entre-temps (mise à jour de l'intégration), l'interface propose de recharger la page.
+- **Chargement plus doux** : une silhouette de plan grisée qui pulse doucement remplace « Chargement de la carte… », et chaque onglet apparaît en léger fondu.
+- **Carte native** : passage en fondu enchaîné entre l'image de l'intégration et le dessin de Dreame Control, dans les deux sens.
+- **Vibration** : un retour haptique bref accompagne l'appui long sur la carte, le choix d'une pièce, les bascules (verrou, 3D, carte native) et le bouton menu. Il passe par l'appli compagnon de HA quand elle est là, et suit le réglage « Vibration » du profil HA.
 - **Carte Lovelace** : les boutons flottants de la carte (localiser, verrouiller, 3D, carte native) se rangent dans un bouton menu. Un appui le déplie en cascade, un nouvel appui, un appui sur la carte ou Échap le replie. Une pastille sur le bouton menu signale qu'un réglage est actif (verrou, 3D ou carte native). L'animation est coupée si le système demande moins d'animations. L'en-tête du panneau garde ses boutons.
 
 ## 1.2.1 — 2026-12-07

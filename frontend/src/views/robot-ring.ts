@@ -77,6 +77,12 @@ export class DcRobotRing extends LitElement {
     :host([activity="charging"]) .level {
       animation: pulse 2s ease-in-out infinite;
     }
+    @media (prefers-reduced-motion: reduce) {
+      :host([activity="cleaning"]) .spin,
+      :host([activity="charging"]) .level {
+        animation: none;
+      }
+    }
     .body {
       fill: var(--card-background-color, #fff);
       stroke: rgba(127, 127, 127, 0.35);

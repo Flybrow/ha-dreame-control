@@ -5,6 +5,7 @@ export const en = {
   view_3d: "3D view",
   map_native: "Native map (image from the vacuum integration)",
   map_tools: "Map tools",
+  tab_load_failed: "This tab could not be loaded (connection lost, or Dreame Control was updated).",
   loading: "Loading…",
   update_available: "Dreame Control has been updated.",
   reload: "Reload",

@@ -4,7 +4,7 @@ import { LitElement, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { EditorDevices } from "./editor-devices";
 import type { HomeAssistant } from "../ha-types";
-import { localize, type StringKey } from "../i18n";
+import { languageGate, localize, type StringKey } from "../i18n";
 import { SECTIONS } from "../views/sections";
 import type { CardConfig } from "./card";
 
@@ -91,7 +91,7 @@ export class DreameControlCardEditor extends LitElement {
   }
 
   render() {
-    if (!this.hass || !this._config) return nothing;
+    if (!this.hass || !this._config || !languageGate(this, this.hass)) return nothing;
     return html`<ha-form
       .hass=${this.hass}
       .data=${{ variant: "full", selector: true, ...this._config }}

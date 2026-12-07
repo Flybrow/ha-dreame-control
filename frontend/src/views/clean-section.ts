@@ -12,6 +12,7 @@ import { sectionStyles } from "./styles";
 import { renderChoice, renderRepeats, renderRoomButtons } from "./widgets";
 import { entityLabel, isUsable } from "./entity-controls";
 import "./remote-control";
+import { haptic } from "../haptics";
 
 type Mode = "all" | "rooms" | "zone" | "point";
 
@@ -58,6 +59,7 @@ export class DcCleanSection extends SectionBase {
       return;
     }
     if (this._mode !== "rooms" || !detail.room) return;
+    haptic("selection");
     const next = new Set(this._selected);
     next.has(detail.room) ? next.delete(detail.room) : next.add(detail.room);
     this._selected = next;

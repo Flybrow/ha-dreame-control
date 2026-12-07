@@ -6,6 +6,7 @@ import { property, query, state } from "lit/decorators.js";
 import { callDreame, errorText, isAdmin, roomNamesFor, subscribeMap, subscribeNativeMap, vacuumEntityOf, type DeviceInfo, type MapEvent } from "../api";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import { deepActiveElement } from "../focus";
+import { haptic } from "../haptics";
 import { localize, type StringKey } from "../i18n";
 import {
   icon,
@@ -35,19 +36,27 @@ import { readPalette, themePaletteKey, type Palette, type SelectedTheme } from "
 import { SmallerPreview } from "../map/smaller-preview";
 import type { Shape } from "../map/shapes";
 import "./clean-section";
-import "./editor-section";
 import "./error-banner";
-import "./history-section";
 import "./maintenance-section";
 import { obstacleName } from "./obstacles";
 import { ProgressTracker, type CleaningProgress } from "./progress";
 import { isAvailable, replacesTask } from "./vacuum-actions";
-import "./schedules-section";
 import { DEFAULT_MAP_STATE, type MapState, type SectionBase } from "./section";
 import { SECTIONS, type Section } from "./sections";
-import "./settings-section";
 import "./temp-map-banner";
 import { MapToolsMenu, mapToolsStyles, renderMapTools } from "./map-tools";
+import { renderLinesSkeleton, renderMapSkeleton, skeletonStyles } from "./skeleton";
+
+/**
+ * Onglets chargés à leur première ouverture (rarement utilisés : pas dans le bundle de
+ * chaque page de HA). Nettoyage et Entretien restent dans le bundle.
+ */
+export const LAZY_SECTIONS: Record<string, () => Promise<unknown>> = {
+  "dc-editor-section": () => import("./editor-section"),
+  "dc-schedules-section": () => import("./schedules-section"),
+  "dc-settings-section": () => import("./settings-section"),
+  "dc-history-section": () => import("./history-section"),
+};
 
 /** Nouvel essai d'abonnement à la carte : 2 s, puis de plus en plus espacé (1 min max). */
 const RETRY_MIN = 2000;
@@ -266,6 +275,9 @@ export abstract class ViewBase extends LitElement {
   private async _withSection(section: Section, action: (el: SectionBase) => void): Promise<void> {
     if (!this._goSection(section)) return;
     this.dispatchEvent(new CustomEvent("open-section", { detail: section, bubbles: true, composed: true }));
+    // Onglet chargé à la demande : attendre qu'il soit là (sinon l'action serait perdue).
+    const tag = SECTIONS.find((s) => s.id === section)?.tag;
+    if (tag && !(await this._loadSection(tag))) return;
     await this.updateComplete;
     if (this._sectionEl) action(this._sectionEl);
   }
@@ -307,6 +319,7 @@ export abstract class ViewBase extends LitElement {
   }
 
   protected _toggleLock(): void {
+    haptic("selection");
     this._locked = !this._locked;
     localStorage.setItem(this._lockKey, this._locked ? "1" : "0");
   }
@@ -316,6 +329,7 @@ export abstract class ViewBase extends LitElement {
   }
 
   protected _toggleTilt(): void {
+    haptic("selection");
     this._tilted = !this._tilted;
     localStorage.setItem(this._tiltKey, this._tilted ? "1" : "0");
     this._syncNative();
@@ -326,6 +340,7 @@ export abstract class ViewBase extends LitElement {
   }
 
   protected _toggleNative(): void {
+    haptic("selection");
     this._native = !this._native;
     localStorage.setItem(this._nativeKey, this._native ? "1" : "0");
     this._syncNative();
@@ -463,9 +478,48 @@ export abstract class ViewBase extends LitElement {
     return sections.some((s) => s.id === this._section) ? this._section : sections[0].id;
   }
 
+  /** Chargement des onglets à la demande (vrai : prêt ; faux : en échec). */
+  private _sectionLoads = new Map<string, Promise<boolean>>();
+  private _sectionFailed = new Set<string>();
+
+  /** Charge un onglet à la demande (une fois) ; vrai une fois l'élément défini. */
+  private _loadSection(tag: string): Promise<boolean> {
+    const load = LAZY_SECTIONS[tag];
+    if (!load || customElements.get(tag)) return Promise.resolve(true);
+    let promise = this._sectionLoads.get(tag);
+    if (!promise) {
+      promise = load()
+        .then(() => customElements.whenDefined(tag))
+        .then(() => true)
+        .catch(() => {
+          this._sectionFailed.add(tag);
+          return false;
+        })
+        .finally(() => this.requestUpdate());
+      this._sectionLoads.set(tag, promise);
+    }
+    return promise;
+  }
+
+  /** Onglet prêt à afficher ; sinon son chargement est lancé. */
+  private _sectionReady(tag: string): boolean {
+    if (!LAZY_SECTIONS[tag] || customElements.get(tag)) return true;
+    void this._loadSection(tag);
+    return false;
+  }
+
   protected _renderSection() {
     const current = this._currentSection;
     const { tag } = this._sections.find((s) => s.id === current)!;
+    if (!this._sectionReady(tag)) {
+      // Échec : connexion perdue, ou mise à jour de l'intégration (anciens fichiers retirés).
+      return this._sectionFailed.has(tag)
+        ? html`<div class="section-failed" role="alert">
+            <span>${this._t("tab_load_failed")}</span>
+            <button class="banner-close" @click=${() => location.reload()}>${this._t("reload")}</button>
+          </div>`
+        : renderLinesSkeleton(this._t("loading"));
+    }
     // Un autre robot : nouvelle section, pour ne rien garder (sélections, brouillons) de l'ancien.
     const key = `${tag}:${this.device?.entry_id}`;
     if (this._sectionCache?.key !== key) {
@@ -627,11 +681,14 @@ export abstract class ViewBase extends LitElement {
               // ceux du robot, aucune action. Carte Wi-Fi : seulement placer le routeur.
               const preview = mapState.override?.model;
               if (preview && !preview.wifi) return;
+              haptic("medium");
               this._hold = e.detail;
             }}
             .roomStates=${this._roomStates}
           ></dc-map-view>`
-        : html`<div class="message">${this._error ? this._t("map_error") : model ? this._t("empty_map") : this._t("loading_map")}</div>`}
+        : this._error || model
+          ? html`<div class="message">${this._error ? this._t("map_error") : this._t("empty_map")}</div>`
+          : renderMapSkeleton(this._t("loading_map"))}
       ${this._stale && !mapState.override ? html`<div class="chip stale" role="status">${this._t("map_stale")}</div>` : nothing}
       ${mapState.override
         ? html`<div class="banner">
@@ -653,7 +710,10 @@ export abstract class ViewBase extends LitElement {
               open: this._tools.open,
               active: this._locked || this._tilted || (this._native && !!this._mapCamera),
               label: this._t("map_tools"),
-              onToggle: () => this._tools.set(!this._tools.open),
+              onToggle: () => {
+                haptic("light");
+                this._tools.set(!this._tools.open);
+              },
               onClose: () => {
                 this._tools.set(false);
                 // Fermé au clavier : le focus revient au bouton menu.
@@ -936,10 +996,20 @@ export const mapLayerStyles = css`
     margin: 4px 6px;
     background: var(--divider-color);
   }
+  .section-failed {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding: 24px 16px;
+    text-align: center;
+    color: var(--secondary-text-color);
+  }
   .tilt-text {
     font-size: 13px;
     font-weight: 700;
     letter-spacing: 0.5px;
   }
   ${mapToolsStyles}
+  ${skeletonStyles}
 `;

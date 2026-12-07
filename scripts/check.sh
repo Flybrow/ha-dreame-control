@@ -20,7 +20,10 @@ step "Interface : tests"
 
 step "Interface : bundle à jour"
 (cd frontend && npm run build --silent >/dev/null)
-if ! git diff --quiet -- custom_components/dreame_control/control/www/; then
+# Écart avec l'index (fichiers modifiés ou retirés) et morceaux à la demande nouveaux, non
+# encore ajoutés (invisibles pour git diff). Ce qui est déjà indexé pour le commit est à jour.
+if ! git diff --quiet -- custom_components/dreame_control/control/www/ ||
+  [ -n "$(git ls-files --others --exclude-standard -- custom_components/dreame_control/control/www/)" ]; then
   echo "Le bundle a changé : ajoutez custom_components/dreame_control/control/www/ au commit." >&2
   exit 1
 fi
