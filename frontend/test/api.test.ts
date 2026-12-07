@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { errorText, forgetWearThreshold, isDisplayedFloorSelected, roomNamesFor, wearThreshold } from "../src/api";
 import type { HassEntity, HomeAssistant } from "../src/ha-types";
+import { fr } from "../src/i18n/fr";
 
 const vacuum = {
   entity_id: "vacuum.robot",
@@ -49,12 +50,13 @@ describe("errorText", () => {
   it("« other_floor » a son propre message, distinct de « other_map »", () => {
     const floor = errorText({ code: "other_floor", message: "x" }, hass);
     const map = errorText({ code: "other_map", message: "x" }, hass);
-    expect(floor).not.toBe("x");
-    expect(floor).not.toBe(map);
+    // Valeurs traduites exactes : un code non traduit (ou mal aiguillé) ferait échouer le test.
+    expect(floor).toBe(fr.error_other_floor);
+    expect(map).toBe(fr.error_other_map);
   });
 
   it("codes connus traduits quand hass est fourni", () => {
-    expect(errorText({ code: "offline", message: "The robot is offline" }, hass)).not.toBe("The robot is offline");
+    expect(errorText({ code: "offline", message: "The robot is offline" }, hass)).toBe(fr.error_offline);
   });
 
   it("écriture partielle : phrase traduite ET détail du serveur (ce qui est déjà appliqué)", () => {

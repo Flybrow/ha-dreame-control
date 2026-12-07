@@ -6997,7 +6997,9 @@ class DreameVacuumDevice:
             self._update_property(DreameVacuumProperty.MAP_RECOVERY_STATUS, map_recovery_status, False)
             if current_map:
                 self._map_manager.editor.set_map(current_map)
-            raise InvalidActionException(key="map_recovery_failed", error=response[0]["code"])
+            raise InvalidActionException(
+                key="map_recovery_failed", error=response[0]["code"] if response else "no response"
+            )
         self._map_manager.schedule_update(5)
         self.schedule_update(1)
         return response

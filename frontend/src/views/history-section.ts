@@ -50,7 +50,8 @@ export class DcHistorySection extends SectionBase {
 
   private _status(raw: string): string {
     const key = STATUS_KEYS[raw.toLowerCase().replace(/\s+/g, "_")];
-    return key ? this.t(key) : raw;
+    // Statut inconnu de l'interface : libellé traduit, valeur du robot entre parenthèses.
+    return key ? this.t(key) : raw ? this.t("hist_other", { status: raw }) : "";
   }
 
   private _date(ts: number): string {

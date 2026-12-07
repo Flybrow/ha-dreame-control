@@ -2,7 +2,8 @@
 
 La 1.0 les a remplacées par de vraies automatisations HA : elles ne s'exécutent plus. Au
 démarrage, s'il en reste, une seule notification les liste pour qu'elles soient recréées
-dans le Planning. Les données ne sont jamais supprimées.
+dans le Planning. Les données sont conservées tant que l'appareil existe, et supprimées
+avec lui. Une donnée malformée ne doit jamais empêcher le chargement de l'appareil.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from homeassistant.components import persistent_notification
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 
-from ..const import DOMAIN
+from ..const import DOMAIN, LOGGER
 from .settings import Settings
 
 STORAGE_VERSION = 1
@@ -48,16 +49,24 @@ TEXTS = {
 }
 
 
+def _as_list(value: Any) -> list:
+    return list(value) if isinstance(value, (list, tuple)) else []
+
+
 def describe(schedules: list[dict[str, Any]], language: str | None) -> tuple[str, str]:
     """Titre et texte (Markdown) de la notification."""
     t = TEXTS["fr"] if (language or "").startswith("fr") else TEXTS["en"]
     lines = [t["intro"], ""]
     for s in schedules:
-        days = s.get("days") or []
+        days = _as_list(s.get("days"))
         when = ", ".join(t["days"][d] for d in days if isinstance(d, int) and 0 <= d <= 6) or t["once"]
         mode = s.get("mode", "all")
-        what = t["mode"].get(mode, mode).format(
-            rooms=", ".join(str(r) for r in s.get("rooms") or []), count=len(s.get("zones") or [])
+        template = t["mode"].get(mode) if isinstance(mode, str) else None
+        # Mode inconnu (donnée de bêta inattendue) : affiché tel quel, jamais passé à format().
+        what = (
+            template.format(rooms=", ".join(str(r) for r in _as_list(s.get("rooms"))), count=len(_as_list(s.get("zones"))))
+            if template
+            else str(mode)
         )
         # Tout ce qu'il faut pour la recréer à l'identique dans le Planning.
         details = [what]
@@ -67,8 +76,8 @@ def describe(schedules: list[dict[str, Any]], language: str | None) -> tuple[str
             details.append(t["suction"].format(value=s["suction"]))
         if s.get("only_when_away"):
             details.append(t["away"])
-        if mode == "zone" and s.get("zones"):
-            zones = "; ".join(" ".join(str(v) for v in z) for z in s["zones"] if isinstance(z, (list, tuple)))
+        if mode == "zone" and _as_list(s.get("zones")):
+            zones = "; ".join(" ".join(str(v) for v in z) for z in _as_list(s.get("zones")) if isinstance(z, (list, tuple)))
             details.append(t["zones"].format(zones=zones))
         name = f" — {s['name']}" if s.get("name") else ""
         off = "" if s.get("enabled", True) else f" ({t['off']})"
@@ -82,9 +91,18 @@ async def async_notify_legacy_schedules(hass: HomeAssistant, entry_id: str, sett
     schedules = await Store(hass, STORAGE_VERSION, f"{DOMAIN}.schedules.{entry_id}").async_load()
     if not schedules or not isinstance(schedules, list):
         return
-    title, message = describe([s for s in schedules if isinstance(s, dict)], hass.config.language)
+    try:
+        title, message = describe([s for s in schedules if isinstance(s, dict)], hass.config.language)
+    except Exception as err:  # noqa: BLE001 - donnée de bêta inattendue : ne pas bloquer l'appareil
+        LOGGER.warning("Dreame Control : anciennes programmations 0.9 illisibles : %s", err)
+        return
     persistent_notification.async_create(
         hass, message, title=title, notification_id=f"{DOMAIN}_legacy_schedules_{entry_id}"
     )
     settings.notified.add(NOTIFIED_KEY)
     await settings.async_save_quietly()
+
+
+async def async_remove_legacy(hass: HomeAssistant, entry_id: str) -> None:
+    """Appareil supprimé : ses anciennes programmations 0.9 aussi."""
+    await Store(hass, STORAGE_VERSION, f"{DOMAIN}.schedules.{entry_id}").async_remove()

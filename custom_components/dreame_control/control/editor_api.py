@@ -25,7 +25,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
 from ..const import LOGGER
-from .devices import DeviceNotFound, floor_id, get_coordinator, same_floor
+from .devices import DeviceNotFound, floor_id, floor_key, get_coordinator, same_floor
 from .history import Restrictions, current_restrictions, get_history
 from .robot_ops import RobotError, backup_map, check_response, map_change
 
@@ -65,7 +65,8 @@ async def _apply(hass: HomeAssistant, entry_id: str, data: Restrictions, reason:
         previous = current_restrictions(device)
         if previous is not None:
             map_data = device.status.current_map
-            await get_history(hass, entry_id).async_add(floor_id(map_data, device), previous, reason)
+            # Clé que same_floor accepte à la restauration (carte temporaire comprise).
+            await get_history(hass, entry_id).async_add(floor_key(map_data), previous, reason)
         accepted = asyncio.Event()
 
         def on_accepted() -> None:
@@ -102,6 +103,15 @@ def _guard(handler):
 
 OTHER_MAP = "The map changed while editing: reload it and try again."
 NOT_WHILE_RUNNING = "Not available while the robot is cleaning"
+
+
+def _recheck(device, floor: int | None, *, running: bool = True) -> None:
+    """Revérifie l'état après une attente (sauvegarde du robot : jusqu'à ~110 s), sous le
+    verrou, juste avant d'écrire : un nettoyage a pu démarrer, l'étage a pu changer."""
+    if running and device.status.started:
+        raise RobotError("running", NOT_WHILE_RUNNING)
+    if not same_floor(device.status.current_map, floor, device):
+        raise RobotError("other_map", OTHER_MAP)
 
 
 @websocket_api.websocket_command(
@@ -230,10 +240,12 @@ async def ws_rooms_edit(hass, connection, msg) -> None:
         # Identifiant de la carte enregistrée : celui qu'attendent fusion, division, type et
         # sauvegarde (avec celui de la carte en direct, l'amont lève « carte introuvable »).
         map_id = floor_id(device.status.current_map, device)
+        key = floor_key(device.status.current_map)
 
         # Les modifications de structure passent d'abord par une sauvegarde du robot.
         if op in ("merge", "split") and device.capability.backup_map and not msg["skip_backup"]:
             await backup_map(hass, device, map_id)
+            _recheck(device, key)
 
         # Fusion et division attendent la réponse du robot ; nom et type partent
         # en envoi asynchrone côté amont (pas de réponse à vérifier).
@@ -332,7 +344,10 @@ async def ws_map_objects_save(hass, connection, msg) -> None:
     applied: list[str] = []
     async with map_change(hass, msg["entry_id"], device):
         if device.capability.backup_map and not msg["skip_backup"]:
+            key = floor_key(device.status.current_map)
             await backup_map(hass, device, floor_id(device.status.current_map, device))
+            # Seuls les tapis sont refusés pendant un nettoyage (comme l'amont).
+            _recheck(device, key, running="carpets" in msg or "deleted_carpets" in msg)
         if "deleted_carpets" in msg and not any(key == "carpets" for key, _, _ in steps):
             steps.insert(0, ("carpets", "set_carpet_area", "carpets"))
         for key, method, label in steps:

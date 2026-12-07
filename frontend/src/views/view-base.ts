@@ -5,6 +5,7 @@ import { LitElement, css, html, nothing } from "lit";
 import { property, query, state } from "lit/decorators.js";
 import { callDreame, errorText, isAdmin, roomNamesFor, subscribeMap, vacuumEntityOf, type DeviceInfo, type MapEvent } from "../api";
 import type { HassEntity, HomeAssistant } from "../ha-types";
+import { deepActiveElement } from "../focus";
 import { localize, type StringKey } from "../i18n";
 import {
   icon,
@@ -27,6 +28,7 @@ import {
 import type { DcMapView, MapHoldDetail, MapTapDetail, RoomStates } from "../map/map-view";
 import "../map/map-view";
 import { MapModel, type Obstacle } from "../map/model";
+import { obstacleView, type ObstacleView } from "../map/obstacle-rules";
 import { readPalette, type Palette } from "../map/palette";
 import type { Shape } from "../map/shapes";
 import "./clean-section";
@@ -166,11 +168,36 @@ export abstract class ViewBase extends LitElement {
   protected updated(changed: Map<string, unknown>): void {
     // Les sections ont besoin de la carte (centre de la vue pour les nouvelles formes).
     if (this._map !== this._mapView) this._mapView = this._map;
-    // Menu d'appui long ouvert : focus sur la première action (clavier, lecteurs d'écran).
-    if (changed.has("_hold") && this._hold) {
-      this.renderRoot.querySelector<HTMLButtonElement>(".hold-menu button:not([disabled])")?.focus();
+    // Menu d'appui long ou fenêtre d'obstacle : focus dedans à l'ouverture (clavier, lecteurs
+    // d'écran), rendu à l'élément d'origine à la fermeture.
+    for (const [prop, selector] of [
+      ["_hold", ".hold-menu button:not([disabled])"],
+      ["_obstacle", ".popup .banner-close"],
+    ] as const) {
+      if (!changed.has(prop)) continue;
+      const before = changed.get(prop);
+      if (this[prop] && !before) {
+        this._returnFocus = deepActiveElement();
+        this.renderRoot.querySelector<HTMLElement>(selector)?.focus();
+      } else if (!this[prop] && before) {
+        this._returnFocus?.focus?.();
+        this._returnFocus = undefined;
+      }
     }
   }
+
+  /** Aperçu reconstruit plus petit (mémoire) : utilisé tant que la section montre le même aperçu. */
+  private _smallerOverride?: { source: MapModel; model: MapModel };
+
+  /** Modèle de l'aperçu affiché (reconstruit plus petit s'il a dépassé la mémoire). */
+  private _overrideModel(mapState: MapState): MapModel | undefined {
+    const preview = mapState.override?.model;
+    if (!preview) return undefined;
+    return this._smallerOverride?.source === preview ? this._smallerOverride.model : preview;
+  }
+
+  /** Élément qui avait le focus avant l'ouverture d'un menu ou d'une fenêtre. */
+  private _returnFocus?: HTMLElement;
 
   // --- Données --------------------------------------------------------------
 
@@ -377,27 +404,45 @@ export abstract class ViewBase extends LitElement {
 
   /** Photo d'un obstacle (servie par la caméra de carte de l'intégration). */
   private _renderObstacle(o: Obstacle) {
+    const view = obstacleView(o, {
+      preview: this._obstacleFromPreview,
+      aiDetection: !!this.device?.capabilities?.ai_detection,
+      admin: isAdmin(this.hass),
+    });
     const cams = this.device?.entities.camera ?? {};
     const camera = cams.map_map ?? Object.entries(cams).find(([k]) => !k.includes("data"))?.[1];
     const token = camera ? this.hass?.states[camera]?.attributes.access_token : undefined;
-    const src = camera && token && o.hasPicture ? `/api/dreame_control/camera_map_obstacle_proxy/${camera}?token=${token}&index=${o.key}` : undefined;
-    return html`<div class="popup">
+    const src = camera && token && view.photo ? `/api/dreame_control/camera_map_obstacle_proxy/${camera}?token=${token}&index=${o.key}` : undefined;
+    return html`<div class="popup" role="dialog" aria-label=${obstacleName(this.hass, o.type)} @keydown=${this._obstacleKey}>
       <div class="popup-head">
         <b>${obstacleName(this.hass, o.type)}</b>
-        <button class="banner-close" @click=${() => (this._obstacle = undefined)}>${icon(mdiClose, 16)}</button>
+        <button class="banner-close" aria-label=${this._t("close")} title=${this._t("close")} @click=${this._closeObstacle}>
+          ${icon(mdiClose, 16)}
+        </button>
       </div>
-      ${src && this._brokenPhoto !== o.key
-        ? html`<img src=${src} alt=${obstacleName(this.hass, o.type)} @error=${() => (this._brokenPhoto = o.key)} />`
+      ${src && !this._brokenPhoto
+        ? html`<img src=${src} alt=${obstacleName(this.hass, o.type)} @error=${() => (this._brokenPhoto = true)} />`
         : html`<div class="chip">${this._t("no_photo")}</div>`}
-      ${this._renderObstacleIgnore(o)}
+      ${this._renderObstacleIgnore(o, view)}
     </div>`;
   }
 
+  /** Échap ferme la fenêtre de l'obstacle. */
+  private _obstacleKey = (ev: KeyboardEvent) => {
+    if (ev.key !== "Escape") return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    this._closeObstacle();
+  };
+
+  private _closeObstacle = () => {
+    this._obstacle = undefined;
+  };
+
   /** Fausse détection : l'obstacle peut être ignoré (ou ne plus l'être) au prochain nettoyage. */
-  private _renderObstacleIgnore(o: Obstacle) {
-    if (!this.device?.capabilities?.ai_detection || !isAdmin(this.hass) || o.ignoreStatus == null) return nothing;
-    if (o.ignoreStatus === 2) return html`<div class="chip">${this._t("obstacle_ignored_auto")}</div>`;
-    if (o.ignoreStatus !== 0 && o.ignoreStatus !== 1) return nothing;
+  private _renderObstacleIgnore(o: Obstacle, view: ObstacleView) {
+    if (view.autoIgnored) return html`<div class="chip">${this._t("obstacle_ignored_auto")}</div>`;
+    if (!view.ignore) return nothing;
     const ignored = o.ignoreStatus === 1;
     return html`<button
       class="obstacle-ignore"
@@ -410,8 +455,10 @@ export abstract class ViewBase extends LitElement {
   }
 
   @state() private _obstacleBusy = false;
-  /** Photo d'obstacle que le serveur n'a pas pu fournir : message « pas de photo ». */
-  @state() private _brokenPhoto?: string;
+  /** La photo de l'obstacle ouvert n'a pas pu être chargée : message « pas de photo ». */
+  @state() private _brokenPhoto = false;
+  /** L'obstacle ouvert a été touché sur une carte d'aperçu (pas la carte en direct). */
+  private _obstacleFromPreview = false;
   @state() private _obstacleError?: string;
 
   private async _toggleObstacleIgnore(o: Obstacle, ignored: boolean): Promise<void> {
@@ -454,7 +501,7 @@ export abstract class ViewBase extends LitElement {
   protected _renderMapLayer(withStatus: boolean, withFabs = true) {
     const vac = this._vacuum;
     const mapState = this._mapState;
-    const model = mapState.override?.model ?? this._model;
+    const model = this._overrideModel(mapState) ?? this._model;
     return html`
       ${model && !model.empty
         ? html`<dc-map-view
@@ -472,17 +519,24 @@ export abstract class ViewBase extends LitElement {
             .hintWheel=${this._t("hint_ctrl_wheel")}
             .deleteLabel=${this._t("delete")}
             .obstacleLabel=${this._t("obstacle_label")}
+            .renderFailedLabel=${this._t("map_error")}
             .obstacleName=${this._obstacleNameOf}
             @map-tap=${(e: CustomEvent<MapTapDetail>) => this._sectionEl?.onMapTap(e.detail)}
             @shape-change=${(e: CustomEvent<Shape>) => this._sectionEl?.onShapeChange(e.detail)}
             @shape-delete=${(e: CustomEvent<Shape>) => this._sectionEl?.onShapeDelete(e.detail)}
             @map-too-large=${() => {
-              // Canvas refusé (mémoire) : la carte en direct est reconstruite à plus petite échelle.
-              if (!mapState.override && this._lastMap) this._model = this._buildModel(this._lastMap);
+              // Canvas refusé (mémoire) : la carte affichée est reconstruite à plus petite échelle,
+              // carte en direct comme aperçu (historique, récupération, Wi-Fi).
+              const preview = mapState.override?.model;
+              if (preview) this._smallerOverride = { source: preview, model: (this._overrideModel(mapState) ?? preview).rebuilt() };
+              else if (this._lastMap) this._model = this._buildModel(this._lastMap);
             }}
             @obstacle-tap=${(e: CustomEvent<Obstacle>) => {
               this._obstacle = e.detail;
+              this._obstacleFromPreview = !!mapState.override;
               this._obstacleError = undefined;
+              // Chaque ouverture redonne sa chance à la photo (une ancienne erreur ne compte plus).
+              this._brokenPhoto = false;
             }}
             @map-hold=${(e: CustomEvent<MapHoldDetail>) => {
               // Carte d'aperçu (récupération, historique) : ses pièces et ses points ne sont pas

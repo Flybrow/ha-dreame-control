@@ -110,19 +110,29 @@ async def ws_history_map(hass: HomeAssistant, connection: websocket_api.ActiveCo
     entry = hass.config_entries.async_get_entry(msg["entry_id"])
     icon_set = entry.options.get(CONF_ICON_SET, 0) if entry else 0
 
-    index = history_index(device, msg["index"], msg.get("ts"))
-    if index is None:
-        # Nettoyage daté qui n'est plus dans la liste : ne pas montrer la carte d'un autre.
-        connection.send_error(msg["id"], ERR_NOT_FOUND, "This cleaning is no longer in the history")
-        return
+    ts = msg.get("ts")
+    gone = object()
 
-    def build() -> str | None:
+    def build() -> str | None | object:
+        # Position résolue ET carte lue dans la même tâche : un nettoyage qui se termine entre
+        # les deux décalerait la liste et ferait montrer la carte d'un autre nettoyage.
+        index = history_index(device, msg["index"], ts)
+        if index is None:
+            return gone
         map_data = device.history_map(index)
         if not map_data:
             return None
+        # Revérification : la carte lue porte la date du nettoyage demandé (l'amont la reprend).
+        updated = getattr(map_data, "last_updated", None)
+        if ts is not None and updated is not None and abs(updated - ts) >= 1:
+            return gone
         return build_payload(device, device.get_map_for_render(map_data), icon_set)
 
     payload = await hass.async_add_executor_job(build)
+    if payload is gone:
+        # Nettoyage daté qui n'est plus dans la liste : ne pas montrer la carte d'un autre.
+        connection.send_error(msg["id"], ERR_NOT_FOUND, "This cleaning is no longer in the history")
+        return
     if payload is None:
         connection.send_error(msg["id"], ERR_NOT_FOUND, "No map for this cleaning")
         return

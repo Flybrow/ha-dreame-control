@@ -21,6 +21,8 @@ export class DevicesController implements ReactiveController {
   /** `undefined` tant que la première liste n'est pas arrivée. */
   devices?: DeviceInfo[];
   private _loading = false;
+  /** Demande explicite reçue pendant un chargement : la liste lue pourrait être déjà périmée. */
+  private _reloadAgain = false;
   private _loadedAt = 0;
   /** Délai courant entre deux rechargements dus à une liste périmée. */
   private _staleDelay = STALE_CHECK;
@@ -60,7 +62,8 @@ export class DevicesController implements ReactiveController {
   private _reload = () => {
     // Demande explicite (bascule, reconnexion) : on repart du délai court.
     this._staleDelay = STALE_CHECK;
-    if (!this._loading) this._load();
+    if (this._loading) this._reloadAgain = true;
+    else this._load();
   };
 
   private async _load(): Promise<void> {
@@ -75,6 +78,12 @@ export class DevicesController implements ReactiveController {
       this.devices = list;
       this._staleDelay = nextStaleDelay(this._staleDelay, devicesStale(hass, list, this._wanted?.()));
       this._host.requestUpdate();
+    }
+    // Demande reçue pendant ce chargement (bascule, reconnexion) : relire maintenant.
+    if (this._reloadAgain && this._host.isConnected) {
+      this._reloadAgain = false;
+      this._staleDelay = STALE_CHECK;
+      await this._load();
     }
   }
 }

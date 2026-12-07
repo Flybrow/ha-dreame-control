@@ -31,7 +31,8 @@ from .robot_ops import RobotError, backup_map, check_response, map_change
 # envoi asynchrone côté amont, ou ne répondent pas toujours).
 CHECKED_ACTIONS = {"restore": "restore map", "delete": "delete map", "select": "select map"}
 # Paramètres obligatoires par action.
-REQUIRED = {"restore": ("index",), "rename": ("map_id",), "delete": ("map_id",), "select": ("map_id",)}
+# Renommer sans nom effacerait le nom personnalisé : `name` est exigé.
+REQUIRED = {"restore": ("index",), "rename": ("map_id", "name"), "delete": ("map_id",), "select": ("map_id",)}
 # Actions qui effacent ou remplacent une carte : refusées d'avance pendant un nettoyage
 # (l'amont les refuse aussi, mais après la sauvegarde, qui peut changer l'étage actif).
 NOT_WHILE_RUNNING = ("restore", "delete", "fast_mapping", "select")
@@ -65,7 +66,8 @@ def _describe_maps(device) -> dict[str, Any]:
                     {
                         "index": i + 1,
                         "ts": info.date.timestamp() if info.date else None,
-                        "type": info.map_type.name.lower() if info.map_type else "unknown",
+                        # EDITED vaut 0 : tester « is not None », pas la valeur de vérité.
+                        "type": info.map_type.name.lower() if info.map_type is not None else "unknown",
                         # Fichier de la version : l'interface le renvoie pour viser celle-ci
                         # même si la liste a changé entre l'affichage et le clic.
                         "name": info.object_name,
@@ -154,7 +156,7 @@ async def ws_maps_action(hass, connection, msg) -> None:
         connection.send_error(msg["id"], "running", "Not available while the robot is cleaning")
         return
     calls = {
-        "rename": lambda: device.rename_map(msg["map_id"], msg.get("name", "")),
+        "rename": lambda: device.rename_map(msg["map_id"], msg["name"]),
         "delete": lambda: device.delete_map(msg["map_id"]),
         "select": lambda: device.set_selected_map(msg["map_id"]),
         "fast_mapping": lambda: device.start_fast_mapping(),

@@ -52,6 +52,17 @@ const showToast = (hass: HomeAssistant): void => {
   document.body.append(toast);
 };
 
+/**
+ * Comparaison d'une empreinte relue avec celle du chargement. Si la première lecture a
+ * échoué (page ouverte pendant un redémarrage de HA), l'empreinte relue devient celle du
+ * chargement, sans annoncer de mise à jour (sinon plus aucune ne serait jamais annoncée).
+ */
+export const compareTag = (loadedTag: string | null, tag: string | null): { loaded: string | null; update: boolean } => {
+  if (!tag) return { loaded: loadedTag, update: false };
+  if (!loadedTag) return { loaded: tag, update: false };
+  return { loaded: loadedTag, update: tag !== loadedTag };
+};
+
 /** Lance la surveillance une seule fois par page (panneau et cartes l'appellent). */
 export const watchUpdates = (hass: HomeAssistant): void => {
   if (started) return;
@@ -61,8 +72,9 @@ export const watchUpdates = (hass: HomeAssistant): void => {
     .catch(() => undefined);
   const check = async () => {
     try {
-      const tag = await bundleTag();
-      if (loaded && tag && tag !== loaded) showToast(hass);
+      const result = compareTag(loaded, await bundleTag());
+      loaded = result.loaded;
+      if (result.update) showToast(hass);
     } catch {
       // HA injoignable (redémarrage) : nouvel essai à la prochaine occasion.
     }

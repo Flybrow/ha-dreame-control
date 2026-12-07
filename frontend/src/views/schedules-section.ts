@@ -18,6 +18,7 @@ import {
   newSchedule,
   notifySchedulesChanged,
   openInHa,
+  ORGANISE_ENTITY_NOT_FOUND,
   saveAutomation,
   hasLegacyFloor,
   needsResave,
@@ -30,6 +31,7 @@ import {
   type SimpleSchedule,
 } from "./automations";
 import { DEFAULT_ZONE_SIZE, MAX_ZONES } from "./clean-section";
+import { serverTimeZoneHint } from "./format";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
 import { sectionStyles } from "./styles";
 import { renderChoice, renderRepeats, renderSwitch } from "./widgets";
@@ -228,7 +230,10 @@ export class DcSchedulesSection extends SectionBase {
       notifySchedulesChanged();
       this._close();
       await this._reload();
-      if (warning) this._message = { text: this.t("category_not_applied", { error: warning }), error: true };
+      if (warning) {
+        const detail = warning === ORGANISE_ENTITY_NOT_FOUND ? this.t("automation_not_found_yet") : warning;
+        this._message = { text: this.t("category_not_applied", { error: detail }), error: true };
+      }
     }
   }
 
@@ -258,6 +263,8 @@ export class DcSchedulesSection extends SectionBase {
   }
 
   private async _run(item: RobotAutomation): Promise<void> {
+    // Automatisation « avancée » : le lancement manuel saute toutes ses conditions.
+    if (!item.simple && !confirm(this.t("run_advanced_confirm", { name: item.name }))) return;
     // Lancement manuel = conditions sautées : il ne doit pas nettoyer des pièces d'un autre étage.
     const mapId = item.simple && item.simple.mode !== "all" ? scheduleFloor(item.simple.mapId, this.model, this._floors) : null;
     const floor = this._selectedFloor();
@@ -360,6 +367,7 @@ export class DcSchedulesSection extends SectionBase {
           @input=${(e: Event) => this._patch({ name: (e.target as HTMLInputElement).value })}
         />
       </div>
+      ${serverTimeZoneHint(this.hass) ? html`<div class="hint">${this.t("schedule_time_server", { zone: serverTimeZoneHint(this.hass)! })}</div>` : nothing}
       <div class="segmented">
         ${names.map(
           (n, i) =>

@@ -38,3 +38,12 @@ export const vacuumActions = (vac?: HassEntity): VacuumActions => {
     locate: { visible: true, enabled: available },
   };
 };
+
+/**
+ * Une tâche peut-elle reprendre ? En pause : oui. En erreur : seulement si une tâche était
+ * en cours (attribut `started`) — une erreur à la base (avertissement, robot coincé avant de
+ * partir) n'a rien à reprendre, et « start » lancerait un nettoyage complet à la place de
+ * la sélection. Sans l'attribut (autre intégration), comportement d'avant : on reprend.
+ */
+export const canResume = (vac?: HassEntity): boolean =>
+  vac?.state === "paused" || (vac?.state === "error" && vac.attributes.started !== false);

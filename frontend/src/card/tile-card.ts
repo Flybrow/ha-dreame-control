@@ -58,7 +58,7 @@ export class DreameControlTileCard extends LitElement {
   setConfig(config: TileConfig): void {
     if (!config) throw new Error("Invalid configuration");
     this._config = config;
-    this._choice.load(config.entry_id);
+    this._choice.load(config.entry_id, config.selector !== false);
   }
 
   static getStubConfig(): Partial<TileConfig> {
@@ -98,7 +98,9 @@ export class DreameControlTileCard extends LitElement {
     const device = this._device;
     if (this._popup?.isConnected) return;
     if (!this.hass || !device) return;
-    const popup = openPopup(this.hass, device, this._config?.name || device.name);
+    // Focus rendu au bouton d'ouverture de la tuile à la fermeture (même après un clic souris).
+    const opener = this.renderRoot.querySelector<HTMLElement>("button.badge") ?? undefined;
+    const popup = openPopup(this.hass, device, this._config?.name || device.name, opener);
     // Fenêtre fermée : plus aucune référence (sinon tout son contenu reste en mémoire).
     popup.addEventListener("closed", () => {
       if (this._popup === popup) this._popup = undefined;

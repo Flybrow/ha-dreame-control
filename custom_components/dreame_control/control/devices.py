@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntryState
@@ -50,6 +51,15 @@ def floor_id(map_data, device=None) -> int | None:
     if selected is not None and getattr(selected, "map_id", None):
         return selected.map_id
     return map_data.map_id
+
+
+def floor_key(map_data) -> int | None:
+    """Clé d'étage telle que l'interface l'envoie et que `same_floor` l'accepte :
+    saved_map_id, ou l'identifiant en direct pour une carte temporaire (pas encore
+    enregistrée). À noter dans les instantanés et à revérifier après une attente."""
+    if map_data is None:
+        return None
+    return getattr(map_data, "saved_map_id", None) or map_data.map_id
 
 
 def same_floor(map_data, map_id: int | None, device=None, legacy: bool = False) -> bool:
@@ -102,9 +112,30 @@ def describe_devices(hass: HomeAssistant) -> list[dict[str, Any]]:
                 # sert à retrouver toutes les automatisations qui le concernent.
                 "device_ids": _robot_device_ids(hass, entry_id, device.mac),
                 "capabilities": _capabilities(device),
+                # Identifiant stable du robot (survit à une réinstallation de l'intégration,
+                # contrairement à entry_id) sans exposer son adresse MAC : sert aux
+                # fichiers de sauvegarde. Salé avec l'identifiant de cette instance de HA.
+                "robot_id": robot_id(device.mac, hass.data.get(DATA_ROBOT_SALT, "")),
             }
         )
     return result
+
+
+# Sel de robot_id : identifiant de l'instance de HA (helpers.instance_id), lu à la mise en place.
+DATA_ROBOT_SALT = f"{DOMAIN}_robot_salt"
+
+
+def robot_id(mac: str | None, salt: str = "") -> str | None:
+    """Empreinte stable de l'adresse MAC (16 caractères hexadécimaux).
+
+    Salée avec l'identifiant de l'instance de HA : une MAC a peu de valeurs possibles une
+    fois le préfixe du fabricant connu, une empreinte sans sel se retrouverait par essais.
+    Sans le sel (propre à cette installation de HA), l'empreinte ne permet pas de la retrouver.
+    Stable tant que HA n'est pas réinstallé (réinstaller l'intégration ne la change pas).
+    """
+    if not mac:
+        return None
+    return hashlib.sha256(f"{salt}:{mac.lower()}".encode()).hexdigest()[:16]
 
 
 def _robot_device_ids(hass: HomeAssistant, entry_id: str, mac: str) -> list[str]:

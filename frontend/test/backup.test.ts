@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { buildConfig, newAutomationId, newSchedule, type SimpleSchedule } from "../src/views/automations";
 import {
+  foreignAutomationIds,
   importablesOf,
   isOtherRobot,
   keepSuction,
@@ -163,5 +164,52 @@ describe("newAutomationId", () => {
   it("deux identifiants créés d'affilée sont distincts (import de plusieurs programmations)", () => {
     const ids = new Set(Array.from({ length: 50 }, () => newAutomationId()));
     expect(ids.size).toBe(50);
+  });
+});
+
+describe("même robot reconnu après réinstallation (identifiant stable)", () => {
+  it("robot_id prioritaire sur entry_id : réinstallé = même robot", () => {
+    const current = { robot_id: "abcd1234abcd1234", entry_id: "nouvel_entry", name: "Robot" };
+    expect(isOtherRobot({ robot_id: "abcd1234abcd1234", entry_id: "ancien_entry", device: "Robot" }, current)).toBe(false);
+    expect(isOtherRobot({ robot_id: "ffff0000ffff0000", entry_id: "nouvel_entry", device: "Robot" }, current)).toBe(true);
+  });
+
+  it("sans robot_id d'un côté : retour à entry_id puis au nom", () => {
+    expect(isOtherRobot({ entry_id: "e1", device: "X" }, { robot_id: "abcd", entry_id: "e1", name: "Robot" })).toBe(false);
+    expect(isOtherRobot({ robot_id: "abcd", device: "Robot" }, { entry_id: "e1", name: "Robot" })).toBe(false);
+  });
+});
+
+describe("import : automatisation de HA hors de la liste du robot", () => {
+  let n = 0;
+  const base = { otherRobot: false, existing: [] as ExistingAutomation[], suctions: [] as string[], live, knownFloors: floors, newId: () => `dreame_control_x${n++}` };
+
+  it("identifiant présent dans HA mais pas pour ce robot : jamais écrasé", () => {
+    const foreign = foreignAutomationIds(
+      { "automation.a": { attributes: { id: "a" } }, "automation.b": { attributes: { id: "b" } }, "light.x": { attributes: { id: "c" } } },
+      [{ id: "b" }],
+    );
+    expect([...foreign]).toEqual(["a"]);
+    const steps = planImport([{ id: "a", schedule: schedule() }], { ...base, foreignIds: foreign });
+    expect(steps).toEqual([{ action: "skip", reason: "foreign" }]);
+  });
+
+  it("identifiant inconnu de HA : recréé normalement", () => {
+    const steps = planImport([{ id: "z", schedule: schedule() }], { ...base, foreignIds: new Set(["a"]) });
+    expect(steps[0].action).toBe("save");
+  });
+});
+
+describe("importablesOf : fichier malformé", () => {
+  it("formes inattendues ignorées sans planter", () => {
+    const good = config(schedule(), "ok");
+    const items = importablesOf([
+      good,
+      { ...good, id: "cond_null", conditions: [null] },
+      { ...good, id: "cond_obj", conditions: "pas une liste" },
+      null,
+      42,
+    ]);
+    expect(items.map((i) => i.id)).toEqual(["ok"]);
   });
 });

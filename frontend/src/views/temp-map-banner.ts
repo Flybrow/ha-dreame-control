@@ -3,7 +3,7 @@
 
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { callDreame, errorText, vacuumEntityOf, type DeviceInfo } from "../api";
+import { callDreame, errorText, isAdmin, vacuumEntityOf, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import { icon, mdiMapMarkerPath } from "../icons";
@@ -43,14 +43,18 @@ export class DcTempMapBanner extends LitElement {
         <div class="head">${icon(mdiMapMarkerPath, 20)} <b>${this._t("temp_map_title")}</b></div>
         <p>${this._t("temp_map_text")}</p>
         ${this._error ? html`<p class="error">${this._error}</p>` : nothing}
-        <div class="actions">
+        ${!isAdmin(this.hass)
+          ? // Remplacer la carte est définitif : décision réservée aux administrateurs, comme
+            // toute modification de carte.
+            html`<p class="hint">${this._t("temp_map_admin_only")}</p>`
+          : html`<div class="actions">
           <button class="btn primary" ?disabled=${this._busy} @click=${() => this._decide("vacuum_save_temporary_map", "temp_map_keep_confirm")}>
             ${this._t("temp_map_keep")}
           </button>
           <button class="btn" ?disabled=${this._busy} @click=${() => this._decide("vacuum_discard_temporary_map", "temp_map_discard_confirm")}>
             ${this._t("temp_map_discard")}
           </button>
-        </div>
+        </div>`}
       </div>
     `;
   }

@@ -44,7 +44,7 @@ export class DreameControlCard extends LitElement {
     if (!config) throw new Error("Invalid configuration");
     if (config.variant && !["full", "map", "compact"].includes(config.variant)) throw new Error("variant must be full, map or compact");
     this._config = config;
-    this._choice.load(config.entry_id);
+    this._choice.load(config.entry_id, config.selector !== false);
   }
 
   static getStubConfig(): Partial<CardConfig> {

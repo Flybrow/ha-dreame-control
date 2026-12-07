@@ -6,6 +6,7 @@ import { customElement, property } from "lit/decorators.js";
 import type { DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { icon, mdiClose } from "../icons";
+import { deepActiveElement } from "../focus";
 import { localize } from "../i18n";
 import "../views/console-view";
 
@@ -48,14 +49,15 @@ export class DcPopup extends LitElement {
   }
 
   /** Élément qui avait le focus avant l'ouverture (rendu à la fermeture). */
-  private _opener: Element | null = null;
+  opener?: HTMLElement;
 
   /** Fenêtres ouvertes : la page ne redéfile qu'à la fermeture de la dernière. */
   private static _open = 0;
 
   connectedCallback(): void {
     super.connectedCallback();
-    this._opener = document.activeElement;
+    // L'appelant peut le fournir (bouton de la tuile) ; sinon, l'élément focalisé réel.
+    this.opener ??= deepActiveElement();
     window.addEventListener("keydown", this._onKey);
     if (DcPopup._open++ === 0) document.documentElement.style.overflow = "hidden";
   }
@@ -70,8 +72,8 @@ export class DcPopup extends LitElement {
     if (!this.isConnected) return;
     this.remove();
     this.dispatchEvent(new Event("closed"));
-    (this._opener as HTMLElement | null)?.focus?.();
-    this._opener = null;
+    this.opener?.focus();
+    this.opener = undefined;
   }
 
   // Focus retenu dans la fenêtre (aria-modal) : Tab depuis le dernier élément revient au
@@ -186,8 +188,9 @@ export class DcPopup extends LitElement {
 }
 
 /** Ouvre la vue complète d'un appareil dans une fenêtre. */
-export const openPopup = (hass: HomeAssistant, device: DeviceInfo, heading: string): DcPopup => {
+export const openPopup = (hass: HomeAssistant, device: DeviceInfo, heading: string, opener?: HTMLElement): DcPopup => {
   const popup = document.createElement("dc-popup");
+  popup.opener = opener ?? deepActiveElement();
   popup.hass = hass;
   popup.device = device;
   popup.heading = heading;

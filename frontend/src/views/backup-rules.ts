@@ -4,6 +4,8 @@ import { isSafeId, parseConfig, scheduleFloor, type LiveFloor, type SimpleSchedu
 
 /** Ce qu'il faut savoir du fichier pour décider. */
 export interface BackupOrigin {
+  /** Identifiant stable du robot (garde sa valeur après réinstallation de l'intégration). */
+  robot_id?: string;
   /** Robot d'origine (absent des anciennes sauvegardes). */
   entry_id?: string;
   /** Nom du robot d'origine. */
@@ -14,6 +16,7 @@ export interface BackupOrigin {
 
 /** Robot actuel. */
 export interface CurrentRobot {
+  robot_id?: string;
   entry_id: string;
   name: string;
 }
@@ -23,8 +26,11 @@ export interface CurrentRobot {
  * fichier sans identifiant : comparaison par nom — un nom différent compte comme un autre
  * robot (rien de son contenu lié aux pièces n'est alors importé).
  */
-export const isOtherRobot = (p: BackupOrigin, robot: CurrentRobot): boolean =>
-  p.entry_id ? p.entry_id !== robot.entry_id : p.device !== robot.name;
+export const isOtherRobot = (p: BackupOrigin, robot: CurrentRobot): boolean => {
+  // Identifiant stable d'abord : le même robot réinstallé reçoit un nouvel entry_id.
+  if (p.robot_id && robot.robot_id) return p.robot_id !== robot.robot_id;
+  return p.entry_id ? p.entry_id !== robot.entry_id : p.device !== robot.name;
+};
 
 /**
  * Étage à annoncer au serveur pour les zones du fichier (il refuse un autre étage).
@@ -72,7 +78,13 @@ export const importablesOf = (automations: unknown[]): Importable[] =>
   automations.flatMap((a) => {
     if (!a || typeof a !== "object") return [];
     const config = a as Record<string, unknown>;
-    const schedule = isSafeId(config.id) ? parseConfig(config) : undefined;
+    let schedule: SimpleSchedule | undefined;
+    try {
+      // Fichier fourni par l'utilisateur : une forme inattendue ne doit pas casser l'affichage.
+      schedule = isSafeId(config.id) ? parseConfig(config) : undefined;
+    } catch {
+      schedule = undefined;
+    }
     return schedule ? [{ id: config.id as string, schedule }] : [];
   });
 
@@ -89,7 +101,7 @@ export interface ExistingAutomation {
 
 export type ImportStep =
   | { action: "save"; id: string; schedule: SimpleSchedule; current?: ExistingAutomation }
-  | { action: "skip"; reason: "advanced" | "duplicate" | "other_robot_rooms" };
+  | { action: "skip"; reason: "advanced" | "duplicate" | "other_robot_rooms" | "foreign" };
 
 /**
  * Décision pour chaque programmation du fichier. Le contenu du fichier n'est jamais écrit
@@ -109,6 +121,11 @@ export const planImport = (
     live?: LiveFloor;
     knownFloors: readonly number[];
     newId: () => string;
+    /**
+     * Identifiants d'automatisations présentes dans HA mais hors de la liste de ce robot
+     * (réorientées vers un autre appareil, ou sans rapport) : jamais écrasées par l'import.
+     */
+    foreignIds?: ReadonlySet<string>;
   },
 ): ImportStep[] => {
   const present = new Set(opts.existing.filter((a) => a.simple).map((a) => signature(a.simple!)));
@@ -121,8 +138,22 @@ export const planImport = (
     };
     const current = opts.otherRobot ? undefined : opts.existing.find((a) => a.id === id);
     if (current && !current.simple) return { action: "skip", reason: "advanced" };
+    if (!opts.otherRobot && !current && opts.foreignIds?.has(id)) return { action: "skip", reason: "foreign" };
     if (!current && present.has(signature(schedule))) return { action: "skip", reason: "duplicate" };
     present.add(signature(schedule));
     return { action: "save", id: opts.otherRobot ? opts.newId() : id, schedule, current };
   });
+};
+
+/** Identifiants des automatisations de HA (attribut `id`) absentes de la liste du robot. */
+export const foreignAutomationIds = (
+  states: Record<string, { attributes: Record<string, unknown> }>,
+  robotAutomations: readonly { id?: string }[],
+): Set<string> => {
+  const own = new Set(robotAutomations.map((a) => a.id).filter((id): id is string => !!id));
+  const ids = Object.entries(states)
+    .filter(([entityId]) => entityId.startsWith("automation."))
+    .map(([, s]) => s.attributes.id)
+    .filter((id): id is string => typeof id === "string" && !own.has(id));
+  return new Set(ids);
 };

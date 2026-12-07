@@ -54,3 +54,37 @@ def test_restricted_zone_passes_acknowledgement_callback():
     DreameVacuumDevice.set_restricted_zone(fake, [], [[0, 0, 1, 1]], [], marker)
     assert sent and sent[0][1] is marker
     assert sent[0][0] == {"vw": {"line": [], "rect": [[0, 0, 1, 1]], "mop": []}}
+
+
+def test_restore_without_robot_answer_raises_a_real_refusal():
+    # Sans réponse du robot, l'amont lisait response[0] sur None (TypeError illisible) :
+    # la restauration lève maintenant son vrai refus, et l'état de restauration est rétabli.
+    import pytest
+
+    from custom_components.dreame_control.dreame.device import DreameVacuumDevice
+    from custom_components.dreame_control.dreame.exceptions import InvalidActionException
+    from custom_components.dreame_control.dreame.types import DreameVacuumProperty
+
+    for answer in (None, []):
+        update_property = MagicMock()
+        fake = SimpleNamespace(
+            status=SimpleNamespace(
+                map_recovery_status=0,
+                selected_map=SimpleNamespace(map_id=3),
+                map_data_list={3: object()},
+                started=False,
+                current_map=None,
+            ),
+            schedule_update=MagicMock(),
+            _map_manager=SimpleNamespace(schedule_update=MagicMock(), selected_map=SimpleNamespace(map_id=3)),
+            capability=SimpleNamespace(lidar_navigation=True),
+            _update_property=update_property,
+            property_mapping={DreameVacuumProperty.MAP_RECOVERY: {"siid": 6, "piid": 99}},
+            _protocol=SimpleNamespace(set_property=MagicMock(return_value=answer)),
+        )
+        with pytest.raises(InvalidActionException) as err:
+            DreameVacuumDevice.restore_map_from_file(fake, "https://example.invalid/map", 3)
+        assert err.value.translation_key == "map_recovery_failed"
+        assert err.value.translation_placeholders == {"error": "no response"}
+        # Statut « en cours » posé puis remis à sa valeur d'avant.
+        assert update_property.call_args_list[-1].args == (DreameVacuumProperty.MAP_RECOVERY_STATUS, 0, False)

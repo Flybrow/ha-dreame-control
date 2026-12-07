@@ -25,3 +25,13 @@ export const durationMinutes = (state?: HassEntity): number | undefined => {
 
 /** Seuil d'usure (%) à partir duquel un consommable est signalé (même défaut que les notifications). */
 export const WEAR_THRESHOLD = 10;
+
+/**
+ * Fuseau de Home Assistant s'il diffère de celui du navigateur (sinon undefined) : les
+ * programmations partent à l'heure de HA, à préciser quand l'écran n'est pas à la même heure.
+ */
+export const serverTimeZoneHint = (hass: HomeAssistant | undefined, browserZone?: string): string | undefined => {
+  const server = hass?.config?.time_zone;
+  const browser = browserZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return server && browser && server !== browser ? server : undefined;
+};

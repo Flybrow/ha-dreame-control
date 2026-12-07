@@ -1,4 +1,4 @@
-"""Programmations de la bêta 0.9 : signalées une fois, jamais supprimées."""
+"""Programmations de la bêta 0.9 : signalées une fois, conservées tant que l'appareil existe."""
 
 from homeassistant.helpers.storage import Store
 
@@ -60,3 +60,41 @@ def test_notification_has_everything_to_recreate():
     assert "pièces 3, 4" in message and "Soir" in message and "désactivée" in message
     # 1 passage : pas de mention superflue.
     assert message.count("passages") == 1
+
+
+async def test_malformed_beta_data_never_breaks_anything(hass):
+    # Mode avec accolades (format), zones et pièces qui ne sont pas des listes.
+    bad = [
+        {"time": "08:00", "days": [1], "mode": "{boom}", "rooms": 5, "zones": 7},
+        {"time": "09:00", "days": 3, "mode": "zone", "zones": 7},
+    ]
+    title, message = legacy.describe(bad, "en")
+    assert "{boom}" in message and "09:00" in message
+    # Et même si la description échouait : l'appareil se charge, sans notification.
+    await Store(hass, 1, "dreame_control.schedules.bad").async_save(bad)
+    settings = await async_load_settings(hass, "bad")
+    from unittest.mock import patch
+
+    with patch.object(legacy, "describe", side_effect=KeyError("x")), patch.object(
+        legacy.persistent_notification, "async_create"
+    ) as create:
+        await legacy.async_notify_legacy_schedules(hass, "bad", settings)
+    create.assert_not_called()
+
+
+async def test_legacy_store_removed_with_the_device(hass):
+    store = Store(hass, 1, "dreame_control.schedules.gone")
+    await store.async_save(OLD)
+    await legacy.async_remove_legacy(hass, "gone")
+    assert await Store(hass, 1, "dreame_control.schedules.gone").async_load() is None
+
+
+async def test_removing_the_device_removes_its_beta_schedules(hass):
+    # Le point d'accroche de suppression de l'appareil passe bien par async_remove_legacy.
+    from types import SimpleNamespace
+
+    from custom_components.dreame_control import control
+
+    await Store(hass, 1, "dreame_control.schedules.dev1").async_save(OLD)
+    await control.async_remove_entry_control(hass, SimpleNamespace(entry_id="dev1"))
+    assert await Store(hass, 1, "dreame_control.schedules.dev1").async_load() is None

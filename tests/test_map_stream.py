@@ -120,3 +120,35 @@ async def test_subscribe_unknown_map_index_refused(hass, hass_ws_client):
         msg = await client.receive_json()
     assert msg["error"]["code"] == "not_found"
     assert not listeners
+
+
+async def test_history_map_rechecks_date_of_map_read(hass, hass_ws_client):
+    # La liste a pu se décaler entre la résolution de la position et la lecture : la carte
+    # lue doit porter la date demandée, sinon refus (pas la carte d'un autre nettoyage).
+    from datetime import datetime
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from custom_components.dreame_control.control import websocket_api
+
+    base = 1_765_000_000.0
+    shown = {"date": base + 100}
+    history = [SimpleNamespace(date=datetime.fromtimestamp(base + 100))]
+    device = SimpleNamespace(
+        status=SimpleNamespace(_cleaning_history=history),
+        history_map=lambda index: SimpleNamespace(last_updated=shown["date"]),
+        get_map_for_render=lambda m: m,
+    )
+    from homeassistant.components.websocket_api import async_register_command
+
+    async_register_command(hass, websocket_api.ws_history_map)
+    client = await hass_ws_client(hass)
+    with patch.object(websocket_api, "get_coordinator", return_value=SimpleNamespace(device=device)), patch.object(
+        websocket_api, "build_payload", lambda *a, **k: '{"map":{},"names":{}}'
+    ):
+        await client.send_json({"id": 1, "type": "dreame_control/map/history", "entry_id": "e", "index": 1, "ts": base + 100})
+        assert (await client.receive_json())["success"]
+        shown["date"] = base + 500  # carte d'un autre nettoyage lue à cette position
+        await client.send_json({"id": 2, "type": "dreame_control/map/history", "entry_id": "e", "index": 1, "ts": base + 100})
+        msg = await client.receive_json()
+    assert msg["error"]["code"] == "not_found"

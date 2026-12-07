@@ -373,3 +373,188 @@ async def test_map_objects_temporary_map_accepts_live_id(hass, client):
         await client.send_json({"id": 1, "type": "dreame_control/map_objects/save", "entry_id": ENTRY, "map_id": 17, "curtains": []})
         msg = await client.receive_json()
     assert msg["success"], msg
+
+
+def _with_split(device, calls):
+    device.split_segments = lambda map_id, segment, line: calls.append(("split", map_id, segment, line)) or {"code": 0}
+    return device
+
+
+@pytest.mark.parametrize(
+    ("op", "expected"),
+    [
+        ({"op": "merge", "segments": [1, 2]}, ("merge", 3, [1, 2])),
+        ({"op": "split", "segment": 1, "line": [0, 0, 10, 10]}, ("split", 3, 1, [0, 0, 10, 10])),
+    ],
+)
+async def test_rooms_edit_backs_up_before_structural_change(hass, client, op, expected):
+    # Règle centrale du projet : sauvegarde du robot AVANT toute fusion ou division.
+    device, calls = _device(backup_map=True)
+    _with_split(device, calls)
+    order = []
+
+    async def backup(_hass, _device, map_id):
+        order.append(("backup", map_id))
+        return "version"
+
+    with patch.object(editor_api, "get_coordinator", return_value=SimpleNamespace(device=device)), patch.object(
+        editor_api, "backup_map", backup
+    ):
+        await client.send_json({"id": 1, "type": "dreame_control/rooms/edit", "entry_id": ENTRY, "map_id": 3, **op})
+        msg = await client.receive_json()
+    assert msg["success"], msg
+    assert order == [("backup", 3)] and calls == [expected]
+
+
+async def test_rooms_edit_skip_backup_on_user_choice(hass, client):
+    device, calls = _device(backup_map=True)
+    backups = []
+
+    async def backup(_hass, _device, map_id):
+        backups.append(map_id)
+
+    with patch.object(editor_api, "get_coordinator", return_value=SimpleNamespace(device=device)), patch.object(
+        editor_api, "backup_map", backup
+    ):
+        await client.send_json(
+            {"id": 1, "type": "dreame_control/rooms/edit", "entry_id": ENTRY, "op": "merge", "segments": [1, 2], "skip_backup": True}
+        )
+        msg = await client.receive_json()
+    assert msg["success"], msg
+    assert backups == [] and calls == [("merge", 3, [1, 2])]
+
+
+@pytest.mark.parametrize("change", ["cleaning_started", "floor_changed"])
+async def test_rooms_edit_rechecks_after_backup(hass, client, change):
+    # La sauvegarde peut durer jusqu'à ~110 s : un nettoyage peut démarrer ou l'étage
+    # changer pendant ce temps. Rien ne doit être écrit alors.
+    device, calls = _device(backup_map=True)
+
+    async def backup(_hass, _device, map_id):
+        if change == "cleaning_started":
+            device.status.started = True
+        else:
+            device.status.current_map = SimpleNamespace(map_id=21, saved_map_id=5)
+        return "version"
+
+    with patch.object(editor_api, "get_coordinator", return_value=SimpleNamespace(device=device)), patch.object(
+        editor_api, "backup_map", backup
+    ):
+        await client.send_json({"id": 1, "type": "dreame_control/rooms/edit", "entry_id": ENTRY, "op": "merge", "segments": [1, 2]})
+        msg = await client.receive_json()
+    assert msg["error"]["code"] == ("running" if change == "cleaning_started" else "other_map")
+    assert not calls
+
+
+@pytest.mark.parametrize("change", ["cleaning_started", "floor_changed"])
+async def test_map_objects_rechecks_after_backup(hass, client, change):
+    device, calls = _objects_device(backup_map=True)
+
+    async def backup(_hass, _device, map_id):
+        if change == "cleaning_started":
+            device.status.started = True
+        else:
+            device.status.current_map = SimpleNamespace(map_id=21, saved_map_id=5)
+        return "version"
+
+    with patch.object(editor_api, "get_coordinator", return_value=SimpleNamespace(device=device)), patch.object(
+        editor_api, "backup_map", backup
+    ):
+        await client.send_json({"id": 1, "type": "dreame_control/map_objects/save", "entry_id": ENTRY, "carpets": [[0, 0, 1, 1]]})
+        msg = await client.receive_json()
+    assert msg["error"]["code"] == ("running" if change == "cleaning_started" else "other_map")
+    assert not calls
+
+
+async def test_map_objects_without_carpets_allowed_if_cleaning_starts_during_backup(hass, client):
+    # Seuils, meubles et rideaux sont acceptés par l'amont pendant un nettoyage.
+    device, calls = _objects_device(backup_map=True)
+
+    async def backup(_hass, _device, map_id):
+        device.status.started = True
+        return "version"
+
+    with patch.object(editor_api, "get_coordinator", return_value=SimpleNamespace(device=device)), patch.object(
+        editor_api, "backup_map", backup
+    ):
+        await client.send_json({"id": 1, "type": "dreame_control/map_objects/save", "entry_id": ENTRY, "curtains": []})
+        msg = await client.receive_json()
+    assert msg["success"], msg
+    assert calls == [("set_curtain", [])]
+
+
+@pytest.mark.parametrize("selected", [None, SimpleNamespace(map_id=3)])
+async def test_snapshot_of_unsaved_map_restores_on_same_map(hass, client, selected):
+    # Carte sans saved_map_id (temporaire : l'amont n'a alors PAS de carte sélectionnée).
+    # L'instantané doit noter la clé que la restauration accepte, sinon il serait refusé
+    # (« other_floor ») sur la carte même où il a été pris.
+    from custom_components.dreame_control.control.history import get_history
+
+    device, sent = _zones_device(True)
+    device.status.current_map.map_id = 21
+    device.status.current_map.saved_map_id = None
+    device.status.selected_map = selected
+    zones = {"walls": [], "zones": [[1, 2, 3, 4]], "no_mops": []}
+    with patch.object(editor_api, "get_coordinator", return_value=SimpleNamespace(device=device)):
+        await client.send_json({"id": 1, "type": "dreame_control/restrictions/save", "entry_id": ENTRY, "map_id": 21, **zones})
+        msg = await client.receive_json()
+        assert msg["success"], msg
+        snapshot = (await get_history(hass, ENTRY).async_list())[0]
+        assert snapshot["map_id"] == 21
+        await client.send_json({"id": 2, "type": "dreame_control/history/restore", "entry_id": ENTRY, "snapshot_id": snapshot["id"]})
+        msg = await client.receive_json()
+    assert msg["success"], msg
+
+
+async def test_rename_map_requires_a_name(hass, client):
+    # Sans nom, l'amont effacerait le nom personnalisé de la carte.
+    device, calls = _device()
+    device.rename_map = lambda map_id, name: calls.append(("rename", map_id, name))
+    with patch.object(maps_api, "get_coordinator", return_value=SimpleNamespace(device=device)):
+        await client.send_json({"id": 1, "type": "dreame_control/maps/action", "entry_id": ENTRY, "op": "rename", "map_id": 3})
+        msg = await client.receive_json()
+        assert msg["error"]["code"] == "invalid_format" and not calls
+        await client.send_json({"id": 2, "type": "dreame_control/maps/action", "entry_id": ENTRY, "op": "rename", "map_id": 3, "name": "Étage"})
+        msg = await client.receive_json()
+    assert msg["success"], msg
+    assert calls == [("rename", 3, "Étage")]
+
+
+def test_robot_id_is_stable_and_salted():
+    from custom_components.dreame_control.control.devices import robot_id
+
+    rid = robot_id("AA:BB:CC:DD:EE:01", "instance-1")
+    assert rid == robot_id("aa:bb:cc:dd:ee:01", "instance-1")  # indépendant de la casse
+    assert len(rid) == 16 and all(c in "0123456789abcdef" for c in rid)
+    assert "aabbccddee01" not in rid  # pas l'adresse elle-même
+    assert robot_id("AA:BB:CC:DD:EE:02", "instance-1") != rid
+    # Salé : sans le sel de l'instance, l'empreinte ne se retrouve pas en essayant les MAC.
+    assert robot_id("AA:BB:CC:DD:EE:01", "instance-2") != rid
+    assert robot_id("AA:BB:CC:DD:EE:01") != rid
+    assert robot_id(None, "instance-1") is None
+
+
+async def test_describe_devices_exposes_robot_id(hass):
+    from custom_components.dreame_control.control import devices
+
+    device = SimpleNamespace(mac="AA:BB:CC:DD:EE:01", name="Robot", info=None, capability=SimpleNamespace())
+    with patch.object(devices, "loaded_coordinators", return_value={"e1": SimpleNamespace(device=device)}), patch.object(
+        devices, "entities_of", return_value={}
+    ), patch.object(devices, "_robot_device_ids", return_value=[]):
+        hass.data[devices.DATA_ROBOT_SALT] = "instance-1"
+        described = devices.describe_devices(hass)
+    assert described[0]["robot_id"] == devices.robot_id("aa:bb:cc:dd:ee:01", "instance-1")
+
+
+async def test_setup_control_reads_the_instance_salt(hass):
+    # Le sel est l'identifiant de l'instance de HA (stable tant que HA n'est pas réinstallé).
+    from homeassistant.helpers import instance_id
+
+    from custom_components.dreame_control import control
+    from custom_components.dreame_control.control.devices import DATA_ROBOT_SALT
+
+    with patch.object(control, "async_setup_websocket"), patch.object(control.settings_api, "register"), patch.object(
+        control, "async_setup_panel"
+    ):
+        await control.async_setup_control(hass)
+    assert hass.data[DATA_ROBOT_SALT] == await instance_id.async_get(hass)

@@ -270,13 +270,26 @@ export const mergeConfig = (original: Record<string, any> | undefined, built: Re
 // --- Relecture ------------------------------------------------------------------
 
 /** Relit une automatisation générée par l'éditeur simple ; `undefined` sinon. */
+/** Liste d'objets (HA accepte aussi un objet seul) ; undefined si un élément n'est pas un objet. */
+const objectList = (value: unknown): Record<string, any>[] | undefined => {
+  const list = value == null ? [] : Array.isArray(value) ? value : [value];
+  return list.every((v) => !!v && typeof v === "object" && !Array.isArray(v)) ? (list as Record<string, any>[]) : undefined;
+};
+
+const isNumberList = (value: unknown, length?: number): value is number[] =>
+  Array.isArray(value) && (length === undefined || value.length === length) && value.every((n) => typeof n === "number" && Number.isFinite(n));
+
 export const parseConfig = (config: Record<string, any>): SimpleSchedule | undefined => {
-  const triggers: any[] = config.triggers ?? config.trigger ?? [];
-  const conditions: any[] = config.conditions ?? config.condition ?? [];
-  const actions: any[] = config.actions ?? config.action ?? [];
+  if (!config || typeof config !== "object") return undefined;
+  // Tout ce qui n'a pas la forme exacte de l'éditeur simple est « avancé » : jamais réécrit.
+  const triggers = objectList(config.triggers ?? config.trigger);
+  const conditions = objectList(config.conditions ?? config.condition);
+  const actions = objectList(config.actions ?? config.action);
+  if (!triggers || !conditions || !actions) return undefined;
   if (triggers.length !== 1) return undefined;
   const tr = triggers[0];
   if ((tr.trigger ?? tr.platform) !== "time" || typeof tr.at !== "string" || !/^\d{2}:\d{2}(:\d{2})?$/.test(tr.at)) return undefined;
+  if (config.alias != null && typeof config.alias !== "string") return undefined;
 
   const s = newSchedule();
   s.name = config.alias ?? "";
@@ -304,17 +317,26 @@ export const parseConfig = (config: Record<string, any>): SimpleSchedule | undef
       if (hours === undefined) return undefined;
       s.waitHours = hours;
     } else if (a.alias === "dc:suction") {
-      s.suction = a.data?.option ?? null;
+      const option = a.data?.option ?? null;
+      if (option !== null && typeof option !== "string") return undefined;
+      s.suction = option;
     } else if (a.alias === "dc:clean") {
       clean = true;
       const service = a.action ?? a.service;
       s.repeats = a.data?.repeats ?? 1;
+      if (!Number.isInteger(s.repeats)) return undefined;
       if (service === "dreame_control.vacuum_clean_segment") {
         s.mode = "rooms";
-        s.rooms = [].concat(a.data?.segments ?? []);
+        const rooms: unknown[] = [].concat(a.data?.segments ?? []);
+        if (!rooms.every((r) => Number.isInteger(r))) return undefined;
+        s.rooms = rooms as number[];
       } else if (service === "dreame_control.vacuum_clean_zone") {
         s.mode = "zone";
-        s.zones = a.data?.zone ?? [];
+        // Liste de zones [x1, y1, x2, y2] : une zone seule « à plat » est valide pour HA mais
+        // pas pour l'éditeur simple (elle serait lue comme 4 zones) : « avancée ».
+        const zones: unknown = a.data?.zone ?? [];
+        if (!Array.isArray(zones) || !zones.every((z) => isNumberList(z, 4))) return undefined;
+        s.zones = zones as number[][];
       } else if (service !== "vacuum.start") {
         return undefined;
       }
@@ -357,14 +379,7 @@ export const listRobotAutomations = async (hass: HomeAssistant, device: DeviceIn
     ),
   );
   const ids = [...new Set(related.flatMap((r) => r.automation ?? []))];
-  const configs = await Promise.all(
-    ids.map((entityId) =>
-      hass
-        .callWS<{ config: Record<string, any> }>({ type: "automation/config", entity_id: entityId })
-        .then((r) => r.config)
-        .catch(() => undefined),
-    ),
-  );
+  const configs = await Promise.all(ids.map((entityId) => readAutomationConfig(hass, entityId)));
   const result: RobotAutomation[] = ids.map((entityId, i) => {
     const state = hass.states[entityId];
     const config = configs[i];
@@ -380,6 +395,28 @@ export const listRobotAutomations = async (hass: HomeAssistant, device: DeviceIn
     };
   });
   return result.sort((a, b) => (a.simple?.time ?? "99").localeCompare(b.simple?.time ?? "99") || a.name.localeCompare(b.name));
+};
+
+/**
+ * Configuration d'une automatisation. Juste après un enregistrement, HA recharge ses
+ * automatisations en tâche de fond : la config chargée par l'entité (automation/config)
+ * peut encore être l'ancienne. Celle du fichier (config/automation/config/<id>) est à jour ;
+ * repli sur l'entité pour les automatisations hors de l'éditeur (YAML, paquets).
+ */
+export const readAutomationConfig = async (hass: HomeAssistant, entityId: string): Promise<Record<string, any> | undefined> => {
+  const id = hass.states[entityId]?.attributes.id;
+  if (isSafeId(id)) {
+    try {
+      const config = await hass.callApi<Record<string, any>>("GET", `config/automation/config/${encodeURIComponent(id)}`);
+      if (config && typeof config === "object") return { ...config, id: config.id ?? id };
+    } catch {
+      // Absente du fichier de l'éditeur : config chargée par l'entité.
+    }
+  }
+  return hass
+    .callWS<{ config: Record<string, any> }>({ type: "automation/config", entity_id: entityId })
+    .then((r) => r.config)
+    .catch(() => undefined);
 };
 
 /** Étiquette et catégorie « Dreame Control » (créées si besoin). */
@@ -424,6 +461,9 @@ const waitForEntry = async (hass: HomeAssistant, id: string, current?: () => Hom
   return undefined;
 };
 
+/** Rangement impossible : l'entité de l'automatisation n'est pas (encore) apparue. */
+export const ORGANISE_ENTITY_NOT_FOUND = "automation entity not found";
+
 /**
  * Range l'automatisation : étiquette « Dreame Control » ajoutée (les autres sont
  * gardées) et catégorie « Dreame Control » si elle n'en a pas déjà une.
@@ -433,7 +473,7 @@ const organise = async (hass: HomeAssistant, id: string, current?: () => HomeAss
   try {
     const { label, category } = await ensureOrganisation(hass);
     const entry = await waitForEntry(hass, id, current);
-    if (!entry) return "automation entity not found";
+    if (!entry) return ORGANISE_ENTITY_NOT_FOUND;
     const labels = entry.labels ?? [];
     const update: Record<string, unknown> = {};
     if (!labels.includes(label)) update.labels = [...labels, label];

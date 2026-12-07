@@ -22,8 +22,18 @@ import {
 } from "../api";
 import { icon, mdiContentSave, mdiHistory, mdiPlus, mdiUndo } from "../icons";
 import type { MapTapDetail } from "../map/map-view";
-import type { CarpetInfo, MapModel, Polygon } from "../map/model";
+import type { CarpetInfo } from "../map/model";
 import { lineAround, newShapeId, normalized, rectAround, type Shape, type ShapeStyle } from "../map/shapes";
+import {
+  RESTRICTION_STYLES,
+  extrasOf,
+  restrictionsChanged,
+  sameRestrictions,
+  shapesFromModel,
+  shapesFromRestrictions,
+  toRestrictions,
+  type Quad,
+} from "./editor-rules";
 import { entityLabel, isUsable, renderEntityControl } from "./entity-controls";
 import type { DcMapsPanel, PreviewDetail } from "./maps-panel";
 import "./maps-panel";
@@ -59,62 +69,6 @@ type RoomAction = "rename" | "split" | "merge" | undefined;
 const SYNC_TIMEOUT = 20000;
 const NO_SHAPES: Shape[] = [];
 
-const bbox = (poly: Polygon): [number, number, number, number] => {
-  const xs = poly.map((p) => p[0]);
-  const ys = poly.map((p) => p[1]);
-  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
-};
-
-type Quad = [number, number, number, number];
-
-const shapesFromRestrictions = (r: Restrictions): Shape[] => [
-  ...r.zones.map((p): Shape => ({ id: newShapeId(), kind: "rect", style: "no-go", points: p.slice(0, 4) as Quad })),
-  ...r.no_mops.map((p): Shape => ({ id: newShapeId(), kind: "rect", style: "no-mop", points: p.slice(0, 4) as Quad })),
-  ...r.walls.map((p): Shape => ({ id: newShapeId(), kind: "line", style: "wall", points: p.slice(0, 4) as Quad })),
-];
-
-const shapesFromModel = (model: MapModel): Shape[] => [
-  ...shapesFromRestrictions({ zones: model.noGo.map(bbox), no_mops: model.noMop.map(bbox), walls: model.walls }),
-  ...(model.carpets ?? []).map((p): Shape => ({ id: newShapeId(), kind: "rect", style: "carpet", points: bbox(p) })),
-  ...(model.virtualThresholds ?? []).map((l): Shape => ({ id: newShapeId(), kind: "line", style: "threshold", points: l.slice(0, 4) as Quad })),
-  ...(model.curtains ?? []).map((l): Shape => ({ id: newShapeId(), kind: "line", style: "curtain", points: l.slice(0, 4) as Quad })),
-  ...model.furnitures.map(
-    (f): Shape => ({
-      id: newShapeId(),
-      kind: "rect",
-      style: "furniture",
-      points: [f.x - f.width / 2, f.y - f.height / 2, f.x + f.width / 2, f.y + f.height / 2].map(Math.round) as Quad,
-      meta: { type: f.type, angle: f.angle, scale: f.scale, segmentId: f.segmentId, furnitureId: f.furnitureId, editType: f.editType },
-    }),
-  ),
-];
-
-/** Meubles au format du service vacuum_set_furniture (expérimental). */
-const furnituresOf = (shapes: Shape[]) =>
-  shapes
-    .filter((s) => s.style === "furniture")
-    .map((s) => {
-      const [x0, y0, x1, y1] = normalized(s);
-      const m = s.meta ?? {};
-      return [m.furnitureId ?? -1, m.type ?? 4, m.segmentId ?? 0, x1 - x0, y1 - y0, Math.round((x0 + x1) / 2), Math.round((y0 + y1) / 2), m.angle ?? 0, m.scale ?? 1, m.editType ?? 0, 1];
-    });
-
-/** Tapis et seuils : envoyés par les services dédiés (modèles compatibles). */
-const extrasOf = (shapes: Shape[]) => ({
-  carpets: shapes.filter((s) => s.style === "carpet").map(normalized),
-  thresholds: shapes.filter((s) => s.style === "threshold").map(normalized),
-  curtains: shapes.filter((s) => s.style === "curtain").map(normalized),
-  furnitures: furnituresOf(shapes),
-});
-
-const toRestrictions = (shapes: Shape[]): Restrictions => {
-  const of = (style: ShapeStyle) => shapes.filter((s) => s.style === style).map(normalized);
-  return { walls: of("wall"), zones: of("no-go"), no_mops: of("no-mop") };
-};
-
-const RESTRICTION_STYLES: ShapeStyle[] = ["no-go", "no-mop", "wall"];
-
-const sameRestrictions = (a: Restrictions, b: Restrictions) => JSON.stringify(a) === JSON.stringify(b);
 
 @customElement("dc-editor-section")
 export class DcEditorSection extends SectionBase {
@@ -164,7 +118,7 @@ export class DcEditorSection extends SectionBase {
       if (this._pending && Date.now() < this._pending.until && !sameRestrictions(fromModel, this._pending.data)) return;
       this._pending = undefined;
       const same = sameRestrictions(fromModel, toRestrictions(this._shapes)) &&
-        JSON.stringify(extrasOf(shapesFromModel(this.model))) === JSON.stringify(extrasOf(this._shapes));
+        JSON.stringify(extrasOf(shapesFromModel(this.model), this.model)) === JSON.stringify(extrasOf(this._shapes, this.model));
       if (!same) this._shapes = shapesFromModel(this.model);
     }
   }
@@ -295,30 +249,34 @@ export class DcEditorSection extends SectionBase {
       this._message = { text: this.t("edit_map_changed"), error: true };
       return;
     }
-    // Le backend n'écrit que des zones droites : celles en biais seraient redressées.
-    if (this.model?.angledZones && !confirm(this.t("angled_zones_confirm"))) return;
     const data = toRestrictions(this._shapes);
-    const before = this.model ? extrasOf(shapesFromModel(this.model)) : undefined;
-    const extras = extrasOf(this._shapes);
+    // Zones, murs et zones sans serpillière envoyés seulement s'ils ont changé : modifier un
+    // tapis ne réécrit pas les zones (ni ne redresse celles en biais sans raison).
+    const zonesChanged = restrictionsChanged(this.model, data);
+    // Le backend n'écrit que des zones droites : celles en biais seraient redressées.
+    if (zonesChanged && this.model?.angledZones && !confirm(this.t("angled_zones_confirm"))) return;
+    const before = this.model ? extrasOf(shapesFromModel(this.model), this.model) : undefined;
+    const extras = extrasOf(this._shapes, this.model);
     const changed = (k: keyof ReturnType<typeof extrasOf>) => !!before && JSON.stringify(before[k]) !== JSON.stringify(extras[k]);
     // Meubles et rideaux : fonction non testée sur un vrai robot, confirmation explicite.
     if ((changed("furnitures") || changed("curtains")) && !confirm(this.t("experimental_confirm"))) return;
     const objects: MapObjects = {
       ...(changed("furnitures") ? { furnitures: extras.furnitures } : {}),
       ...(changed("curtains") ? { curtains: extras.curtains } : {}),
-      ...(changed("carpets") ? { carpets: extras.carpets } : {}),
+      // Tapis ignorés renvoyés avec les tapis : le robot remplace toute la liste à chaque envoi.
+      ...(changed("carpets") ? { carpets: extras.carpets, ...(this.model?.deletedCarpets ? { deleted_carpets: this.model.deletedCarpets } : {}) } : {}),
       ...(changed("thresholds") ? { virtual_thresholds: extras.thresholds } : {}),
     };
     this._busy = true;
     this._message = undefined;
     let zonesSaved = false;
     try {
-      const res = await saveRestrictions(this.hass, this.device.entry_id, data, this._mapId);
-      zonesSaved = true;
+      const res = zonesChanged ? await saveRestrictions(this.hass, this.device.entry_id, data, this._mapId) : undefined;
+      zonesSaved = zonesChanged;
       if (Object.keys(objects).length) await this._saveObjects(objects);
       // Zones envoyées sans retour du robot pour l'instant : ce n'est pas une erreur.
       this._message = { text: res?.confirmed === false ? this.t("saved_unconfirmed") : this.t("saved") };
-      this._pending = { data, until: Date.now() + SYNC_TIMEOUT };
+      if (zonesChanged) this._pending = { data, until: Date.now() + SYNC_TIMEOUT };
       this._dirty = false;
       this._history = undefined;
     } catch (err) {
@@ -436,7 +394,7 @@ export class DcEditorSection extends SectionBase {
       ${action === "merge" ? html`<div class="hint">${this.t("merge_hint", { rooms: names })}</div>` : nothing}
       ${action
         ? html`<div class="actions">
-            <button class="btn primary big" ?disabled=${this._busy} @click=${this._applyRoom}>${this.t("apply")}</button>
+            <button class="btn primary big" ?disabled=${this._busy || (action === "rename" && !this._name.trim())} @click=${this._applyRoom}>${this.t("apply")}</button>
             <button class="btn" @click=${() => this._startAction(undefined)}>${this.t("cancel")}</button>
           </div>`
         : nothing}

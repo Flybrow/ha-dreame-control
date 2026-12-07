@@ -7,7 +7,8 @@
 import { guard } from "lit/directives/guard.js";
 import { LitElement, css, html, nothing, svg } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
-import { exceedsCanvasBudget, isCleaningPath, MapModel, reduceCanvasBudget, type Polygon, type Pose } from "./model";
+import { rescaleView } from "./view-transform";
+import { afterRenderFailure, currentCanvasBudget, isCleaningPath, MapModel, noteRenderSuccess, reduceCanvasBudget, type Polygon, type Pose } from "./model";
 import type { Palette } from "./palette";
 import { canvasPadding, renderMap, renderSelection } from "./renderer";
 import { robotIcon, chargerIcon, routerIcon } from "./markers";
@@ -120,6 +121,10 @@ export class DcMapView extends LitElement {
   private _selectionKey = "";
   /** Nouvel essai programmé après un canvas refusé. */
   private _retryTimer?: number;
+  /** Centre de la place disponible au dernier cadrage (pour garder la zone regardée). */
+  private _viewCenter?: { x: number; y: number };
+  /** Carte qui n'a pas pu être dessinée, même à sa plus petite taille (plus d'essai). */
+  @state() private _renderGaveUp?: MapModel;
   /** Numéro de la palette dessinée : un thème change toutes ses couleurs, pas seulement deux. */
   private _paletteRef?: Palette;
   private _paletteSerial = 0;
@@ -146,7 +151,9 @@ export class DcMapView extends LitElement {
     this._resize = new ResizeObserver(() => this._refit(!this._userMoved));
     this._resize.observe(this);
     // Canvas vidés au départ (mémoire) : redessinés tout de suite au retour, même si
-    // aucune nouvelle carte n'arrive (réabonnement raté, robot hors ligne).
+    // aucune nouvelle carte n'arrive (réabonnement raté, robot hors ligne) ; un dessin
+    // abandonné est retenté (canvas libérés entre-temps).
+    this._renderGaveUp = undefined;
     this.requestUpdate();
   }
 
@@ -233,14 +240,19 @@ export class DcMapView extends LitElement {
   private _refit(reset: boolean): void {
     if (!this.model) return;
     const { fit, vw, vh, top } = this._computeFit();
+    const center = { x: vw / 2, y: top + vh / 2 };
     if (reset) {
       this._scale = fit;
-      this._tx = vw / 2;
-      this._ty = top + vh / 2;
+      this._tx = center.x;
+      this._ty = center.y;
     } else {
-      this._scale *= fit / this._fit;
+      const view = rescaleView({ scale: this._scale, tx: this._tx, ty: this._ty }, fit / this._fit, this._viewCenter ?? center, center);
+      this._scale = view.scale;
+      this._tx = view.tx;
+      this._ty = view.ty;
     }
     this._fit = fit;
+    this._viewCenter = center;
   }
 
   private _matrix(): DOMMatrix {
@@ -482,6 +494,8 @@ export class DcMapView extends LitElement {
   /** Textes d'aide (fournis par la vue, traduits). */
   @property({ attribute: false }) hintTouch = "Use two fingers to move the map";
   @property({ attribute: false }) hintWheel = "Ctrl + scroll to zoom the map";
+  /** Message si la carte ne peut pas être dessinée (mémoire de l'appareil insuffisante). */
+  @property({ attribute: false }) renderFailedLabel = "Unable to draw the map";
   /** Libellé accessible des obstacles détectés. */
   @property({ attribute: false }) obstacleLabel = "Obstacle";
   /** Nom d'un type d'obstacle (« Chaussure », « Câble »…) ; sinon obstacleLabel. */
@@ -597,6 +611,9 @@ export class DcMapView extends LitElement {
   // --- Rendu --------------------------------------------------------------
 
   protected willUpdate(changed: Map<string, unknown>): void {
+    // Autre carte affichée (y compris la même revenue après un aperçu) : nouvel essai de
+    // dessin, même si elle avait été abandonnée (la mémoire a pu être libérée).
+    if (changed.has("model")) this._renderGaveUp = undefined;
     if (changed.has("insetBottom") && changed.get("insetBottom") !== undefined && !this._userMoved) this._refit(true);
     if (changed.has("model") && this.model) {
       const prev = changed.get("model") as MapModel | undefined;
@@ -711,20 +728,26 @@ export class DcMapView extends LitElement {
       this._paletteRef = this.palette;
       this._paletteSerial++;
     }
-    const base = `${this.model.layersKey}:${this._paletteSerial}:${this.tilted}`;
+    // Rotation (sens du relief 3D) et échelle (carte reconstruite plus petite) font partie
+    // du dessin : les changer doit le refaire même si les cases sont les mêmes.
+    const base = `${this.model.layersKey}:${this._paletteSerial}:${this.tilted}:${this.model.rotation}:${this.model.scale}`;
     const key = `${base}:${this.model.rooms.map((r) => r.colorIndex).join(",")}`;
     // Canvas refusé (mémoire iOS) : nouvel essai après un délai, pas à chaque image
-    // (sinon chaque geste relance tout le dessin et la carte saccade).
-    if (this._retryTimer !== undefined) return;
+    // (sinon chaque geste relance tout le dessin et la carte saccade) ; plus du tout si
+    // la carte ne peut pas être dessinée plus petite (message affiché).
+    if (this._retryTimer !== undefined || this._renderGaveUp === this.model) return;
     // Clés mémorisées seulement après un rendu réussi : la carte n'est jamais laissée blanche.
     let failed = false;
+    let drew = false;
     if (key !== this._drawnKey || this._canvas.width <= 1) {
+      drew = true;
       const ok = renderMap(this._canvas, this.model, this.palette, relief);
       this._drawnKey = ok ? key : "";
       failed ||= !ok;
     }
     const selectionKey = `${base}:${[...this.selected].join(",")}`;
     if (this._selectionCanvas && selectionKey !== this._selectionKey) {
+      drew = true;
       const ok = renderSelection(this._selectionCanvas, this.model, this.palette, this.selected, relief);
       this._selectionKey = ok ? selectionKey : "";
       failed ||= !ok;
@@ -733,14 +756,20 @@ export class DcMapView extends LitElement {
       // Les cartes suivantes seront dessinées plus petites (moins de mémoire) ; la carte
       // affichée aussi : sa vue la reconstruit (sinon, robot à la base sans nouvelle carte,
       // elle resterait blanche, retentée chaque seconde à la même taille).
-      reduceCanvasBudget();
-      if (this.model && exceedsCanvasBudget(this.model)) {
-        this.dispatchEvent(new CustomEvent("map-too-large", { bubbles: true, composed: true }));
+      const before = currentCanvasBudget();
+      const decision = afterRenderFailure(this.model, before, reduceCanvasBudget());
+      if (decision === "give-up") {
+        this._renderGaveUp = this.model;
+        return;
       }
+      if (decision === "rebuild") this.dispatchEvent(new CustomEvent("map-too-large", { bubbles: true, composed: true }));
       this._retryTimer = window.setTimeout(() => {
         this._retryTimer = undefined;
         this.requestUpdate();
       }, RENDER_RETRY_MS);
+    } else if (drew) {
+      // Dessin réussi : le budget réduit par un pic de mémoire peut remonter avec le temps.
+      noteRenderSuccess();
     }
   }
 
@@ -774,6 +803,8 @@ export class DcMapView extends LitElement {
     const model = this.model!;
     return svg`
         ${(model.carpets ?? []).map((p, i) => {
+          // Tapis masqué par le robot : non dessiné (comme le rendu amont).
+          if (model.carpetHidden[i]) return nothing;
           if (!model.carpetEllipses[i]) return svg`<polygon points=${this._polygon(p)} class="carpet" />`;
           // Tapis rond : ellipse inscrite dans son rectangle.
           const pts = p.map(([x, y]) => pt(x, y).split(",").map(Number));
@@ -791,7 +822,7 @@ export class DcMapView extends LitElement {
             transform="rotate(${-f.angle} ${cx} ${cy})" />`;
         })}
         ${this.hideRestrictions ? nothing : model.noGo.map((p) => svg`<polygon points=${this._polygon(p)} class="no-go" />`)}
-        ${this.hideRestrictions ? nothing : model.noMop.map((p) => svg`<polygon points=${this._polygon(p)} class="no-mop" />`)}
+        ${this.hideRestrictions ? nothing : model.noMop.map((p, i) => (model.noMopHidden[i] ? nothing : svg`<polygon points=${this._polygon(p)} class="no-mop" />`))}
         ${model.activeAreas.map((p) => svg`<polygon points=${this._polygon(p)} class="active" />`)}
         ${[
           ...(this.hideRestrictions ? [] : (model.virtualThresholds ?? []).map((l) => [l, "threshold"] as const)),
@@ -934,6 +965,11 @@ export class DcMapView extends LitElement {
             return html`<div class="marker charger" style="transform:translate(${x}px, ${y}px)">${routerIcon}</div>`;
           })()
         : nothing;
+    // Cible d'un « aller ici » ou d'un nettoyage localisé en cours.
+    const targets = model.activePoints.map(([px, py]) => {
+      const [x, y] = this._project(m, px, py);
+      return html`<div class="marker target" style="transform:translate(${x}px, ${y}px)"><span></span></div>`;
+    });
     const pose = this._pose ?? model.robot;
     const robot = pose ? html`<div class="marker robot" style="transform:${this._robotTransform(pose)}">${robotIcon}</div>` : nothing;
     const obstacles = model.obstacles.map((o) => {
@@ -946,7 +982,7 @@ export class DcMapView extends LitElement {
         @click=${() => this.dispatchEvent(new CustomEvent("obstacle-tap", { detail: o, bubbles: true, composed: true }))}
       ></button>`;
     });
-    return html`${obstacles}${router}${charger}${robot}`;
+    return html`${obstacles}${router}${charger}${targets}${robot}`;
   }
 
   render() {
@@ -981,6 +1017,7 @@ export class DcMapView extends LitElement {
         </div>
         <div class="markers labels">${this._labels()}</div>
         <div class="hint-live" aria-live="polite">${this._hint ? html`<div class="hint">${this._hint}</div>` : nothing}</div>
+        ${this._renderGaveUp === this.model ? html`<div class="hint" role="status">${this.renderFailedLabel}</div>` : nothing}
       </div>
     `;
   }
@@ -1207,6 +1244,17 @@ export class DcMapView extends LitElement {
     .marker {
       width: 0;
       height: 0;
+    }
+    /* Cible discrète : anneau pointillé centré sur le point visé. */
+    .marker.target span {
+      position: absolute;
+      left: -9px;
+      top: -9px;
+      width: 14px;
+      height: 14px;
+      border: 2px dashed var(--primary-color, #03a9f4);
+      border-radius: 50%;
+      pointer-events: none;
     }
     .shapes {
       position: absolute;

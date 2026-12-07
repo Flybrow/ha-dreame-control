@@ -68,7 +68,10 @@ Assistant.
 - **Bascule depuis Dreame Vacuum** : un assistant reprend les identifiants
   d'entités d'origine (`vacuum.xxx`, `sensor.xxx`…) et leurs personnalisations,
   pour que vos automatisations et tableaux de bord continuent de fonctionner.
-  Les entités sans équivalent sont listées avant de confirmer.
+  Les entités sans équivalent sont listées avant de confirmer, ainsi que les
+  programmations Dreame Control qui visent une entité renommée : elles sont
+  corrigées pendant la bascule. Les scripts, tableaux de bord et automatisations
+  écrites en YAML qui visent ces entités sont à modifier à la main.
 - Interface en français, anglais, allemand, espagnol, italien et néerlandais.
 
 | Éditeur de carte | Planning | Téléphone |
@@ -156,6 +159,11 @@ si vous n'en avez plus l'usage.
 - **Plusieurs étages** : une programmation par pièces ou zones ne part que si
   sa carte est sélectionnée sur le robot ; ses pièces ne se modifient que
   depuis cet étage.
+- **Heures des programmations** : celles du fuseau horaire de Home Assistant
+  (rappelé dans le Planning s'il diffère de celui de l'appareil). Une
+  automatisation « avancée » (modifiée dans HA hors du modèle du Planning)
+  n'est jamais réécrite par Dreame Control, et demande confirmation avant d'être
+  lancée.
 - **Tablette murale** : la carte se met en pause quand l'onglet est caché depuis
   30 s, et reprend dès qu'il revient.
 
@@ -186,9 +194,10 @@ si vous n'en avez plus l'usage.
   et échoue clairement si l'amont change.
 - Interface : `frontend/` (TypeScript + Lit) : `npm ci && npm run build`. Le
   bundle est versionné dans `custom_components/dreame_control/control/www/`.
-- **Vérifications** : `scripts/check.sh` lance tout (types, tests de
-  l'interface avec Vitest, bundle à jour, analyse statique ruff, tests pytest).
-  Le CI fait de même, avec les tests Python sur la version minimale annoncée
+- **Vérifications** : `scripts/check.sh` lance les vérifications locales
+  (types, tests de l'interface avec Vitest, bundle à jour, analyse statique
+  ruff, tests pytest ; `CHECK_SYNC=1` ajoute le contrôle du code amont généré).
+  Le CI fait de même, plus hassfest et la validation HACS, avec les tests Python sur la version minimale annoncée
   (2026.10) et sur la plus récente que l'outil de test de Home Assistant
   propose, et vérifie que le code amont généré correspond au script de synchro. Un test de contrat vérifie que
   chaque commande et action appelée par l'interface existe côté serveur.
@@ -206,3 +215,9 @@ Le backend de communication avec l'appareil et de décodage des cartes provient
 de [Tasshack/dreame-vacuum](https://github.com/Tasshack/dreame-vacuum) (licence
 MIT, voir `upstream/LICENSE`). La *Dreame Vacuum Card* payante n'est **pas**
 incluse. Ce projet n'est ni affilié à Dreame Technology, ni approuvé par elle.
+
+Le backend inclut, tels que fournis par le projet amont, des ressources de
+l'appli Dreame (polices, icônes et images de la carte) ; elles restent la
+propriété de leurs auteurs. L'interface utilise [Lit](https://lit.dev)
+(BSD-3-Clause) et les [Material Design Icons](https://pictogrammers.com)
+(Apache-2.0) : voir `THIRD_PARTY_NOTICES`.

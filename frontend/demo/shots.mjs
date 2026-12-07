@@ -7,7 +7,7 @@
 // regardée à l'œil fait partie des vérifications avant chaque commit.
 
 import { createServer } from "node:http";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm } from "node:fs/promises";
 import { extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import puppeteer from "puppeteer-core";
@@ -74,6 +74,11 @@ for (const lang of ["fr", "en"]) {
     await page.setViewport({ width, height, deviceScaleFactor: 2 });
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
+    // Erreur signalée par l'interface elle-même (console.error) : capture invalide aussi.
+    // Les échecs de chargement y sont déjà traités, avec leur adresse, par les contrôles réseau.
+    page.on("console", (m) => {
+      if (m.type() === "error" && !m.text().startsWith("Failed to load resource")) errors.push(`console : ${m.text()}`);
+    });
     // Fichier manquant (demo.js non construit…) ou requête refusée : capture invalide.
     page.on("requestfailed", (r) => {
       // Vérification de mise à jour : seul l'ETag est lu, le transfert est annulé exprès.
@@ -91,12 +96,20 @@ for (const lang of ["fr", "en"]) {
     }
     // Onglet, outil et sélection demandés par la démo (appliqués après un court délai).
     await new Promise((r) => setTimeout(r, 1500));
-    await page.screenshot({ path: join(dir, `${name}.png`) });
+    // Capture écrite à côté, puis mise en place seulement si tout s'est bien passé :
+    // une page en erreur ne remplace jamais une bonne image du README.
+    const target = join(dir, `${name}.png`);
+    const draft = join(dir, `.${name}.tmp.png`);
+    await page.screenshot({ path: draft });
     await page.close();
     if (errors.length) {
       failed = true;
+      await rm(draft, { force: true });
       console.error(`${lang}/${name} : ${errors.join(" | ")}`);
-    } else console.log(`${lang}/${name}`);
+    } else {
+      await rename(draft, target);
+      console.log(`${lang}/${name}`);
+    }
   }
 }
 await browser.close();

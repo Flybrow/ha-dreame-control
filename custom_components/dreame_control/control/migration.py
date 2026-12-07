@@ -64,10 +64,15 @@ def _plan(hass: HomeAssistant, entry_id: str) -> dict[str, Any]:
     if source is None:
         return {"available": False}
 
-    old = {_key(e.unique_id, mac, TASSHACK_DOMAIN): e for e in er.async_entries_for_config_entry(registry, source.entry_id)}
-    new = {_key(e.unique_id, mac, DOMAIN): e for e in er.async_entries_for_config_entry(registry, entry_id)}
+    # Clé = (plateforme, suffixe) : l'amont réutilise un même suffixe sur plusieurs plateformes
+    # (self_clean en bouton ET en interrupteur…) ; le suffixe seul en écraserait une.
+    old = {
+        (e.domain, _key(e.unique_id, mac, TASSHACK_DOMAIN)): e
+        for e in er.async_entries_for_config_entry(registry, source.entry_id)
+    }
+    new = {(e.domain, _key(e.unique_id, mac, DOMAIN)): e for e in er.async_entries_for_config_entry(registry, entry_id)}
     renames = [
-        {"key": key, "from": new[key].entity_id, "to": old[key].entity_id}
+        {"key": f"{key[0]}.{key[1]}", "from": new[key].entity_id, "to": old[key].entity_id}
         for key in sorted(set(old) & set(new))
         if new[key].entity_id != old[key].entity_id
     ]
@@ -76,7 +81,8 @@ def _plan(hass: HomeAssistant, entry_id: str) -> dict[str, Any]:
         "source_entry_id": source.entry_id,
         "source_title": source.title,
         "renames": renames,
-        "unmatched": sorted(k for k in old if k not in new),
+        # Identifiants d'entités de Dreame Vacuum sans équivalent (affichés avant la bascule).
+        "unmatched": sorted(e.entity_id for k, e in old.items() if k not in new),
     }
 
 

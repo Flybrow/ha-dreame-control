@@ -14,10 +14,11 @@ import {
   mergeConfig,
   newAutomationId,
   notifySchedulesChanged,
+  ORGANISE_ENTITY_NOT_FOUND,
   saveAutomation,
   targetsOf,
 } from "./automations";
-import { importablesOf, isOtherRobot, planImport, zonesBlocked, zonesFloor } from "./backup-rules";
+import { foreignAutomationIds, importablesOf, isOtherRobot, planImport, zonesBlocked, zonesFloor } from "./backup-rules";
 import { formatDateTime } from "./format";
 import { sectionStyles } from "./styles";
 
@@ -29,6 +30,7 @@ interface Backup {
   created: string;
   device: string;
   /** Robot et carte d'origine (absents des anciennes sauvegardes). */
+  robot_id?: string;
   entry_id?: string;
   map_id?: number | null;
   restrictions: Restrictions | null;
@@ -67,6 +69,8 @@ export class DcBackupCard extends LitElement {
 
   private async _export(): Promise<void> {
     if (!this.hass || !this.device) return;
+    // Zones en biais : le fichier ne garde que leur rectangle droit (comme l'enregistrement).
+    if (this.model?.angledZones && !confirm(this._t("export_angled_confirm"))) return;
     this._busy = true;
     try {
       const m = this.model;
@@ -76,6 +80,7 @@ export class DcBackupCard extends LitElement {
         version: 1,
         created: new Date().toISOString(),
         device: this.device.name,
+        robot_id: this.device.robot_id,
         entry_id: this.device.entry_id,
         // Étage = carte enregistrée (l'identifiant de la carte en direct change).
         map_id: m?.floorId ?? null,
@@ -139,11 +144,19 @@ export class DcBackupCard extends LitElement {
     this._busy = true;
     try {
       const res = await saveRestrictions(this.hass, this.device.entry_id, data.restrictions, zonesFloor(data.map_id, this.model, this._floors));
-      // Versions sauvegardées du fichier : reprises dans l'historique (même robot uniquement).
-      const added = data.history?.length ? (await importHistory(this.hass, this.device.entry_id, data.history)).added : 0;
-      const done = added ? this._t("import_done_history", { count: added }) : this._t("import_done");
       // Zones envoyées sans accusé de réception du robot : le préciser.
-      this._message = { text: res?.confirmed === false ? `${done} ${this._t("saved_unconfirmed")}` : done };
+      const unconfirmed = res?.confirmed === false ? ` ${this._t("saved_unconfirmed")}` : "";
+      // Versions sauvegardées du fichier : reprises dans l'historique (même robot uniquement).
+      let added = 0;
+      try {
+        added = data.history?.length ? (await importHistory(this.hass, this.device.entry_id, data.history)).added : 0;
+      } catch (err) {
+        // Zones déjà restaurées : le dire, pas seulement « Erreur ».
+        this._message = { text: this._t("import_versions_failed", { error: errorText(err, this.hass) }) + unconfirmed, error: true };
+        return;
+      }
+      const done = added ? this._t("import_done_history", { count: added }) : this._t("import_done");
+      this._message = { text: done + unconfirmed };
     } catch (err) {
       // Zones d'un autre étage refusées par le serveur : ce n'est pas « la carte a changé ».
       const code = (err as { code?: string }).code;
@@ -183,6 +196,7 @@ export class DcBackupCard extends LitElement {
         live: this.model,
         knownFloors: this._floors,
         newId: newAutomationId,
+        foreignIds: foreignAutomationIds(this.hass.states, existing),
       });
       for (const step of steps) {
         if (step.action === "skip") {
@@ -196,7 +210,7 @@ export class DcBackupCard extends LitElement {
         done++;
       }
       this._message = warnings.length
-        ? { text: this._t("category_not_applied", { error: warnings[0] }), error: true }
+        ? { text: this._t("category_not_applied", { error: warnings[0] === ORGANISE_ENTITY_NOT_FOUND ? this._t("automation_not_found_yet") : warnings[0] }), error: true }
         : { text: skipped ? this._t("import_done_skipped", { count: skipped }) : this._t("import_done") };
     } catch (err) {
       // Import interrompu : on dit ce qui a déjà été créé.

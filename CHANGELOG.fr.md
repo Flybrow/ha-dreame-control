@@ -2,7 +2,15 @@
 
 ## Non publié
 
-- Tour 1 de l'audit de nuit :
+- Corrections complémentaires :
+  - Tapis : enregistrer un tapis garde l'identifiant (donc le type, les franges et le nettoyage réglés) et la forme ovale de tous les tapis ; les zones ne sont renvoyées au robot que si elles ont changé.
+  - Bascule depuis Dreame Vacuum : les programmations Dreame Control qui visaient une entité renommée sont listées puis corrigées ; correspondance des entités par plateforme.
+  - Fusion, division et éléments de carte refusés si l'étage change pendant la sauvegarde, et fusion, division et tapis refusés si un nettoyage démarre pendant celle-ci ; restauration sans réponse du robot signalée clairement ; renommer une carte exige un nom.
+  - Import : un robot réinstallé est reconnu ; une automatisation d'un autre robot n'est jamais écrasée ; fichier malformé sans plantage.
+  - Carte : obstacle d'un aperçu sans photo ni « Ignorer » erronés ; aperçu trop grand réduit ou abandonné proprement ; choix de robot oublié quand le sélecteur est désactivé ; cible d'un « aller ici » affichée ; zoom conservé au redimensionnement ; focus rendu à la fermeture des fenêtres.
+  - Tapis détectés que vous aviez ignorés : restent ignorés après un enregistrement. Identifiant de robot des sauvegardes propre à votre installation de Home Assistant (une sauvegarde plus ancienne est reconnue par l'appareil ou par son nom).
+  - Anciennes programmations 0.9 supprimées avec l'appareil ; avis de licence tiers (Lit, icônes MDI) dans le paquet.
+- Fiabilité des modifications de carte et de l'import :
   - Zones « enregistrées » seulement avec l'accusé de réception du robot ; tapis, seuils, meubles et rideaux passés par le serveur (verrou, étage, sauvegarde, refus pendant un nettoyage s'il y a des tapis) ; fusion, division, renommage, type de pièce et choix de carte refusés pendant un nettoyage ; restauration d'après le fichier de la version (refusée si la liste a changé).
   - Import d'un autre robot : seulement les nettoyages complets ; ancien fichier d'un autre robot reconnu ; doublons évités même si l'identifiant a disparu ; deux programmations importées dans la même milliseconde ne s'écrasent plus.
   - « Attendre que la maison soit vide » ne démarre plus si la présence est inconnue (programmations nouvelles ou réenregistrées ; celles enregistrées avant sont signalées dans le Planning avec un bouton « Réenregistrer ») ; secondes d'une heure réglée dans HA conservées ; Enregistrer désactivé sans heure valide.
@@ -45,7 +53,7 @@ Arrivé entre la bêta et la 1.0.0 :
 Corrections et ajouts de la 1.0.0 :
 
 - Fonctions de l'appli ajoutées (modèles équipés ; non testées sur le D10 Plus) : type et nettoyage de chaque tapis ; obstacle détecté par erreur à ignorer (ou plus) ; réglages de serpillière par pièce (humidité, trajet, pression, température) ; raccourcis renommés ou supprimés ; nouvelle carte par cartographie complète ; position du routeur sur la carte Wi-Fi ; recherche dans les réglages.
-- Fin de l'audit :
+- Compléments :
   - Programmations par pièces ou zones liées à leur carte : sur un autre étage, elles ne partent pas (signalé dans la liste). Sélection du Nettoyage et brouillon de programmation vidés au changement de carte.
   - Carte suspendue quand l'onglet est caché depuis 30 s (tablette murale, écran éteint) : le robot n'est plus interrogé pour rien ; reprise au retour.
   - Historique : la carte d'un nettoyage est retrouvée par sa date exacte (deux nettoyages dans la même minute ne décalent plus l'affichage).
@@ -53,7 +61,7 @@ Corrections et ajouts de la 1.0.0 :
   - Import d'une sauvegarde : les versions de zones du fichier rejoignent l'historique (même robot).
   - Programmations : un délai d'attente enregistré autrement par HA (objet, secondes, 1 h 30) n'est plus écrasé à l'enregistrement.
 - Actions (nettoyer des pièces, des zones…) : le choix de l'aspirateur fonctionne de nouveau dans l'éditeur visuel de HA (il cherchait les entités de Dreame Vacuum).
-- Deuxième audit, corrections :
+- Corrections :
   - Éditeur et cartes : réservés aux administrateurs (message à la place des outils sinon) ; édition abandonnée si la carte change, zones envoyées avec la carte attendue ; sauvegarde avant restauration (modèles compatibles) ; confirmation avant vidange, vidage du réservoir, auto-réparation de la base et sauvegarde de carte ; avertissement avant de quitter un onglet avec des modifications non enregistrées.
   - Carte : pièces masquées ni dessinées ni cliquables, cadrage sans elles ; trajets avec serpillière reconnus comme nettoyage ; sélection dans un calque séparé et trajet mémorisé (gestes plus fluides) ; la vue ne dérive plus quand la carte s'agrandit, et revient à l'ensemble au changement d'étage ; murs 3D plus coupés aux bords ; gestes corrigés (double-clic, stylet, trois doigts, geste interrompu sur une forme, suppression d'une forme au clic).
   - Nettoyage : « Reprendre » seulement en pause ou en erreur, et reprend vraiment en erreur ; progression sans pourcentage pour un nettoyage localisé ou un « aller ici ».

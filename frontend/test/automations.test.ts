@@ -13,6 +13,7 @@ import {
   knownFloorsOf,
   LEGACY_WAIT_AWAY_TEMPLATE,
   mergeConfig,
+  nextOccurrence,
   newSchedule,
   parseConfig,
   resavedConfig,
@@ -286,5 +287,88 @@ describe("needsResave (ancien gabarit d'attente)", () => {
     const legacyFloor = buildConfig(rooms(17), targets, "id1", "R") as Record<string, any>;
     expect(needsResave({ simple: parseConfig(legacyFloor)!, config: legacyFloor }, live, [3])).toBe(true);
     expect(needsResave({ config: legacyFloor }, live, [3])).toBe(false);
+  });
+});
+
+describe("parseConfig : formes que l'éditeur simple ne sait pas représenter → « avancée »", () => {
+  const base = () => buildConfig(rooms(3), targets, "id1", "R") as Record<string, any>;
+  const zoneBase = () => buildConfig({ ...rooms(3), mode: "zone", rooms: [], zones: [[0, 0, 100, 100]] }, targets, "id1", "R") as Record<string, any>;
+
+  it("zone « à plat » [x1, y1, x2, y2] (valide pour HA) : avancée, pas 4 zones", () => {
+    const c = zoneBase();
+    c.actions.find((a: any) => a.alias === "dc:clean").data.zone = [0, 0, 100, 100];
+    expect(parseConfig(c)).toBeUndefined();
+  });
+
+  it("condition nulle ou non objet : avancée sans planter", () => {
+    const c = base();
+    c.conditions = [null];
+    expect(parseConfig(c)).toBeUndefined();
+    c.conditions = ["texte"];
+    expect(parseConfig(c)).toBeUndefined();
+  });
+
+  it("action ou condition ajoutée dans HA (sans alias de l'éditeur) : avancée, donc jamais réécrite", () => {
+    const withAction = base();
+    withAction.actions.push({ action: "notify.notify", data: { message: "parti" } });
+    expect(parseConfig(withAction)).toBeUndefined();
+    const withCondition = base();
+    withCondition.conditions.push({ condition: "state", entity_id: "input_boolean.vacances", state: "off" });
+    expect(parseConfig(withCondition)).toBeUndefined();
+  });
+
+  it("pièces non numériques ou passages non entiers : avancée", () => {
+    const c = base();
+    c.actions.find((a: any) => a.alias === "dc:clean").data.segments = ["cuisine"];
+    expect(parseConfig(c)).toBeUndefined();
+    const r = base();
+    r.actions.find((a: any) => a.alias === "dc:clean").data.repeats = "2";
+    expect(parseConfig(r)).toBeUndefined();
+  });
+
+  it("une condition seule (objet, pas liste) reste lisible", () => {
+    const c = buildConfig({ ...rooms(3), presence: "skip" }, targets, "id1", "R") as Record<string, any>;
+    const away = c.conditions.find((x: any) => x.alias === "dc:away");
+    const single = { ...c, conditions: undefined, condition: away };
+    // Seule la condition d'absence : la condition d'étage manque, mais la forme est valide.
+    expect(parseConfig(single)?.presence).toBe("skip");
+  });
+});
+
+describe("mergeConfig : champs du déclencheur conservés", () => {
+  it("identifiant, variables et autres champs ajoutés dans HA restent ; heure et jours suivent l'éditeur", () => {
+    const original = buildConfig(rooms(3), targets, "id1", "R") as Record<string, any>;
+    original.triggers[0] = { ...original.triggers[0], id: "matin", enabled: true };
+    const built = buildConfig({ ...rooms(3), time: "11:15", days: [5, 6] }, targets, "id1", "R");
+    const merged = mergeConfig(original, built);
+    expect(merged.triggers[0]).toMatchObject({ id: "matin", enabled: true, at: "11:15:00", weekday: ["sat", "sun"] });
+  });
+});
+
+describe("nextOccurrence", () => {
+  const s = (over: Partial<SimpleSchedule>): SimpleSchedule => ({ ...newSchedule(), ...over });
+
+  it("dans le fuseau de Home Assistant, pas celui du navigateur", () => {
+    // Lundi 2 mars 2026 à 08:00 UTC = 09:00 à Paris ; programmation 10:00 tous les jours.
+    const from = new Date(Date.UTC(2026, 2, 2, 8, 0));
+    const paris = nextOccurrence(s({ time: "10:00", days: [0, 1, 2, 3, 4, 5, 6] }), from, "Europe/Paris");
+    expect(paris?.toISOString()).toBe("2026-03-02T09:00:00.000Z");
+    const tokyo = nextOccurrence(s({ time: "10:00", days: [0, 1, 2, 3, 4, 5, 6] }), from, "Asia/Tokyo");
+    // 08:00 UTC = 17:00 à Tokyo : prochaine à 10:00 le lendemain (01:00 UTC).
+    expect(tokyo?.toISOString()).toBe("2026-03-03T01:00:00.000Z");
+  });
+
+  it("changement d'heure (passage à l'heure d'été à Paris le 29 mars 2026)", () => {
+    // Samedi 28 mars 2026, 12:00 UTC ; programmation dimanche 10:00 (heure d'été : UTC+2).
+    const from = new Date(Date.UTC(2026, 2, 28, 12, 0));
+    const next = nextOccurrence(s({ time: "10:00", days: [6] }), from, "Europe/Paris");
+    expect(next?.toISOString()).toBe("2026-03-29T08:00:00.000Z");
+  });
+
+  it("jour choisi seulement, et aucun jour = jamais", () => {
+    const from = new Date(Date.UTC(2026, 2, 2, 8, 0)); // lundi
+    const wednesday = nextOccurrence(s({ time: "10:00", days: [2] }), from, "Europe/Paris");
+    expect(wednesday?.toISOString()).toBe("2026-03-04T09:00:00.000Z");
+    expect(nextOccurrence(s({ days: [] }), from, "Europe/Paris")).toBeUndefined();
   });
 });

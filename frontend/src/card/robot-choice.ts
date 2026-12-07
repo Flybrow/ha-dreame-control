@@ -20,10 +20,16 @@ export class RobotChoice {
     return `dreame_control.${this._kind}.robot.${this._default ?? "default"}`;
   }
 
-  /** À appeler depuis setConfig : robot par défaut de la carte. */
-  load(defaultEntry?: string): void {
+  /**
+   * À appeler depuis setConfig : robot par défaut de la carte. Sélecteur désactivé : le
+   * choix mémorisé est ignoré (sinon la carte resterait sur un autre robot que celui
+   * configuré, sans moyen d'y revenir), mais pas supprimé : la clé est partagée par
+   * les cartes du même type et du même robot par défaut, dont d'autres peuvent garder
+   * leur sélecteur.
+   */
+  load(defaultEntry?: string, selectorEnabled = true): void {
     this._default = defaultEntry;
-    this._chosen = localStorage.getItem(this._key) ?? undefined;
+    this._chosen = selectorEnabled ? (localStorage.getItem(this._key) ?? undefined) : undefined;
   }
 
   choose(entryId: string): void {

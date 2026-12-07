@@ -184,3 +184,21 @@ async def test_double_run_reports_already_running(hass, hass_ws_client):
     msg = await client.receive_json()
     # Code dédié : « busy » était traduit par « une autre modification de carte est en cours ».
     assert msg["error"]["code"] == "already_running"
+
+
+async def test_plan_matches_by_platform_and_suffix(hass):
+    # Même suffixe sur deux plateformes (self_clean en bouton ET en interrupteur) :
+    # chacune doit être reprise ; le suffixe seul en écraserait une.
+    old_entry, new_entry = await _setup(hass)
+    reg = er.async_get(hass)
+    for platform in ("button", "switch"):
+        reg.async_get_or_create(platform, "dreame_vacuum", f"{MAC}_self_clean", config_entry=old_entry, suggested_object_id=f"robot_self_clean_{platform}")
+        reg.async_get_or_create(platform, DOMAIN, f"{MAC}_self_clean", config_entry=new_entry, suggested_object_id=f"robot_self_clean_{platform}_2")
+    # Sans équivalent : listé par son identifiant d'entité.
+    reg.async_get_or_create("number", "dreame_vacuum", f"{MAC}_drying_time", config_entry=old_entry, suggested_object_id="robot_drying")
+    with patch.object(migration, "get_coordinator", return_value=_coordinator()):
+        plan = migration._plan(hass, new_entry.entry_id)
+    pairs = {(r["from"], r["to"]) for r in plan["renames"]}
+    assert ("button.robot_self_clean_button_2", "button.robot_self_clean_button") in pairs
+    assert ("switch.robot_self_clean_switch_2", "switch.robot_self_clean_switch") in pairs
+    assert plan["unmatched"] == ["number.robot_drying"]

@@ -2,7 +2,15 @@
 
 ## Unreleased
 
-- Night audit, round 1:
+- Further fixes:
+  - Carpets: saving a carpet keeps the ID (so the type, fringe and cleaning settings) and the oval shape of every carpet; zones are only sent again when they changed.
+  - Switch from Dreame Vacuum: Dreame Control schedules targeting a renamed entity are listed then fixed; entities matched by platform.
+  - Merge, split and map objects refused if the floor changes during the backup, and merge, split and carpets refused if cleaning starts during it; restore without robot answer reported clearly; renaming a map requires a name.
+  - Import: a reinstalled robot is recognised; another robot's automation is never overwritten; malformed file without crash.
+  - Map: obstacle of a preview without wrong photo or "Ignore"; oversized preview reduced or given up cleanly; robot choice forgotten when the selector is off; "go here" target shown; zoom kept on resize; focus returned when pop-ups close.
+  - Detected carpets you had ignored stay ignored after saving. Robot identifier in backups specific to your Home Assistant installation (an older backup is recognised by its device entry or name).
+  - 0.9 schedules removed with the device; third-party licence notices (Lit, MDI icons) in the package.
+- Reliability of map changes and import:
   - Zones only reported "saved" with the robot's acknowledgement; carpets, thresholds, furniture and curtains go through the server (lock, floor, backup, refused while cleaning when carpets are involved); merge, split, room rename/type and map switch refused while cleaning; restore by the version's file (refused if the list changed).
   - Import from another robot: full cleans only; old file from another robot recognised; duplicates avoided even when the ID disappeared; two schedules imported in the same millisecond no longer overwrite each other.
   - "Wait until the home is empty" no longer starts when presence is unknown (new or saved-again schedules; older ones are flagged in Schedules with a "Save again" button); seconds of a time set in HA kept; Save disabled without a valid time.
@@ -45,7 +53,7 @@ Added between the beta and 1.0.0:
 1.0.0 fixes and additions:
 
 - App features added (equipped models; not tested on the D10 Plus): type and cleaning of each carpet; wrongly detected obstacle can be ignored (or not); per-room mop settings (humidity, route, pressure, temperature); shortcuts renamed or deleted; new map by full mapping; router position on the Wi-Fi map; settings search.
-- End of the audit:
+- Further fixes:
   - Room or zone schedules tied to their map: on another floor they do not run (shown in the list). Cleaning selection and schedule draft cleared when the map changes.
   - Map paused when the tab has been hidden for 30 s (wall tablet, screen off): the robot is no longer polled for nothing; resumes on return.
   - History: a cleaning's map is found by its exact date (two cleanings in the same minute no longer shift the display).
@@ -53,7 +61,7 @@ Added between the beta and 1.0.0:
   - Backup import: the file's zone versions join the history (same robot).
   - Schedules: a wait timeout stored differently by HA (object, seconds, 1 h 30) is no longer overwritten on save.
 - Actions (clean rooms, zones…): choosing the vacuum works again in the HA visual editor (it was looking for Dreame Vacuum entities).
-- Second audit, fixes:
+- Fixes:
   - Editor and maps: admins only (a message replaces the tools otherwise); edit dropped if the map changes, zones sent with the expected map; backup before restore (supported models); confirmation before draining, emptying the tank, base self-repair and map backup; warning before leaving a tab with unsaved changes.
   - Map: hidden rooms neither drawn nor clickable, framing without them; mopping paths recognised as cleaning; selection drawn on its own layer and path cached (smoother gestures); the view no longer drifts when the map grows and resets on a floor change; 3D walls no longer cut at the edges; gesture fixes (double click, stylus, three fingers, interrupted shape drag, shape deleted on click).
   - Cleaning: "Resume" only when paused or in error, and really resumes in error; no percentage for spot cleaning or "go here".

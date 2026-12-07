@@ -19,17 +19,19 @@ jobs:
           category: integration
 
   tests:
-    # Version minimale annoncée (hacs.json : 2026.10) et dernière version publiée de
-    # pytest-homeassistant-custom-component. Attention : cet outil suit HA avec retard ; tant
-    # qu'il n'a pas de version pour la toute dernière HA, « latest » teste en fait la même
-    # version que la minimale (le nom du job est gardé : la protection de main l'exige).
+    # Version minimale annoncée (hacs.json : 2026.10) et version la plus récente que
+    # pytest-homeassistant-custom-component propose. Cet outil suit HA avec retard : tant
+    # qu'il n'a pas de version plus récente, les deux jobs testent la même version (affichée).
     name: tests (HA ${{ matrix.ha }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
-          - ha: latest
+          # Version la plus récente que l'outil de test de HA propose (il peut avoir du
+          # retard sur la dernière version de HA : la version réellement testée est
+          # affichée dans le journal).
+          - ha: plus récent testable
             phcc: ""
           - ha: "2026.10"
             phcc: "==0.13.375"
@@ -41,6 +43,8 @@ jobs:
           cache: pip
           cache-dependency-path: requirements_test.txt
       - run: pip install -r requirements_test.txt "pytest-homeassistant-custom-component${{ matrix.phcc }}"
+      - name: Version de Home Assistant testée
+        run: python -c "import homeassistant.const as c; print('Home Assistant', c.__version__)"
       - run: pytest tests -q
 
   sync:

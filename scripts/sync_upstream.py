@@ -264,10 +264,20 @@ def patch_device() -> None:
             "    def set_restricted_zone(self, walls=None, zones=None, no_mops=None, cb=None) -> dict[str, Any] | None:\n",
             "dreame/device.py",
         )
-        return replace_once(
+        t = replace_once(
             t,
             '        return self.update_map_data_async({"vw": payload})\n',
             '        return self.update_map_data_async({"vw": payload}, cb)\n',
+            "dreame/device.py",
+        )
+        # Restauration sans réponse du robot : l'amont lit response[0] même quand response
+        # vaut None (TypeError incompréhensible) ; il lève maintenant son vrai refus.
+        return replace_once(
+            t,
+            '            raise InvalidActionException(key="map_recovery_failed", error=response[0]["code"])\n',
+            '            raise InvalidActionException(\n'
+            '                key="map_recovery_failed", error=response[0]["code"] if response else "no response"\n'
+            "            )\n",
             "dreame/device.py",
         )
 
@@ -387,14 +397,16 @@ def main() -> None:
         patch_translations()
         write_manifest(upstream_manifest, tag)
         # Avis de licence dans le paquet installé (HACS n'installe que ce dossier).
-        shutil.copy2(ROOT / "LICENSE", WORK / "LICENSE")
+        # Fins de ligne LF : résultat identique quel que soit le système qui synchronise.
+        for name in ("LICENSE", "THIRD_PARTY_NOTICES"):
+            (WORK / name).write_bytes(lf((ROOT / name).read_bytes()))
         (WORK / "LICENSE.upstream").write_bytes(license_text)
         swap()
     finally:
         remove(WORK)
     (ROOT / "upstream" / "LICENSE").write_bytes(license_text)
-    VERSION_FILE.write_text(tag + "\n", encoding="utf-8")
-    COMMIT_FILE.write_text(sha + "\n", encoding="utf-8")
+    VERSION_FILE.write_text(tag + "\n", encoding="utf-8", newline="\n")
+    COMMIT_FILE.write_text(sha + "\n", encoding="utf-8", newline="\n")
     print(f"[sync] OK : backend {tag} ({sha[:12]}) synchronisé")
 
 

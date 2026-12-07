@@ -7,7 +7,7 @@ complete visual interface: live map, room / zone cleaning, map editor,
 schedules, settings, maintenance and history — everything the mobile app does,
 in your Home Assistant theme.
 
-![Live map and room cleaning](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/clean-dark.png)
+![Live map and room cleaning](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/en/clean-dark.png)
 
 > **Version 1.0.** Used daily on a DreameBot D10 Plus; features specific to
 > other models (camera, mop washing, carpet recognition…) are not yet
@@ -62,7 +62,9 @@ in your Home Assistant theme.
 - **Switch from Dreame Vacuum**: a wizard takes over the original entity IDs
   (`vacuum.xxx`, `sensor.xxx`…) and their customisations, so your automations
   and dashboards keep working. Entities without an equivalent are listed before
-  confirming.
+  confirming, as well as Dreame Control schedules that target a renamed entity:
+  they are fixed during the switch. Scripts, dashboards and YAML automations
+  that target these entities must be edited by hand.
 - Interface in English, French, German, Spanish, Italian and Dutch.
 
 | Map editor | Schedules | Phone |
@@ -142,6 +144,10 @@ no longer need them.
   Schedules.
 - **Several floors**: a room or zone schedule only runs when its map is
   selected on the robot; its rooms can only be changed from that floor.
+- **Schedule times**: in the Home Assistant time zone (shown in Schedules when
+  it differs from the device's). An "advanced" automation (changed in HA
+  outside the Schedules template) is never rewritten by Dreame Control and asks
+  for confirmation before running.
 - **Wall tablet**: the map pauses when the tab has been hidden for 30 s and
   resumes as soon as it comes back.
 
@@ -172,8 +178,10 @@ no longer need them.
   fails loudly if upstream changes.
 - Interface: `frontend/` (TypeScript + Lit): `npm ci && npm run build`. The
   bundle is committed in `custom_components/dreame_control/control/www/`.
-- **Checks**: `scripts/check.sh` runs everything (types, interface tests with
-  Vitest, bundle up to date, ruff static analysis, pytest). CI does the same,
+- **Checks**: `scripts/check.sh` runs the local checks (types, interface tests
+  with Vitest, bundle up to date, ruff static analysis, pytest; `CHECK_SYNC=1`
+  adds the generated upstream code check). CI does the same, plus hassfest and
+  HACS validation,
   with the Python tests on the announced minimum version (2026.10) and on the
   newest one the Home Assistant test tooling offers, and checks that the
   generated upstream code matches the sync script. A contract test checks that every command and action called by the
@@ -193,3 +201,9 @@ The device communication and map decoding backend comes from
 licence, see `upstream/LICENSE`). The paid *Dreame Vacuum Card* is **not**
 included. This project is not affiliated with or endorsed by Dreame
 Technology.
+
+The backend includes, as provided by the upstream project, resources from the
+Dreame app (fonts, icons and map images); they remain the property of their
+authors. The interface uses [Lit](https://lit.dev) (BSD-3-Clause) and the
+[Material Design Icons](https://pictogrammers.com) (Apache-2.0): see
+`THIRD_PARTY_NOTICES`.

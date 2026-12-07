@@ -113,3 +113,20 @@ def test_maps_list_gives_version_names():
     device.status.started = False
     described = maps_api._describe_maps(device)
     assert [v["name"] for v in described["maps"][0]["recovery"]] == ["a", "b"]
+
+
+def test_maps_list_keeps_edited_type():
+    # RecoveryMapType.EDITED vaut 0 : il ne doit pas devenir « unknown ».
+    from custom_components.dreame_control.dreame.types import RecoveryMapType
+
+    device, _, _ = _device(["a", "b", "c"])
+    data = device.status.map_data_list[3]
+    data.map_id, data.map_index, data.custom_name = 3, 1, None
+    for info, kind in zip(data.recovery_map_list, (RecoveryMapType.EDITED, RecoveryMapType.ORIGINAL, RecoveryMapType.BACKUP), strict=True):
+        info.date = None
+        info.map_type = kind
+    device.status.multi_map = False
+    device.status.map_recovery_status = 0
+    device.status.started = False
+    types = [v["type"] for v in maps_api._describe_maps(device)["maps"][0]["recovery"]]
+    assert types == ["edited", "original", "backup"]

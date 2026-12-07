@@ -7,7 +7,7 @@ import { icon, mdiDelete, mdiPencil, mdiBroom, mdiBullseye, mdiFan, mdiGamepad, 
 import type { MapTapDetail } from "../map/map-view";
 import { normalized, pointAt, rectAround, type Shape } from "../map/shapes";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
-import { isAvailable, vacuumActions } from "./vacuum-actions";
+import { canResume, isAvailable, vacuumActions } from "./vacuum-actions";
 import { sectionStyles } from "./styles";
 import { renderChoice, renderRepeats } from "./widgets";
 import { entityLabel, isUsable } from "./entity-controls";
@@ -100,8 +100,9 @@ export class DcCleanSection extends SectionBase {
   private async _start(): Promise<void> {
     const vac = this.vacuum;
     if (!vac || !this.hass) return;
-    // Même condition que le libellé « Reprendre » : une tâche en pause ou en erreur reprend.
-    if (vac.state === "paused" || vac.state === "error" || this._mode === "all") {
+    // Même condition que le libellé « Reprendre » : seule une tâche interrompue reprend ;
+    // une erreur sans tâche en cours démarre la sélection choisie.
+    if (canResume(vac) || this._mode === "all") {
       await callVacuum(this.hass, "start", vac.entity_id);
     } else if (this._mode === "zone" && this._zones.length) {
       await callDreame(this.hass, "vacuum_clean_zone", vac.entity_id, {
@@ -255,7 +256,7 @@ export class DcCleanSection extends SectionBase {
     const vac = this.vacuum;
     if (!vac) return nothing;
     const actions = vacuumActions(vac);
-    const paused = vac.state === "paused" || vac.state === "error";
+    const paused = canResume(vac);
     const count = this._mode === "zone" ? this._zones.length : this._selected.size;
     const ready = paused || this._mode === "all" || (this._mode !== "point" && count > 0);
     const startLabel = paused

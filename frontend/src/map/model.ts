@@ -35,6 +35,8 @@ export interface RawMap {
   furnitures?: number[][] | null;
   curtains?: number[][] | null;
   detected_carpets?: unknown[][] | null;
+  /** Tapis détectés que l'utilisateur a fait ignorer : [x0,y0,x1,y1,x2,y2,x3,y3, id]. */
+  deleted_carpets?: unknown[][] | null;
   router_position?: number[] | null;
 }
 
@@ -114,23 +116,62 @@ export const isCleaningPath = (type: number | null | undefined): boolean => type
 const MAX_CANVAS_PIXELS = 12_000_000;
 /** Plancher du budget réduit : en dessous, la carte deviendrait illisible. */
 const MIN_CANVAS_PIXELS = 1_500_000;
+/** Délai sans canvas refusé avant de remonter le budget d'un cran (mémoire libérée entre-temps). */
+export const CANVAS_BUDGET_RECOVERY_MS = 10 * 60_000;
 let canvasBudget = MAX_CANVAS_PIXELS;
+let lastCanvasChange = -Infinity;
 
 /**
  * Un canvas a été refusé (mémoire, iOS) : les cartes suivantes sont dessinées plus
  * petites (budget divisé par deux, jusqu'à un plancher). Renvoie le nouveau budget.
  */
-export const reduceCanvasBudget = (): number => (canvasBudget = Math.max(MIN_CANVAS_PIXELS, Math.floor(canvasBudget / 2)));
+export const reduceCanvasBudget = (now = Date.now()): number => {
+  lastCanvasChange = now;
+  return (canvasBudget = Math.max(MIN_CANVAS_PIXELS, Math.floor(canvasBudget / 2)));
+};
+
+/**
+ * Rendu réussi : sans refus depuis CANVAS_BUDGET_RECOVERY_MS, le budget remonte d'un
+ * cran (×2, jusqu'au maximum) pour les cartes suivantes. Sans cela, un seul pic de
+ * mémoire laisserait toutes les cartes au plancher jusqu'au rechargement de la page.
+ * Un cran à la fois, espacés du même délai : au pire un refus (aussitôt corrigé) par délai.
+ */
+export const noteRenderSuccess = (now = Date.now()): number => {
+  if (canvasBudget < MAX_CANVAS_PIXELS && now - lastCanvasChange >= CANVAS_BUDGET_RECOVERY_MS) {
+    lastCanvasChange = now;
+    canvasBudget = Math.min(MAX_CANVAS_PIXELS, canvasBudget * 2);
+  }
+  return canvasBudget;
+};
 
 /** Budget de pixels courant (tests). */
 export const currentCanvasBudget = (): number => canvasBudget;
 
 /** Budget remis au maximum (tests : chaque test part d'un état connu). */
-export const resetCanvasBudget = (): number => (canvasBudget = MAX_CANVAS_PIXELS);
+export const resetCanvasBudget = (): number => {
+  lastCanvasChange = -Infinity;
+  return (canvasBudget = MAX_CANVAS_PIXELS);
+};
 
 /** Pixels de canvas par case pour une zone utile de w × h cases et un budget donné (1 à 6). */
 export const scaleForBudget = (w: number, h: number, budget: number): number =>
   Math.max(1, Math.min(6, Math.floor(Math.sqrt(budget / (w * h)))));
+
+/**
+ * Après un canvas refusé (le budget vient d'être réduit de `before` à `after`) :
+ * - « rebuild » : la carte affichée dépasse le budget, la reconstruire plus petite ;
+ * - « retry » : le budget a encore pu baisser, réessayer plus tard ;
+ * - « give-up » : budget au plancher et carte déjà à sa plus petite taille : ne plus
+ *   réessayer (sinon un rendu lourd tourne chaque seconde sans fin), le signaler.
+ */
+export const afterRenderFailure = (
+  model: { scale: number; bounds: { w: number; h: number } },
+  before: number,
+  after: number,
+): "rebuild" | "retry" | "give-up" => {
+  if (model.scale > scaleForBudget(model.bounds.w, model.bounds.h, after)) return "rebuild";
+  return after < before ? "retry" : "give-up";
+};
 
 /** La carte affichée dépasse le budget courant : à reconstruire (plus petite) pour être dessinée. */
 export const exceedsCanvasBudget = (model: { scale: number; bounds: { w: number; h: number } }): boolean =>
@@ -184,6 +225,15 @@ const toPolygon = (values: number[], angle = 0): Polygon => {
   ];
 };
 
+/** Tapis ignorés du format compact (4 coins + id) au format renvoyé au robot. */
+export const deletedCarpetsOf = (items: readonly unknown[][]): number[][] => {
+  const rows = items
+    .filter((c) => Array.isArray(c) && c.length >= 6)
+    .map((c) => ({ rect: [c[0], c[1], c[4], c[5]].map((v) => Math.round(Number(v))), id: c[8] }));
+  const withIds = rows.length > 0 && rows.every((r) => typeof r.id === "number" && Number.isInteger(r.id) && r.id >= 0);
+  return rows.map((r) => (withIds ? [...r.rect, r.id as number] : r.rect));
+};
+
 export class MapModel {
   readonly empty: boolean;
   readonly left: number;
@@ -216,6 +266,20 @@ export class MapModel {
   readonly angledZones: boolean;
   /** Tapis dessinés en ellipse (même ordre que `carpets`). */
   readonly carpetEllipses: boolean[];
+  /**
+   * Tapis détectés ignorés, au format attendu par le robot (« nocpt ») : [x0, y0, x1, y1]
+   * plus l'identifiant quand tous en ont un (l'amont exige des listes de même longueur).
+   * `null` = non géré par le modèle. Le robot remplace toute la liste à chaque envoi des
+   * tapis : elle doit être renvoyée telle quelle, sinon ces tapis ne sont plus ignorés.
+   */
+  readonly deletedCarpets: number[][] | null;
+  /**
+   * Masqués par le robot : tapis créés à la main (c[13]) et zones sans serpillière en
+   * aspiration seule (indice 9). Non dessinés, comme le rendu amont, mais gardés dans
+   * `carpets` / `noMop` : l'éditeur les renvoie au robot (sinon ils seraient supprimés).
+   */
+  readonly carpetHidden: boolean[];
+  readonly noMopHidden: boolean[];
   readonly frameId: number;
   /** Empreinte des cases : le dessin n'est refait que si elles changent. */
   readonly layersKey: string;
@@ -246,7 +310,15 @@ export class MapModel {
   /** Pixels de canvas par case : 6 au plus, réduit pour les grandes cartes (limite iOS ~16 Mpx). */
   readonly scale: number;
 
-  constructor(raw: RawMap, names: Record<string, string>, robotAtDock = false, wifi = false) {
+  constructor(
+    private readonly _raw: RawMap,
+    private readonly _names: Record<string, string>,
+    private readonly _robotAtDock = false,
+    wifi = false,
+  ) {
+    const raw = _raw;
+    const names = _names;
+    const robotAtDock = _robotAtDock;
     const size = raw.size;
     this.empty = !!raw.empty_map || !size || !raw.data;
     const [left, top, , , width, height, grid, rotation, crop, visibleCrop] = size ?? [0, 0, 0, 0, 1, 1, 50, 0, [0, 0, 0, 0], null];
@@ -321,6 +393,7 @@ export class MapModel {
     const zone = (v: number[]) => toPolygon(v.slice(0, 8), v.length >= 9 ? Number(v[8]) || 0 : 0);
     this.noGo = (raw.no_go ?? []).map(zone);
     this.noMop = (raw.no_mop ?? []).map(zone);
+    this.noMopHidden = (raw.no_mop ?? []).map((v) => v.length >= 10 && !!Number(v[9]));
     this.angledZones = [...(raw.no_go ?? []), ...(raw.no_mop ?? [])].some((v) => v.length >= 9 && Number(v[8]) !== 0 && !!v[8]);
     this.activeAreas = (raw.active_areas ?? []).map((v) => toPolygon(v));
     this.activeSegments = raw.active_segments ?? [];
@@ -338,6 +411,8 @@ export class MapModel {
     }));
     this.carpets = raw.carpets ? raw.carpets.map((c) => toPolygon(c.slice(0, 8))) : null;
     this.carpetEllipses = (raw.carpets ?? []).map((c) => !!c[9]);
+    this.deletedCarpets = raw.deleted_carpets ? deletedCarpetsOf(raw.deleted_carpets) : null;
+    this.carpetHidden = (raw.carpets ?? []).map((c) => !!(c as unknown[])[13]);
     const info = (c: unknown[], objectType: 0 | 1): CarpetInfo | null => {
       if (c.length < 9 || c[8] == null) return null;
       const xs = [0, 2, 4, 6].map((i) => Number(c[i]));
@@ -375,6 +450,11 @@ export class MapModel {
     }));
     this.furnituresSupported = raw.furnitures != null;
     this.curtains = raw.curtains ?? null;
+  }
+
+  /** Même carte, reconstruite avec le budget de canvas courant (plus petite après un refus). */
+  rebuilt(): MapModel {
+    return new MapModel(this._raw, this._names, this._robotAtDock, this.wifi);
   }
 
   /** mm → cases écran. */

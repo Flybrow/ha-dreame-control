@@ -100,6 +100,31 @@ describe("ordre des champs du format compact (dreame/map.py get_data)", () => {
     expect(model.carpetInfo[0]).toMatchObject({ id: 5, objectType: 1, type: 6, cleaning: 1 });
   });
 
+  it("masqués par le robot : non dessinés mais gardés pour l'éditeur (sinon supprimés à l'enregistrement)", () => {
+    // Tapis créé à la main masqué (c[13]) et zone sans serpillière masquée (indice 9).
+    const shown = [0, 0, 100, 0, 100, 100, 0, 100, 5, false, 1, null, 6, false, false];
+    const hidden = [0, 0, 50, 0, 50, 50, 0, 50, 6, false, 1, null, 6, true, false];
+    const model = new MapModel(
+      raw({
+        carpets: [shown, hidden],
+        no_mop: [
+          [0, 0, 10, 0, 10, 10, 0, 10, 0, 0],
+          [0, 0, 20, 0, 20, 20, 0, 20, 0, 1],
+        ],
+      } as Partial<RawMap>),
+      {},
+    );
+    expect(model.carpetHidden).toEqual([false, true]);
+    expect(model.noMopHidden).toEqual([false, true]);
+    expect(model.carpets).toHaveLength(2);
+    expect(model.noMop).toHaveLength(2);
+  });
+
+  it("points visés (aller ici, nettoyage localisé) : décodés, les incomplets écartés", () => {
+    const model = new MapModel(raw({ active_points: [[100, 200], [5]] }), {});
+    expect(model.activePoints).toEqual([[100, 200]]);
+  });
+
   it("trajet : [type, x, y, x, y…] par segment", () => {
     const model = new MapModel(raw({ path: [[1, 0, 0, 10, 10], [null as unknown as number, 10, 10, 20, 20]] }), {});
     expect(model.path).toEqual([
