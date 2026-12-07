@@ -10,7 +10,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
 from ..const import CONF_ICON_SET, LOGGER
-from . import editor_api, maps_api, migration
+from . import editor_api, maps_api, migration, schedules_api
 from .const import DATA_STREAMS
 from .devices import DeviceNotFound, describe_devices, get_coordinator
 from .map_stream import RELOAD, async_subscribe, build_payload
@@ -27,6 +27,7 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
     editor_api.register(hass)
     maps_api.register(hass)
     migration.register(hass)
+    schedules_api.register(hass)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "dreame_control/devices"})

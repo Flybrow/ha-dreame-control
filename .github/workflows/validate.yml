@@ -13,7 +13,7 @@ jobs:
   hassfest:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: home-assistant/actions/hassfest@master
 
   hacs:
@@ -43,8 +43,8 @@ jobs:
           - ha: "2026.10"
             phcc: "==0.13.375"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
           cache: pip
@@ -63,11 +63,13 @@ jobs:
     name: import (HA dernière version)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
       - run: pip install --upgrade homeassistant
+      - name: Version installée = dernière version publiée (sinon Python trop ancien)
+        run: python scripts/import_check.py --latest
       - run: pip install $(python scripts/import_check.py --requirements)
       - run: python scripts/import_check.py
 
@@ -76,8 +78,8 @@ jobs:
     # fichiers amont, et aucun fichier amont nouveau ou retiré sans examen.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
       - run: python scripts/sync_upstream.py
@@ -93,8 +95,8 @@ jobs:
     # Analyse statique du code propre au projet (le code amont généré n'est pas concerné).
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
       - run: pip install "ruff==0.17.6"
@@ -106,8 +108,8 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - run: npm ci

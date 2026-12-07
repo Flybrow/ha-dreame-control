@@ -53,20 +53,29 @@ def register(hass: HomeAssistant) -> None:
 CONFIRM_TIMEOUT = 15
 
 
-async def _apply(hass: HomeAssistant, entry_id: str, data: Restrictions, reason: str) -> bool:
+async def _apply(
+    hass: HomeAssistant, entry_id: str, data: Restrictions, reason: str, map_id: int | None, *, legacy: bool = False
+) -> bool:
     """Sauvegarde l'état actuel puis envoie le nouvel état au robot.
 
     Renvoie True si le robot a accusé réception. L'éditeur amont applique les zones
     localement AVANT l'envoi : relire la carte ne prouverait rien. Seul le rappel de
     l'envoi asynchrone (appelé par l'amont uniquement sur une réponse « code 0 ») le prouve.
+    Sous le verrou : étage revérifié (il a pu changer avant la prise du verrou), jamais
+    d'écriture sans instantané (zones actuelles inconnues), étage revérifié après
+    l'enregistrement de l'instantané (attente du stockage).
     """
     device = get_coordinator(hass, entry_id).device
     async with map_change(hass, entry_id, device):
+        _check_floor(device, map_id, legacy=legacy)
         previous = current_restrictions(device)
-        if previous is not None:
-            map_data = device.status.current_map
-            # Clé que same_floor accepte à la restauration (carte temporaire comprise).
-            await get_history(hass, entry_id).async_add(floor_key(map_data), previous, reason)
+        if previous is None:
+            raise RobotError("map_unavailable", MAP_UNAVAILABLE)
+        # Clé que same_floor accepte à la restauration (carte temporaire comprise).
+        key = floor_key(device.status.current_map)
+        await get_history(hass, entry_id).async_add(key, previous, reason)
+        if floor_key(device.status.current_map) != key:
+            raise RobotError("other_map", OTHER_MAP)
         return await send_acknowledged(
             hass, device.set_restricted_zone, data["walls"], data["zones"], data["no_mops"], wait=CONFIRM_TIMEOUT
         )
@@ -92,6 +101,20 @@ def _guard(handler):
 
 OTHER_MAP = "The map changed while editing: reload it and try again."
 NOT_WHILE_RUNNING = "Not available while the robot is cleaning"
+MAP_UNAVAILABLE = "The robot's map is not loaded yet: try again in a moment."
+
+
+def _check_floor(device, map_id: int | None, *, legacy: bool = False) -> None:
+    """Avant d'écrire sur la carte : carte chargée et même étage que celui de l'utilisateur.
+
+    Sans carte chargée (démarrage de HA, carte pas encore reçue du cloud), l'étage ne peut
+    pas être vérifié, les zones actuelles ne peuvent pas être sauvegardées et l'amont
+    viserait la carte sélectionnée du robot, quelle qu'elle soit : refus.
+    """
+    if device.status.current_map is None:
+        raise RobotError("map_unavailable", MAP_UNAVAILABLE)
+    if not same_floor(device.status.current_map, map_id, device, legacy=legacy):
+        raise RobotError("other_map", OTHER_MAP)
 
 
 def _recheck(device, floor: int | None, *, running: bool = True) -> None:
@@ -99,8 +122,7 @@ def _recheck(device, floor: int | None, *, running: bool = True) -> None:
     verrou, juste avant d'écrire : un nettoyage a pu démarrer, l'étage a pu changer."""
     if running and device.status.started:
         raise RobotError("running", NOT_WHILE_RUNNING)
-    if not same_floor(device.status.current_map, floor, device):
-        raise RobotError("other_map", OTHER_MAP)
+    _check_floor(device, floor)
 
 
 @websocket_api.websocket_command(
@@ -117,12 +139,10 @@ def _recheck(device, floor: int | None, *, running: bool = True) -> None:
 @_guard
 async def ws_save_restrictions(hass, connection, msg) -> None:
     device = get_coordinator(hass, msg["entry_id"]).device
-    if not same_floor(device.status.current_map, msg.get("map_id"), device):
-        # La carte a changé pendant l'édition : ne pas écrire ces zones sur un autre étage.
-        connection.send_error(msg["id"], "other_map", OTHER_MAP)
-        return
+    # La carte a changé pendant l'édition : ne pas écrire ces zones sur un autre étage.
+    _check_floor(device, msg.get("map_id"))
     data = {k: msg[k] for k in ("walls", "zones", "no_mops")}
-    confirmed = await _apply(hass, msg["entry_id"], data, "edit")
+    confirmed = await _apply(hass, msg["entry_id"], data, "edit", msg.get("map_id"))
     connection.send_result(msg["id"], {"confirmed": confirmed})
 
 
@@ -156,12 +176,21 @@ async def ws_history_restore(hass, connection, msg) -> None:
     # Sans étage noté (fichier importé ancien) : refus, l'étage ne peut pas être vérifié.
     map_id = snapshot.get("map_id")
     legacy = not snapshot.get(FLOOR_KEY)
+    if device.status.current_map is None:
+        # Étage impossible à vérifier, zones actuelles impossibles à sauvegarder.
+        raise RobotError("map_unavailable", MAP_UNAVAILABLE)
     if map_id is None or not same_floor(device.status.current_map, map_id, device, legacy=legacy):
         # Les zones d'un étage ne doivent pas être écrites sur un autre.
         # Code distinct de « other_map » (carte changée pendant l'édition).
         connection.send_error(msg["id"], "other_floor", "This version belongs to another floor: select that floor on the robot first.")
         return
-    confirmed = await _apply(hass, msg["entry_id"], snapshot["data"], "restore")
+    try:
+        confirmed = await _apply(hass, msg["entry_id"], snapshot["data"], "restore", map_id, legacy=legacy)
+    except RobotError as err:
+        if err.code != "other_map":
+            raise
+        # Étage changé entre la vérification et la prise du verrou.
+        raise RobotError("other_floor", "This version belongs to another floor: select that floor on the robot first.") from err
     connection.send_result(msg["id"], {"confirmed": confirmed})
 
 
@@ -228,11 +257,11 @@ async def ws_rooms_edit(hass, connection, msg) -> None:
         # L'amont ne refuse pas une fusion ou une division en plein nettoyage.
         connection.send_error(msg["id"], "running", NOT_WHILE_RUNNING)
         return
-    if not same_floor(device.status.current_map, msg.get("map_id"), device):
-        # Les numéros de pièce sont propres à chaque étage : ne pas fusionner ceux d'un autre.
-        connection.send_error(msg["id"], "other_map", OTHER_MAP)
-        return
+    # Les numéros de pièce sont propres à chaque étage : ne pas fusionner ceux d'un autre.
+    _check_floor(device, msg.get("map_id"))
     async with map_change(hass, msg["entry_id"], device):
+        # Étage revérifié sous le verrou (il a pu changer pendant l'attente du verrou).
+        _check_floor(device, msg.get("map_id"))
         # Identifiant de la carte enregistrée : celui qu'attendent fusion, division, type et
         # sauvegarde (avec celui de la carte en direct, l'amont lève « carte introuvable »).
         map_id = floor_id(device.status.current_map, device)
@@ -316,10 +345,9 @@ async def ws_room_settings(hass, connection, msg) -> None:
     if missing:
         connection.send_error(msg["id"], "invalid_format", f"Missing: {', '.join(missing)}")
         return
-    if not same_floor(device.status.current_map, msg.get("map_id"), device):
-        connection.send_error(msg["id"], "other_map", OTHER_MAP)
-        return
+    _check_floor(device, msg.get("map_id"))
     async with map_change(hass, msg["entry_id"], device):
+        _check_floor(device, msg.get("map_id"))
         args = [msg[k] for k in required]
         if with_floor:
             args.append(floor_id(device.status.current_map, device))
@@ -412,11 +440,10 @@ async def ws_map_objects_save(hass, connection, msg) -> None:
     if "carpets" in msg and device.status.started:
         connection.send_error(msg["id"], "running", NOT_WHILE_RUNNING)
         return
-    if not same_floor(device.status.current_map, msg.get("map_id"), device):
-        connection.send_error(msg["id"], "other_map", OTHER_MAP)
-        return
+    _check_floor(device, msg.get("map_id"))
     applied: list[str] = []
     async with map_change(hass, msg["entry_id"], device):
+        _check_floor(device, msg.get("map_id"))
         if device.capability.backup_map and not msg["skip_backup"]:
             key = floor_key(device.status.current_map)
             await backup_map(hass, device, floor_id(device.status.current_map, device))

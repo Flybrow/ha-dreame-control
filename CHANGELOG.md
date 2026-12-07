@@ -2,7 +2,18 @@
 
 ## Unreleased
 
-- Verification round 3:
+**Breaking change**: Home Assistant **2026.10** minimum (1.0.0 announced 2025.1, never tested); HACS will not offer this version to an older install.
+
+- Latest fixes:
+  - **Non-admin household member**: Schedules, Agenda and "Run now" (with its protection against rooms of another floor) read the schedules again, through a read-only command limited to this robot's Dreame Control schedules.
+  - **Switching from Dreame Vacuum**: triggers on this robot's `dreame_vacuum_*` events rewritten to `dreame_control_*` (others listed to be fixed by hand); entities you had enabled under Dreame Vacuum enabled again; "Show as" and categories kept; Dreame Vacuum's longer history used again by the statistics.
+  - **Schedules**: a "dc:" action or condition duplicated in the HA editor makes the schedule "advanced" (no longer removed on the next save); default name with the robot's name; list no longer overwritten by an older answer.
+  - **Map**: changes refused while the robot's map is not loaded (at HA startup, a restore could write the zones to another floor without a snapshot); floor checked again after the snapshot; walls attached to a room drawn as walls (3D relief); no more false "cannot draw the map" when only the selection layer is refused; profile primary colour and recent colour formats used; the map no longer slides under the long-press menu; confirmation before a long press replaces a running task; live map sent again after a failed render.
+  - **Accessibility**: rooms selectable with the keyboard in Schedules and the Rooms tool; choice settings named for screen readers; larger obstacle targets.
+  - **Assist**: "send the vacuum home" and "renvoie-le à la base" (with or without hyphen) recognised; only rooms of each robot's selected map are registered, read by map id (two maps with the same name no longer mix).
+  - **Server**: `maps/action` refuses an unknown or zero map id.
+  - **Tooling**: post-update check: a refused read (non-admin token) is reported instead of "no problem", Dreame Vacuum messages ignored; CI: the latest HA release is checked to be really installed, GitHub actions on Node 24, weekly dependency updates (Dependabot); development tools updated (vitest 5, puppeteer 26: no known vulnerability left); screenshot server limited to the local machine.
+- More fixes:
   - **Switching from Dreame Vacuum**: `dreame_vacuum.*` actions in this robot's automations are rewritten to `dreame_control.*` (they no longer controlled anything after the switch); "device" automations listed to be fixed by hand; fixing the automations can be run again if the tab was closed during the switch; explanation text corrected; the "Automations to fix" card can be dismissed (it only comes back for a newly affected automation).
   - **Non-admin user**: no more calls to an admin-only API (risk of repeated "login attempt failed" notifications, or even an IP ban).
   - **"Resume"**: no longer offered (error banner, main button) when no task is in progress, instead of starting a full clean.
@@ -13,13 +24,13 @@
 - Further fixes:
   - Carpets: saving a carpet keeps the ID (so the type, fringe and cleaning settings) and the oval shape of every carpet; zones are only sent again when they changed.
   - Switch from Dreame Vacuum: Dreame Control schedules targeting a renamed entity are listed then fixed; entities matched by platform.
-  - Merge, split and map objects refused if the floor changes during the backup, and merge, split and carpets refused if cleaning starts during it; restore without robot answer reported clearly; renaming a map requires a name.
+  - Merge, split and map objects refused if the floor changes during the backup, and merge, split and carpets refused if cleaning starts during it; restore without robot answer reported clearly; renaming a map requires a name (in the interface).
   - Import: a reinstalled robot is recognised; another robot's automation is never overwritten; malformed file without crash.
-  - Map: obstacle of a preview without wrong photo or "Ignore"; oversized preview reduced or given up cleanly; robot choice forgotten when the selector is off; "go here" target shown; zoom kept on resize; focus returned when pop-ups close.
+  - Map: obstacle of a preview without wrong photo or "Ignore"; oversized preview reduced or given up cleanly; robot choice ignored when the selector is off; "go here" target shown; zoom kept on resize; focus returned when pop-ups close.
   - Detected carpets you had ignored stay ignored after saving. Robot identifier in backups specific to your Home Assistant installation (an older backup is recognised by its device entry or name).
   - 0.9 schedules removed with the device; third-party licence notices (Lit, MDI icons) in the package.
 - Reliability of map changes and import:
-  - Zones only reported "saved" with the robot's acknowledgement; carpets, thresholds, furniture and curtains go through the server (lock, floor, backup, refused while cleaning when carpets are involved); merge, split, room rename/type and map switch refused while cleaning; restore by the version's file (refused if the list changed).
+  - Zones only reported "saved" with the robot's acknowledgement; carpets, thresholds, furniture and curtains go through the server (lock, floor, backup, refused while cleaning when carpets are involved); merge, split, room rename and map switch refused while cleaning; restore by the version's file (refused if that version no longer exists).
   - Import from another robot: full cleans only; old file from another robot recognised; duplicates avoided even when the ID disappeared; two schedules imported in the same millisecond no longer overwrite each other.
   - "Wait until the home is empty" no longer starts when presence is unknown (new or saved-again schedules; older ones are flagged in Schedules with a "Save again" button); seconds of a time set in HA kept; Save disabled without a valid time.
   - Switch: entities without an equivalent listed before confirming. 0.9 beta schedules (not migrated by 1.0.0) reported once at startup by a notification listing them in detail (time, days, rooms or zones, passes, suction, presence), so they can be recreated.
@@ -35,9 +46,9 @@
   - History version of another floor: clear message. Changed wear threshold applied immediately. Long press on a preview map (recovery, history): no more action sent to the robot; on the Wi-Fi map only "The Wi-Fi router is here" is offered.
   - The "auto empty not performed (Do not disturb)" notification no longer comes back at every Home Assistant start.
 - **Map**: angled zones shown with their angle (warning before saving, the robot only accepts straight zones); oval carpets; Wi-Fi map without fake rooms; pinch also pans; reliable two-finger gesture in cooperative mode; cooperative mode correct on a landscape iPad; map no longer stays blank if the iPhone refuses a canvas; animation resumes correctly when coming back to the page.
-- **Interface**: unsaved changes also reported when closing the pop-up or switching robots; Schedules read-only for non-admins; readable error messages; sensor units respected; user wear threshold used everywhere; history without wrong "Interrupted"; rooms selectable with the keyboard (room list); accessibility (roles, labels, keyboard menu).
+- **Interface**: unsaved changes also reported when closing the pop-up or switching robots; Schedules read-only for non-admins; readable error messages; sensor units respected; user wear threshold used everywhere (for an admin; default threshold otherwise); history without wrong "Interrupted"; rooms selectable with the keyboard (room list); accessibility (roles, labels, keyboard menu).
 - **Server**: safer switch from Dreame Vacuum (resume kept after a partial failure, no double run, aliases and Assist exposure kept, only user-disabled entities stay disabled); sidebar panel removed when there is no device left; Assist: room names containing "and", sentences removed without a device; notifications separated by type; inactive leftovers of the paid card removed.
-- **Translations**: setup wizard translated into German, Spanish, Italian and Dutch; German formal, Spanish informal; unused keys removed.
+- **Translations**: setup wizard translated into German, Spanish, Italian and Dutch; German formal, Spanish interface informal; unused keys removed.
 - **Quality**: Home Assistant 2026.10 minimum (tested version); interface tests (Vitest), interface ↔ server contract test, static analysis (ruff), tests on the minimum HA version in CI, full check script, read-only post-update check, English README screenshots.
 
 ## 1.0.0 — 2026-12-06

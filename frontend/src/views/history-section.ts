@@ -7,7 +7,7 @@ import { errorText, fetchHistoryMap, roomNamesFor } from "../api";
 import type { StringKey } from "../i18n";
 import { MapModel } from "../map/model";
 import { formatDateTime } from "./format";
-import { historyEntries, type HistoryEntry } from "./history-data";
+import { historyEntries, translatedStatus, type HistoryEntry } from "./history-data";
 import { DEFAULT_MAP_STATE, SectionBase, type MapState } from "./section";
 import { sectionStyles } from "./styles";
 import { onActivateKey } from "./widgets";
@@ -51,7 +51,7 @@ export class DcHistorySection extends SectionBase {
   private _status(raw: string): string {
     const key = STATUS_KEYS[raw.toLowerCase().replace(/\s+/g, "_")];
     // Statut inconnu de l'interface : libellé traduit, valeur du robot entre parenthèses.
-    return key ? this.t(key) : raw ? this.t("hist_other", { status: raw }) : "";
+    return key ? this.t(key) : raw ? (translatedStatus(this.hass, this.device, raw) ?? this.t("hist_other", { status: raw })) : "";
   }
 
   private _date(ts: number): string {

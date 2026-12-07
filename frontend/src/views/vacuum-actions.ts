@@ -41,6 +41,9 @@ export const vacuumActions = (vac?: HassEntity): VacuumActions => {
   };
 };
 
+/** Une tâche est en cours (nettoyage, ou en pause) : une nouvelle commande la remplacerait. */
+export const replacesTask = (vac?: HassEntity): boolean => vac?.state === "cleaning" || vac?.attributes.started === true;
+
 /**
  * Une tâche peut-elle reprendre ? En pause : oui. En erreur : seulement si une tâche était
  * en cours (attribut `started`) — une erreur à la base (avertissement, robot coincé avant de

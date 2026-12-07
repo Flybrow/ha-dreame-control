@@ -7,6 +7,7 @@ import {
   buildConfig,
   defaultScheduleName,
   editableName,
+  scheduleRobotName,
   hasLegacyFloor,
   schedulesOnFloor,
   hasLegacyWait,
@@ -388,6 +389,15 @@ describe("nom par défaut d'une programmation", () => {
     // Nom par défaut d'une autre heure : c'est un choix de l'utilisateur (gardé).
     expect(editableName({ ...newSchedule(), name: "Robot 09:00", time: "10:00" }, "Robot")).toBe("Robot 09:00");
   });
+  it("plusieurs robots : nom de l'appareil ; l'ancien nom générique suit aussi l'heure", () => {
+    expect(scheduleRobotName({ name: "Robot cuisine" }, "Aspirateur")).toBe("Robot cuisine");
+    expect(scheduleRobotName({ name: "  " }, "Aspirateur")).toBe("Aspirateur");
+    expect(scheduleRobotName(undefined, "Aspirateur")).toBe("Aspirateur");
+    const names = ["Robot cuisine", "Aspirateur"];
+    expect(editableName({ ...newSchedule(), name: "Aspirateur 10:00", time: "10:00" }, names)).toBe("");
+    expect(editableName({ ...newSchedule(), name: "Robot cuisine 10:00", time: "10:00" }, names)).toBe("");
+    expect(editableName({ ...newSchedule(), name: "Robot étage 10:00", time: "10:00" }, names)).toBe("Robot étage 10:00");
+  });
 });
 
 describe("schedulesOnFloor", () => {
@@ -399,5 +409,18 @@ describe("schedulesOnFloor", () => {
       { name: "d" },
     ];
     expect(schedulesOnFloor(items, 3).map((i) => i.name)).toEqual(["a"]);
+  });
+});
+
+describe("alias « dc: » en double", () => {
+  it("action ou condition dupliquée dans HA : programmation « avancée » (jamais réécrite)", () => {
+    const base = buildConfig({ ...rooms(3), presence: "skip" }, targets, "id1", "R") as Record<string, any>;
+    expect(parseConfig(base)).toBeDefined();
+    const clean = base.actions.find((a: any) => a.alias === "dc:clean");
+    // Le bouton « Dupliquer » de HA copie aussi l'alias : deux nettoyages enchaînés.
+    const twoCleans = { ...base, actions: [...base.actions, { ...clean, data: { ...clean.data, segments: [1] } }] };
+    expect(parseConfig(twoCleans)).toBeUndefined();
+    const away = base.conditions.find((c: any) => c.alias === "dc:away");
+    expect(parseConfig({ ...base, conditions: [...base.conditions, { ...away }] })).toBeUndefined();
   });
 });

@@ -316,3 +316,34 @@ describe("correction rejouable après la bascule", () => {
   });
 
 });
+
+describe("migrateConfig : déclencheurs d'événements dreame_vacuum_*", () => {
+  const onEvent = (trigger: Record<string, unknown>): { id: string; alias: string; triggers: Array<Record<string, any>> } => ({ id: "fin", alias: "Fin de nettoyage", triggers: [{ trigger: "event", ...trigger }] });
+
+  it("événement du robot (ou sans filtre) réécrit en dreame_control_*", () => {
+    const a = migrateConfig(onEvent({ event_type: "dreame_vacuum_task_status", event_data: { entity_id: "vacuum.robot" } }), ctx());
+    expect(a.changed).toBe(true);
+    expect(a.manual).toBe(false);
+    expect(a.config.triggers[0]).toEqual({ trigger: "event", event_type: "dreame_control_task_status", event_data: { entity_id: "vacuum.robot" } });
+    const b = migrateConfig(onEvent({ event_type: ["dreame_vacuum_error", "other_event"] }), ctx());
+    expect(b.config.triggers[0].event_type).toEqual(["dreame_control_error", "other_event"]);
+    expect(b.manual).toBe(false);
+  });
+
+  it("autre robot, filtre par modèle ou événement inconnu : à corriger à la main", () => {
+    for (const trigger of [
+      { event_type: "dreame_vacuum_task_status", event_data: { entity_id: "vacuum.autre" } },
+      { event_type: "dreame_vacuum_task_status", event_data: { entity_id: "{{ x }}" } },
+      { event_type: "dreame_vacuum_inconnu" },
+    ]) {
+      const r = migrateConfig(onEvent(trigger), ctx());
+      expect(r.manual, JSON.stringify(trigger)).toBe(true);
+      expect(r.changed).toBe(false);
+    }
+  });
+
+  it("événements sans rapport : intacts", () => {
+    const r = migrateConfig(onEvent({ event_type: "dreame_control_task_status" }), ctx());
+    expect(r).toMatchObject({ changed: false, manual: false });
+  });
+});

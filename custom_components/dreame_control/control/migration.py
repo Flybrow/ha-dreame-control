@@ -103,6 +103,13 @@ def _customizations(hass: HomeAssistant, plan: dict[str, Any]) -> dict[str, Any]
                 # Dreame Vacuum l'était (config_entry, integration, device…) ne doit pas le rester.
                 "hidden_by": old.hidden_by.value if old.hidden_by is er.RegistryEntryHider.USER else None,
                 "disabled_by": old.disabled_by.value if old.disabled_by is er.RegistryEntryDisabler.USER else None,
+                # Activée sous Dreame Vacuum (ex. capteur désactivé par défaut que l'utilisateur
+                # avait activé) : l'entité Dreame Control désactivée par défaut est réactivée.
+                "enabled": old.disabled_by is None,
+                # « Afficher comme » (classe choisie par l'utilisateur, distincte de celle de
+                # l'intégration) et catégories.
+                "device_class": old.device_class,
+                "categories": dict(old.categories),
                 # Alias vocaux et options (exposition à Assist, unités, précision…).
                 "aliases": [None if a is _COMPUTED_NAME else a for a in old.aliases],
                 "options": {domain: dict(values) for domain, values in old.options.items()},
@@ -125,7 +132,7 @@ def _changes(custom: dict[str, Any]) -> dict[str, Any]:
 
     Les options d'entité ne passent pas par là (mise à jour à part, domaine par domaine).
     """
-    changes = {k: v for k, v in custom.items() if v not in (None, [], {}) and k != "options"}
+    changes = {k: v for k, v in custom.items() if v not in (None, [], {}) and k not in ("options", "enabled")}
     if "labels" in changes:
         changes["labels"] = set(changes["labels"])
     if "hidden_by" in changes:
@@ -152,9 +159,14 @@ def _apply(hass: HomeAssistant, entry_id: str, pending: dict[str, Any]) -> tuple
         custom = pending["custom"]["entities"].get(item["to"], {})
         try:
             current = registry.async_get(item["to"])
-            if current is None or current.config_entry_id != entry_id:
-                registry.async_update_entity(item["from"], new_entity_id=item["to"], **_changes(custom))
-            elif changes := _changes(custom):
+            renamed = current is not None and current.config_entry_id == entry_id
+            target = current if renamed else registry.async_get(item["from"])
+            changes = _changes(custom)
+            if custom.get("enabled") and target and target.disabled_by is er.RegistryEntryDisabler.INTEGRATION:
+                changes["disabled_by"] = None
+            if not renamed:
+                registry.async_update_entity(item["from"], new_entity_id=item["to"], **changes)
+            elif changes:
                 # Reprise : déjà renommée, mais ses personnalisations ou options avaient pu
                 # échouer ; on les réapplique (mêmes valeurs : sans effet si déjà en place).
                 registry.async_update_entity(item["to"], **changes)

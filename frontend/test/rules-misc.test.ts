@@ -4,9 +4,24 @@ import { describe, expect, it } from "vitest";
 import type { HassEntity, HomeAssistant } from "../src/ha-types";
 import { serverTimeZoneHint } from "../src/views/format";
 import { readFileSync } from "node:fs";
-import { canResume, vacuumActions } from "../src/views/vacuum-actions";
+import { canResume, replacesTask, vacuumActions } from "../src/views/vacuum-actions";
 
 const vac = (state: string, attributes: Record<string, unknown> = {}) => ({ entity_id: "vacuum.r", state, attributes }) as unknown as HassEntity;
+
+describe("replacesTask (appui long pendant une tâche : confirmation)", () => {
+  it("nettoyage en cours ou tâche en pause : remplacée", () => {
+    expect(replacesTask(vac("cleaning"))).toBe(true);
+    expect(replacesTask(vac("paused", { started: true }))).toBe(true);
+  });
+  it("à la base, sans tâche : rien à remplacer", () => {
+    expect(replacesTask(vac("docked", { started: false }))).toBe(false);
+    expect(replacesTask(undefined)).toBe(false);
+  });
+  it("branchée sur les actions de l'appui long", () => {
+    const src = readFileSync(new URL("../src/views/view-base.ts", import.meta.url), "utf8");
+    expect(src).toMatch(/replacesTask\(vac\) && !confirm\(this\._t\("replace_task_confirm"\)\)/);
+  });
+});
 
 describe("canResume", () => {
   it("en pause : reprend", () => expect(canResume(vac("paused"))).toBe(true));

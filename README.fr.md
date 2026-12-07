@@ -149,8 +149,8 @@ si vous n'en avez plus l'usage.
   Restaurer une version d'un autre étage sélectionne cet étage pour le
   sauvegarder : si la restauration n'aboutit pas, l'étage d'avant est
   resélectionné. Une
-  version de récupération est restaurée d'après son fichier : si la liste a
-  changé depuis son affichage, la restauration est refusée.
+  version de récupération est restaurée d'après son fichier : si cette version
+  n'existe plus, la restauration est refusée.
 - **Commandes vocales** : seules les pièces de la carte sélectionnée sont
   reconnues, par leur nom (jusqu'à 3 par phrase) ; une phrase sans pièce connue
   (« nettoie la vaisselle ») est laissée aux autres intentions. « Lance / arrête l'aspirateur » et « renvoie-le à la base » ne
@@ -164,7 +164,9 @@ si vous n'en avez plus l'usage.
   automatisations qui visent ce robot sont réécrites en `dreame_control.*` ;
   celles qui désignent l'appareil ou une entité par son identifiant interne
   (déclencheurs et actions « appareil ») sont listées pour être corrigées à la
-  main. Si la correction des automatisations est interrompue (onglet fermé),
+  main ; les déclencheurs sur les événements `dreame_vacuum_*` de ce robot
+  deviennent `dreame_control_*`. Si la correction des automatisations est
+  interrompue (onglet fermé),
   elle peut être relancée depuis le même navigateur.
 - **Mise à jour depuis la bêta 0.9** : les programmations de la bêta ne sont
   pas reprises automatiquement ; une notification les liste une fois, pour les
@@ -213,7 +215,8 @@ si vous n'en avez plus l'usage.
   Le CI fait de même, plus hassfest et la validation HACS, avec les tests Python sur la version minimale annoncée
   (2026.10) et sur la plus récente que l'outil de test de Home Assistant
   propose (il suit HA avec retard), charge l'intégration avec la **dernière**
-  version publiée de Home Assistant (`scripts/import_check.py`), et vérifie que
+  version publiée de Home Assistant (`scripts/import_check.py`, qui échoue si pip n'a pas pu installer cette
+  dernière version), et vérifie que
   le code amont généré correspond au script de synchro ; il tourne aussi chaque
   semaine sans nouveau commit. Un test de contrat vérifie que
   chaque commande et action appelée par l'interface existe côté serveur.
@@ -225,7 +228,9 @@ si vous n'en avez plus l'usage.
 - `scripts/smoke_ha.py` : contrôle **en lecture seule** d'un Home Assistant
   après une mise à jour (carte, étage, conditions et dernières traces des
   programmations, journal) ; l'abonnement à la carte demande une carte au
-  robot ; `HA_INSECURE=1` pour un certificat auto-signé.
+  robot ; `HA_INSECURE=1` pour un certificat auto-signé. Jeton d'un compte
+  **administrateur** requis : une lecture refusée est signalée comme problème.
+  Les messages de Dreame Vacuum (s'il est installé) ne sont pas comptés.
 
 ## Crédits
 

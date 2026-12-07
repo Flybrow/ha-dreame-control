@@ -56,7 +56,7 @@ export const renderEntityControl = (
       if (options.length <= MAX_SEGMENTS) {
         return html`<div class="row">
           <span class="row-label">${label}</span>
-          <div class="segmented">
+          <div class="segmented" role="group" aria-label=${label}>
             ${options.map(
               (o) =>
                 html`<button class=${obj.state === o ? "on" : ""} aria-pressed=${obj.state === o ? "true" : "false"} @click=${() => pick(o)}>
@@ -69,6 +69,11 @@ export const renderEntityControl = (
       return html`<div class="item">
         <div class="grow title">${label}</div>
         <select aria-label=${label} @change=${(e: Event) => revertOnError(e, obj.state, pick((e.target as HTMLSelectElement).value))}>
+          ${
+            // État inconnu ou hors des options : sans option vide, la première paraîtrait
+            // choisie et la sélectionner ne changerait rien.
+            options.includes(obj.state) ? nothing : html`<option value="" disabled selected>—</option>`
+          }
           ${options.map((o) => html`<option value=${o} ?selected=${obj.state === o}>${format(hass, obj, o)}</option>`)}
         </select>
       </div>`;

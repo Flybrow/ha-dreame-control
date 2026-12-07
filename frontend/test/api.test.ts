@@ -57,6 +57,8 @@ describe("errorText", () => {
 
   it("codes connus traduits quand hass est fourni", () => {
     expect(errorText({ code: "offline", message: "The robot is offline" }, hass)).toBe(fr.error_offline);
+    // Carte pas encore chargée (démarrage de HA) : édition refusée par le serveur.
+    expect(errorText({ code: "map_unavailable", message: "Map not loaded" }, hass)).toBe(fr.error_map_unavailable);
   });
 
   it("écriture partielle : phrase traduite ET détail du serveur (ce qui est déjà appliqué)", () => {

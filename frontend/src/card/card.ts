@@ -103,7 +103,7 @@ export class DreameControlCard extends LitElement {
           : nothing}
         <dc-vacuum-view
           id="robot-panel"
-          role="tabpanel"
+          role=${selector ? "tabpanel" : nothing}
           .hass=${this.hass}
           .device=${device}
           .variant=${variant}

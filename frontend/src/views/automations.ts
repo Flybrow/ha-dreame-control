@@ -5,7 +5,7 @@
 // Toute automatisation qui ne suit pas ce modèle (modifiée dans HA, créée à la
 // main) est « avancée » : listée, activable et lançable, modifiable dans HA.
 
-import { isAdmin, type DeviceInfo } from "../api";
+import { DOMAIN, isAdmin, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 
 export const LABEL_NAME = "Dreame Control";
@@ -73,15 +73,23 @@ export const needsResave = (
   knownFloors?: readonly number[],
 ): boolean => !!item.simple && (hasLegacyFloor(item.simple, live, knownFloors) || hasLegacyWait(item.config));
 
-/** Nom donné à une programmation sans nom (« Aspirateur 10:00 »). */
+/** Nom donné à une programmation sans nom (« Robot cuisine 10:00 »). */
 export const defaultScheduleName = (robotName: string, time: string) => `${robotName} ${time}`;
 
 /**
- * Nom à proposer dans l'éditeur : vide si c'est le nom par défaut de son heure, pour qu'il
- * suive l'heure au prochain enregistrement (sinon « 11:00 · Aspirateur 10:00 »).
+ * Nom du robot pour le nom par défaut : celui de l'appareil (plusieurs robots ne donnent
+ * plus des automatisations toutes nommées « Aspirateur 10:00 »), sinon le nom générique.
  */
-export const editableName = (s: SimpleSchedule, robotName: string): string =>
-  s.name === defaultScheduleName(robotName, s.time) ? "" : s.name;
+export const scheduleRobotName = (device: { name?: string } | undefined, fallback: string): string =>
+  device?.name?.trim() || fallback;
+
+/**
+ * Nom à proposer dans l'éditeur : vide si c'est le nom par défaut de son heure (nom du robot
+ * ou ancien nom générique), pour qu'il suive l'heure au prochain enregistrement (sinon
+ * « 11:00 · Aspirateur 10:00 »).
+ */
+export const editableName = (s: SimpleSchedule, robotNames: string | readonly string[]): string =>
+  ([] as string[]).concat(robotNames).some((n) => s.name === defaultScheduleName(n, s.time)) ? "" : s.name;
 
 /** Programmations (pièces ou zones) liées à un étage : elles ne partiront plus s'il est supprimé. */
 export const schedulesOnFloor = <A extends { simple?: SimpleSchedule }>(items: readonly A[], floorId: number): A[] =>
@@ -304,6 +312,10 @@ export const parseConfig = (config: Record<string, any>): SimpleSchedule | undef
   const tr = triggers[0];
   if ((tr.trigger ?? tr.platform) !== "time" || typeof tr.at !== "string" || !/^\d{2}:\d{2}(:\d{2})?$/.test(tr.at)) return undefined;
   if (config.alias != null && typeof config.alias !== "string") return undefined;
+  // Un alias « dc: » en double (action dupliquée dans l'éditeur de HA, qui copie l'alias) :
+  // l'éditeur simple n'en relirait qu'un et l'enregistrement supprimerait l'autre.
+  const aliases = [...conditions, ...actions].map((x) => x.alias).filter((a) => typeof a === "string" && a.startsWith("dc:"));
+  if (new Set(aliases).size !== aliases.length) return undefined;
 
   const s = newSchedule();
   s.name = config.alias ?? "";
@@ -384,8 +396,39 @@ export const timeoutHours = (timeout: unknown): number | undefined => {
   return Number.isInteger(hours) && hours >= 1 ? hours : undefined;
 };
 
+const sortAutomations = (list: RobotAutomation[]) =>
+  list.sort((a, b) => (a.simple?.time ?? "99").localeCompare(b.simple?.time ?? "99") || a.name.localeCompare(b.name));
+
+/**
+ * Non-administrateur : `automation/config` et l'API du fichier lui sont refusés par HA. Le
+ * serveur de Dreame Control lui donne (en lecture seule) la configuration des seules
+ * automatisations liées au robot : heure, résumé, prochaine exécution et protection d'étage
+ * de « Lancer maintenant » restent justes. Rien n'est modifiable pour lui.
+ */
+const listRobotAutomationsReadOnly = async (hass: HomeAssistant, device: DeviceInfo): Promise<RobotAutomation[]> => {
+  const { automations } = await hass.callWS<{
+    automations: Array<{ entity_id: string; id?: string | null; name?: string; config?: Record<string, any> | null }>;
+  }>({ type: `${DOMAIN}/schedules/list`, entry_id: device.entry_id });
+  return sortAutomations(
+    automations.map((a) => {
+      const state = hass.states[a.entity_id];
+      const config = a.config ?? undefined;
+      return {
+        entityId: a.entity_id,
+        id: config?.id ?? a.id ?? state?.attributes.id,
+        name: state?.attributes.friendly_name ?? a.name ?? config?.alias ?? a.entity_id,
+        enabled: state?.state === "on",
+        lastTriggered: state?.attributes.last_triggered ?? undefined,
+        config,
+        simple: config?.id ? parseConfig(config) : undefined,
+      };
+    }),
+  );
+};
+
 /** Toutes les automatisations liées au robot (appareils Dreame Control et Dreame Vacuum). */
 export const listRobotAutomations = async (hass: HomeAssistant, device: DeviceInfo): Promise<RobotAutomation[]> => {
+  if (!isAdmin(hass)) return listRobotAutomationsReadOnly(hass, device);
   // Requêtes lancées en parallèle (une par appareil, puis une par automatisation).
   const related = await Promise.all(
     (device.device_ids ?? []).map((deviceId) =>
@@ -394,9 +437,6 @@ export const listRobotAutomations = async (hass: HomeAssistant, device: DeviceIn
   );
   const ids = [...new Set(related.flatMap((r) => r.automation ?? []))];
   const sources = await Promise.all(ids.map((entityId) => readAutomationSource(hass, entityId)));
-  // Non-administrateur : le fichier n'est jamais lu (API réservée), et rien n'est modifiable
-  // pour lui ; la forme simple sert alors seulement à l'affichage.
-  const admin = isAdmin(hass);
   const result: RobotAutomation[] = ids.map((entityId, i) => {
     const state = hass.states[entityId];
     const { config, fromFile } = sources[i];
@@ -409,10 +449,10 @@ export const listRobotAutomations = async (hass: HomeAssistant, device: DeviceIn
       config,
       // Sans id (automatisation YAML), ou absente du fichier de l'éditeur (paquet YAML avec id) :
       // l'éditeur simple créerait un doublon dans automations.yaml. Modifiable dans HA seulement.
-      simple: config?.id && (fromFile || !admin) ? parseConfig(config) : undefined,
+      simple: config?.id && fromFile ? parseConfig(config) : undefined,
     };
   });
-  return result.sort((a, b) => (a.simple?.time ?? "99").localeCompare(b.simple?.time ?? "99") || a.name.localeCompare(b.name));
+  return sortAutomations(result);
 };
 
 /**

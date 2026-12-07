@@ -13,6 +13,7 @@ import {
   defaultScheduleName,
   deleteAutomation,
   editableName,
+  scheduleRobotName,
   listRobotAutomations,
   mergeConfig,
   isValidTime,
@@ -36,7 +37,7 @@ import { DEFAULT_ZONE_SIZE, MAX_ZONES } from "./clean-section";
 import { serverTimeZoneHint } from "./format";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
 import { sectionStyles } from "./styles";
-import { renderChoice, renderRepeats, renderSwitch } from "./widgets";
+import { renderChoice, renderRepeats, renderRoomButtons, renderSwitch } from "./widgets";
 
 const EMPTY_SHAPES: Shape[] = [];
 
@@ -96,10 +97,17 @@ export class DcSchedulesSection extends SectionBase {
   }
 
 
+  private _reloadSeq = 0;
+
   private async _reload(): Promise<void> {
+    // Plusieurs relectures peuvent se croiser (enregistrement puis bascule) : seule la
+    // dernière compte, une réponse plus ancienne n'écrase pas la liste.
+    const seq = ++this._reloadSeq;
     try {
-      this._items = await listRobotAutomations(this.hass!, this.device!);
+      const items = await listRobotAutomations(this.hass!, this.device!);
+      if (seq === this._reloadSeq) this._items = items;
     } catch (err) {
+      if (seq !== this._reloadSeq) return;
       this._items = [];
       this._message = { text: this.t("error_prefix", { error: errorText(err, this.hass) }), error: true };
     }
@@ -159,7 +167,7 @@ export class DcSchedulesSection extends SectionBase {
     this._message = undefined;
     // Nom par défaut (« Aspirateur 10:00 ») non repris : il suivra l'heure à l'enregistrement.
     const schedule = item?.simple
-      ? { ...item.simple, name: editableName(item.simple, this.t("robot_name")), days: [...item.simple.days] }
+      ? { ...item.simple, name: editableName(item.simple, [scheduleRobotName(this.device, this.t("robot_name")), this.t("robot_name")]), days: [...item.simple.days] }
       : newSchedule();
     this._draft = { schedule, source: item, id: item?.id ?? newAutomationId() };
     this._changed = false;
@@ -224,7 +232,7 @@ export class DcSchedulesSection extends SectionBase {
           mapId: draft.schedule.mode === "all" ? null : (this.model?.floorId ?? draft.schedule.mapId),
         };
     const id = draft.id;
-    const built = buildConfig(schedule, targetsOf(this.device, vacuum), id, defaultScheduleName(this.t("robot_name"), schedule.time));
+    const built = buildConfig(schedule, targetsOf(this.device, vacuum), id, defaultScheduleName(scheduleRobotName(this.device, this.t("robot_name")), schedule.time));
     // Une programmation existante garde ce qui a été ajouté ou modifié dans l'éditeur de HA.
     const config = mergeConfig(draft.source?.config, built);
     let warning: string | undefined;
@@ -397,7 +405,10 @@ export class DcSchedulesSection extends SectionBase {
             d.mode,
             (mode) => this._patch({ mode }),
           )}
-      ${d.mode === "rooms" && !locked ? html`<div class="hint">${this._rooms.size ? this.t("rooms_selected", { count: this._rooms.size }) : this.t("select_rooms")}</div>` : nothing}
+      ${d.mode === "rooms" && !locked
+        ? html`<div class="hint">${this._rooms.size ? this.t("rooms_selected", { count: this._rooms.size }) : this.t("select_rooms")}</div>
+            ${renderRoomButtons(this.model?.rooms ?? [], this._rooms, this.t("mode_rooms"), (detail) => this.onMapTap(detail))}`
+        : nothing}
       ${d.mode === "zone" && !locked
         ? html`<button class="btn outline" ?disabled=${this._zones.length >= MAX_ZONES} @click=${this._addZone}>${icon(mdiPlus, 18)} ${this.t("add_zone")}</button>`
         : nothing}

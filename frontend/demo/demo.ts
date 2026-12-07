@@ -145,7 +145,11 @@ const hass: HomeAssistant = {
     }
   },
   callService: async () => undefined,
-  callApi: async <T,>() => undefined as T,
+  // Lecture REST du fichier des automatisations (chemin administrateur de l'interface).
+  callApi: async <T,>(_method: string, path: string) => {
+    const id = decodeURIComponent(path.replace(/^config\/automation\/config\//, ""));
+    return Object.values(automations).find((c) => c.id === id) as T;
+  },
   formatEntityState: (obj, state) => LABELS[state ?? obj.state] ?? state ?? obj.state,
 };
 

@@ -9,8 +9,10 @@ import { localize, type StringKey } from "../i18n";
 import type { MapModel, Polygon } from "../map/model";
 import {
   buildConfig,
+  defaultScheduleName,
   knownFloorsOf,
   listRobotAutomations,
+  scheduleRobotName,
   mergeConfig,
   newAutomationId,
   notifySchedulesChanged,
@@ -203,7 +205,7 @@ export class DcBackupCard extends LitElement {
           skipped++;
           continue;
         }
-        const built = buildConfig(step.schedule, targets, step.id, `${this._t("robot_name")} ${step.schedule.time}`);
+        const built = buildConfig(step.schedule, targets, step.id, defaultScheduleName(scheduleRobotName(this.device, this._t("robot_name")), step.schedule.time));
         const config = mergeConfig(step.current?.config, built);
         const warning = await saveAutomation(this.hass, config, () => this.hass);
         if (warning) warnings.push(warning);

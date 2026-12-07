@@ -173,9 +173,18 @@ export const afterRenderFailure = (
   return after < before ? "retry" : "give-up";
 };
 
-/** La carte affichée dépasse le budget courant : à reconstruire (plus petite) pour être dessinée. */
-export const exceedsCanvasBudget = (model: { scale: number; bounds: { w: number; h: number } }): boolean =>
-  model.scale > scaleForBudget(model.bounds.w, model.bounds.h, canvasBudget);
+/** Délai avant un nouvel essai du seul calque de sélection quand le budget est au plancher. */
+export const SELECTION_RETRY_MS = 30_000;
+
+/**
+ * Décision après un échec, selon ce qui a échoué. La carte dessinée n'est jamais
+ * abandonnée pour le seul calque de sélection (« Impossible de dessiner la carte » sur
+ * une carte visible) : ce calque est vidé et retenté plus tard (« selection-later »).
+ */
+export const renderFailureAction = (
+  mapFailed: boolean,
+  decision: "rebuild" | "retry" | "give-up",
+): "rebuild" | "retry" | "give-up" | "selection-later" => (!mapFailed && decision === "give-up" ? "selection-later" : decision);
 
 export const PX_WALL = 255;
 export const PX_FLOOR = 254;
@@ -184,11 +193,33 @@ export const PX_UNKNOWN = 252;
 export const PX_OBSTACLE_WALL = 251;
 export const PX_CARPET = 512;
 
-/** Numéro de pièce porté par un type de case, sinon 0. */
+/**
+ * Numéro de pièce porté par un type de case, sinon 0. Les murs d'une pièce (100 + n)
+ * appartiennent à la pièce pour un appui (`roomAt`), mais sont dessinés comme des murs.
+ */
 export const roomOfPixel = (type: number): number => {
   if (type >= 1 && type < 100) return type;
   if (type > 100 && type < 200) return type - 100;
   return 0;
+};
+
+/**
+ * Rôle d'un type de case au dessin (carte normale, pas la carte Wi-Fi), comme le rendu
+ * de l'amont (`DreameVacuumMapRenderer`) :
+ * - 1 à 99 : sol d'une pièce ;
+ * - 101 à 199 : mur rattaché à une pièce (100 + n), couleur de mur ;
+ * - 201 à 231 : bord de pièce (200 + n) non dessiné ;
+ * - 255 / 251 : murs ; 254 / 253 / 252 et autres codes < 250 : sol ; 512 : tapis.
+ */
+export type PixelKind = "room" | "wall" | "floor" | "carpet" | "none";
+export const pixelKind = (type: number): PixelKind => {
+  if (type >= 1 && type < 100) return "room";
+  if (type > 100 && type < 200) return "wall";
+  if (type > 200 && type < 232) return "none";
+  if (type === PX_WALL || type === PX_OBSTACLE_WALL) return "wall";
+  if (type === PX_CARPET) return "carpet";
+  if (type === PX_FLOOR || type === PX_NEW_SEGMENT || type === PX_UNKNOWN) return "floor";
+  return type > 0 && type < 250 ? "floor" : "none";
 };
 
 /**

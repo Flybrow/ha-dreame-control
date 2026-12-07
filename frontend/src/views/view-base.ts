@@ -29,7 +29,7 @@ import type { DcMapView, MapHoldDetail, MapTapDetail, RoomStates } from "../map/
 import "../map/map-view";
 import { MapModel, type Obstacle } from "../map/model";
 import { isOpenObstacle, obstacleView, type ObstacleView } from "../map/obstacle-rules";
-import { readPalette, type Palette } from "../map/palette";
+import { readPalette, themePaletteKey, type Palette, type SelectedTheme } from "../map/palette";
 import { SmallerPreview } from "../map/smaller-preview";
 import type { Shape } from "../map/shapes";
 import "./clean-section";
@@ -39,7 +39,7 @@ import "./history-section";
 import "./maintenance-section";
 import { obstacleName } from "./obstacles";
 import { ProgressTracker, type CleaningProgress } from "./progress";
-import { isAvailable } from "./vacuum-actions";
+import { isAvailable, replacesTask } from "./vacuum-actions";
 import "./schedules-section";
 import { DEFAULT_MAP_STATE, type MapState, type SectionBase } from "./section";
 import { SECTIONS, type Section } from "./sections";
@@ -157,8 +157,8 @@ export abstract class ViewBase extends LitElement {
     else if (changed.has("hass") && !this._unsub && this._retryTimer === undefined) this._subscribe();
     if (changed.has("hass") && this.hass) {
       const themes = this.hass.themes as { darkMode?: boolean; theme?: string } | undefined;
-      const selected = (this.hass as { selectedTheme?: { theme?: string; dark?: boolean } }).selectedTheme;
-      const key = `${themes?.darkMode}:${themes?.theme}:${selected?.theme}:${selected?.dark}`;
+      const selected = (this.hass as { selectedTheme?: SelectedTheme }).selectedTheme;
+      const key = themePaletteKey(themes, selected);
       if (key !== this._themeKey) {
         this._themeKey = key;
         this._palette = readPalette(this, !!this.hass.themes?.darkMode);
@@ -256,6 +256,8 @@ export abstract class ViewBase extends LitElement {
     if (!hold || !vac || !this.hass) return;
     const [x, y] = hold.mm;
     const done = (p: Promise<unknown>) => p.catch(() => undefined);
+    // Nettoyer la pièce, aller ici, nettoyer autour : remplacent la tâche en cours.
+    if ((kind === "clean" || kind === "goto" || kind === "spot") && replacesTask(vac) && !confirm(this._t("replace_task_confirm"))) return;
     switch (kind) {
       case "clean":
         done(callDreame(this.hass, "vacuum_clean_segment", vac.entity_id, { segments: [hold.room] }));

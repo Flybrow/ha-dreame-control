@@ -8,9 +8,21 @@ import { guard } from "lit/directives/guard.js";
 import { LitElement, css, html, nothing, svg } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import { rescaleView } from "./view-transform";
-import { afterRenderFailure, currentCanvasBudget, isCleaningPath, MapModel, noteRenderSuccess, reduceCanvasBudget, type Polygon, type Pose } from "./model";
+import {
+  afterRenderFailure,
+  currentCanvasBudget,
+  isCleaningPath,
+  MapModel,
+  noteRenderSuccess,
+  reduceCanvasBudget,
+  renderFailureAction,
+  SELECTION_RETRY_MS,
+  type Polygon,
+  type Pose,
+} from "./model";
 import type { Palette } from "./palette";
 import { canvasPadding, renderMap, renderSelection } from "./renderer";
+import { dragsMap } from "./gestures";
 import { displayRotation } from "./screen-vector";
 import { robotIcon, chargerIcon, routerIcon } from "./markers";
 import { moveHandle, translate, type Shape } from "./shapes";
@@ -108,6 +120,8 @@ export class DcMapView extends LitElement {
   private _holdTimer?: number;
   /** Heure du dernier appui long (évite le doublon avec le menu contextuel tactile). */
   private _held = 0;
+  /** Doigt de l'appui long en cours (menu ouvert) : il ne fait plus glisser la carte. */
+  private _holdPointer?: number;
   private _touch?: { mid: { x: number; y: number }; dist: number };
   private _located = false;
 
@@ -130,6 +144,9 @@ export class DcMapView extends LitElement {
   private _selectionKey = "";
   /** Nouvel essai programmé après un canvas refusé. */
   private _retryTimer?: number;
+  /** Calque de sélection seul refusé, budget au plancher : pas d'essai avant ce moment. */
+  private _selectionRetryAt = 0;
+  private _selectionTimer?: number;
   /** Centre de la place disponible au dernier cadrage (pour garder la zone regardée). */
   private _viewCenter?: { x: number; y: number };
   /** Carte qui n'a pas pu être dessinée, même à sa plus petite taille (plus d'essai). */
@@ -174,6 +191,9 @@ export class DcMapView extends LitElement {
     window.clearTimeout(this._holdTimer);
     window.clearTimeout(this._retryTimer);
     this._retryTimer = undefined;
+    window.clearTimeout(this._selectionTimer);
+    this._selectionTimer = undefined;
+    this._selectionRetryAt = 0;
     window.clearTimeout(this._tiltTimer);
     this._tilting = false;
     this._pointers.clear();
@@ -364,6 +384,7 @@ export class DcMapView extends LitElement {
     const p = this._local(ev);
     this._pointers.set(ev.pointerId, p);
     window.clearTimeout(this._holdTimer);
+    this._holdPointer = undefined;
     if (this._pointers.size === 1) {
       this._tapStart = { ...p, t: Date.now() };
       const rect = this.getBoundingClientRect();
@@ -373,6 +394,7 @@ export class DcMapView extends LitElement {
         if (!this._tapStart) return;
         this._tapStart = undefined;
         this._held = Date.now();
+        this._holdPointer = ev.pointerId;
         this._hold(p, screen);
       }, HOLD_MS);
     } else if (this._pointers.size === 2) {
@@ -393,6 +415,10 @@ export class DcMapView extends LitElement {
     if (this._tapOnly(ev)) {
       this._pointers.set(ev.pointerId, p);
       if (!this._tapStart && this.cooperative && !this.locked && this._pointers.size === 1) this._showHint(this.hintTouch);
+      return;
+    }
+    if (!dragsMap(this._holdPointer, ev.pointerId, this._pointers.size)) {
+      this._pointers.set(ev.pointerId, p);
       return;
     }
     this._gesture = true;
@@ -443,6 +469,7 @@ export class DcMapView extends LitElement {
     if (!this._pointers.has(ev.pointerId)) return; // déjà relâché (lostpointercapture après pointerup)
     window.clearTimeout(this._holdTimer);
     this._pointers.delete(ev.pointerId);
+    if (this._holdPointer === ev.pointerId) this._holdPointer = undefined;
     if (this._pointers.size === 0) this._gesture = false;
     // Trois doigts puis deux : écart de référence recalculé, sinon le zoom saute.
     if (this._pointers.size === 2) {
@@ -737,6 +764,9 @@ export class DcMapView extends LitElement {
   }
 
   protected updated(): void {
+    // Retirée de la page : canvas libérés au départ, ne pas les réallouer hors page (un
+    // changement de propriété du parent relancerait tout le dessin).
+    if (!this.isConnected) return;
     if (!this.model || !this.palette || !this._canvas) return;
     const relief = this.tilted ? WALL_RELIEF_MM / this.model.grid : 0;
     // La carte n'est redessinée que si les cases, les couleurs, le thème ou la vue changent ;
@@ -754,27 +784,41 @@ export class DcMapView extends LitElement {
     // la carte ne peut pas être dessinée plus petite (message affiché).
     if (this._retryTimer !== undefined || this._renderGaveUp === this.model) return;
     // Clés mémorisées seulement après un rendu réussi : la carte n'est jamais laissée blanche.
-    let failed = false;
+    let mapFailed = false;
+    let selectionFailed = false;
     let drew = false;
     if (key !== this._drawnKey || this._canvas.width <= 1) {
       drew = true;
       const ok = renderMap(this._canvas, this.model, this.palette, relief);
       this._drawnKey = ok ? key : "";
-      failed ||= !ok;
+      mapFailed = !ok;
     }
     const selectionKey = `${base}:${[...this.selected].join(",")}`;
-    if (this._selectionCanvas && selectionKey !== this._selectionKey) {
+    if (this._selectionCanvas && selectionKey !== this._selectionKey && Date.now() >= this._selectionRetryAt) {
       drew = true;
       const ok = renderSelection(this._selectionCanvas, this.model, this.palette, this.selected, relief);
       this._selectionKey = ok ? selectionKey : "";
-      failed ||= !ok;
+      selectionFailed = !ok;
+      // Calque refusé : vidé (ni sélection à moitié dessinée ni mémoire gardée).
+      if (!ok) this._selectionCanvas.width = this._selectionCanvas.height = 0;
     }
-    if (failed) {
+    if (mapFailed || selectionFailed) {
       // Les cartes suivantes seront dessinées plus petites (moins de mémoire) ; la carte
       // affichée aussi : sa vue la reconstruit (sinon, robot à la base sans nouvelle carte,
       // elle resterait blanche, retentée chaque seconde à la même taille).
       const before = currentCanvasBudget();
-      const decision = afterRenderFailure(this.model, before, reduceCanvasBudget());
+      const decision = renderFailureAction(mapFailed, afterRenderFailure(this.model, before, reduceCanvasBudget()));
+      if (decision === "selection-later") {
+        // Seul le calque de sélection est refusé : la carte reste affichée et dessinée
+        // normalement ; la sélection est retentée plus tard, sans message.
+        this._selectionRetryAt = Date.now() + SELECTION_RETRY_MS;
+        window.clearTimeout(this._selectionTimer);
+        this._selectionTimer = window.setTimeout(() => {
+          this._selectionTimer = undefined;
+          this.requestUpdate();
+        }, SELECTION_RETRY_MS);
+        return;
+      }
       if (decision === "give-up") {
         this._renderGaveUp = this.model;
         return;
@@ -1185,6 +1229,13 @@ export class DcMapView extends LitElement {
       width: 18px;
       height: 18px;
       background: var(--error-color, #db4437);
+    }
+    /* Cible tactile d'au moins 24 px (le point reste petit à l'écran). */
+    .obstacle::before {
+      content: "";
+      position: absolute;
+      inset: -7px;
+      border-radius: 50%;
     }
     .wall {
       stroke: var(--error-color, #db4437);

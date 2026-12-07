@@ -9,7 +9,8 @@
 
 import { createServer } from "node:http";
 import { mkdir, readFile, rename, rm } from "node:fs/promises";
-import { extname, join, resolve } from "node:path";
+import { extname, join, resolve, sep } from "node:path";
+import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import puppeteer from "puppeteer-core";
 
@@ -82,12 +83,28 @@ function checkShown(tab, tile) {
   return issues;
 }
 
+/** Chemin servi, ou undefined s'il sortirait du dossier autorisé (« ..%2f »). */
+const inside = (root, relative) => {
+  const path = resolve(root, "." + sep + relative);
+  return path === root || path.startsWith(root + sep) ? path : undefined;
+};
+
 const server = createServer(async (req, res) => {
-  const url = decodeURIComponent(new URL(req.url, "http://x").pathname);
+  let url;
+  try {
+    url = decodeURIComponent(new URL(req.url, "http://x").pathname);
+  } catch {
+    res.writeHead(400).end();
+    return;
+  }
   // Bundle de l'intégration, servi comme par Home Assistant (vérification de mise à jour).
   const path = url.startsWith("/dreame_control_static/")
-    ? join(BUNDLE_DIR, url.slice("/dreame_control_static/".length))
-    : join(DEMO, url.replace(/^\/$/, "/index.html"));
+    ? inside(resolve(BUNDLE_DIR), url.slice("/dreame_control_static/".length))
+    : inside(resolve(DEMO), url.replace(/^\/$/, "/index.html"));
+  if (!path) {
+    res.writeHead(403).end();
+    return;
+  }
   let body;
   try {
     body = await readFile(path);
@@ -97,7 +114,9 @@ const server = createServer(async (req, res) => {
   }
   res.writeHead(200, { "content-type": TYPES[extname(path)] ?? "application/octet-stream" });
   res.end(body);
-}).listen(0);
+}).listen(0, "127.0.0.1");
+// Écoute locale seulement (pas sur le réseau) ; port connu une fois l'écoute prête.
+await once(server, "listening");
 const port = server.address().port;
 
 const browser = await puppeteer.launch({ executablePath: process.env.BROWSER, headless: true });

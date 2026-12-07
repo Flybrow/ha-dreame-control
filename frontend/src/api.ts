@@ -256,6 +256,7 @@ const ERROR_KEYS: Record<string, StringKey> = {
   recovery_changed: "error_recovery_changed",
   running: "error_running",
   already_running: "error_already_running",
+  map_unavailable: "error_map_unavailable",
   unauthorized: "admin_only",
 };
 

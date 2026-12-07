@@ -9,7 +9,7 @@ import { normalized, pointAt, rectAround, type Shape } from "../map/shapes";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
 import { canResume, isAvailable, vacuumActions } from "./vacuum-actions";
 import { sectionStyles } from "./styles";
-import { renderChoice, renderRepeats } from "./widgets";
+import { renderChoice, renderRepeats, renderRoomButtons } from "./widgets";
 import { entityLabel, isUsable } from "./entity-controls";
 import "./remote-control";
 
@@ -175,16 +175,7 @@ export class DcCleanSection extends SectionBase {
 
   /** Pièces en boutons : sélection possible au clavier et aux lecteurs d'écran, pas seulement sur la carte. */
   private _renderRoomList() {
-    const rooms = (this.model?.rooms ?? []).filter((r) => !r.hidden);
-    if (!rooms.length) return nothing;
-    return html`<div class="actions" role="group" aria-label=${this.t("mode_rooms")}>
-      ${rooms.map((r) => {
-        const on = this._selected.has(r.id);
-        return html`<button class="btn ${on ? "primary" : "outline"}" aria-pressed=${on ? "true" : "false"} @click=${() => this.onMapTap({ room: r.id, mm: [r.x, r.y] as [number, number] })}>
-          ${r.name}
-        </button>`;
-      })}
-    </div>`;
+    return renderRoomButtons(this.model?.rooms ?? [], this._selected, this.t("mode_rooms"), (detail) => this.onMapTap(detail));
   }
 
   /** Raccourcis enregistrés dans l'appli (boutons « shortcut_N » des modèles compatibles). */

@@ -253,6 +253,7 @@ export class DcAgendaCard extends LitElement {
   @state() private _next?: { date: Date; name: string };
   private _nextFor?: string;
   private _nextAt = 0;
+  private _nextSeq = 0;
 
   /** Programmation enregistrée ou supprimée : relue tout de suite (pas d'attente du cache). */
   private _invalidate = () => {
@@ -275,9 +276,11 @@ export class DcAgendaCard extends LitElement {
     if (!this.hass || !this.device || (id === this._nextFor && Date.now() - this._nextAt < NEXT_REFRESH)) return;
     this._nextFor = id;
     this._nextAt = Date.now();
+    const seq = ++this._nextSeq;
     listRobotAutomations(this.hass, this.device)
       .then((items) => {
-        if (this.device?.entry_id !== id) return;
+        // Autre robot, ou relecture plus récente déjà partie : réponse ignorée.
+        if (this.device?.entry_id !== id || seq !== this._nextSeq) return;
         // Pièces ou zones d'un autre étage : la programmation ne partira pas (condition de carte).
         const vac = this.device && vacuumEntityOf(this.device);
         const floor = vac ? this.hass?.states[vac]?.attributes.selected_map_id : undefined;
@@ -289,7 +292,9 @@ export class DcAgendaCard extends LitElement {
           .filter((x): x is { date: Date; name: string } => !!x.date)
           .sort((a, b) => a.date.getTime() - b.date.getTime())[0];
       })
-      .catch(() => (this._next = undefined));
+      .catch(() => {
+        if (seq === this._nextSeq) this._next = undefined;
+      });
   }
 
   render() {

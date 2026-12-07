@@ -135,7 +135,8 @@ async def ws_recovery_map(hass, connection, msg) -> None:
         vol.Required("type"): "dreame_control/maps/action",
         vol.Required("entry_id"): str,
         vol.Required("op"): vol.In(["restore", "rename", "delete", "select", "fast_mapping"]),
-        vol.Optional("map_id"): int,
+        # Carte enregistrée (clé de map_data_list) : 0 ferait supprimer la carte sélectionnée.
+        vol.Optional("map_id"): vol.All(int, vol.Range(min=1)),
         vol.Optional("index"): vol.All(int, vol.Range(min=1)),
         # Nouveau nom (rename) ; pour restore : fichier de la version visée (voir resolve_version).
         vol.Optional("name"): str,
@@ -153,6 +154,10 @@ async def ws_maps_action(hass, connection, msg) -> None:
     missing = [k for k in REQUIRED.get(op, ()) if k not in msg]
     if missing:
         connection.send_error(msg["id"], "invalid_format", f"Missing: {', '.join(missing)}")
+        return
+    if "map_id" in msg and msg["map_id"] not in (device.status.map_data_list or {}):
+        # L'amont viserait une carte inexistante (suppression : la carte sélectionnée).
+        connection.send_error(msg["id"], "not_found", "Unknown map")
         return
     if op in NOT_WHILE_RUNNING and device.status.started:
         connection.send_error(msg["id"], "running", "Not available while the robot is cleaning")

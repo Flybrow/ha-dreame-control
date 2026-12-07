@@ -33,21 +33,53 @@ const cssVar = (style: CSSStyleDeclaration, name: string, fallback: string) =>
 
 let probe: CanvasRenderingContext2D | null = null;
 
+/**
+ * Valeur `fillStyle` normalisée par le canvas → [r, g, b, a (0–255)]. Formats lus :
+ * `#rrggbb`, `rgb()`/`rgba()` (virgules ou espaces, « / alpha »). Autres (`oklch()`,
+ * `color()`… que certains navigateurs gardent tels quels) : undefined.
+ */
+export const parseCanvasColor = (value: string): [number, number, number, number] | undefined => {
+  if (/^#[0-9a-f]{6}$/i.test(value)) {
+    const n = parseInt(value.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255, 255];
+  }
+  const m = value.match(/^rgba?\(([^)]+)\)$/);
+  if (!m) return undefined;
+  const parts = m[1].split(/[\s,/]+/).filter(Boolean);
+  if (parts.length < 3) return undefined;
+  const [r, g, b] = parts.slice(0, 3).map(Number);
+  const rawAlpha = parts[3];
+  const a = rawAlpha === undefined ? 1 : rawAlpha.endsWith("%") ? Number(rawAlpha.slice(0, -1)) / 100 : Number(rawAlpha);
+  if (![r, g, b, a].every(Number.isFinite)) return undefined;
+  return [r, g, b, Math.round(a * 255)];
+};
+
+/**
+ * Couleur CSS quelconque → [r, g, b, a (0–255)] avec un petit canvas (jamais agrandi) :
+ * lecture de `fillStyle`, sinon pixel peint puis relu (couleurs `oklch()`, `color()`).
+ */
+export const cssColorToRgba = (ctx: CanvasRenderingContext2D, color: string): [number, number, number, number] => {
+  ctx.fillStyle = "#000";
+  ctx.fillStyle = color;
+  const parsed = parseCanvasColor(String(ctx.fillStyle));
+  if (parsed) return parsed;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalCompositeOperation = "copy";
+  ctx.fillRect(0, 0, 1, 1);
+  ctx.restore();
+  const d = ctx.getImageData(0, 0, 1, 1).data;
+  // Pixel prémultiplié relu : couleur retrouvée en divisant par l'opacité.
+  const a = d[3];
+  return a ? [Math.round((d[0] * 255) / a), Math.round((d[1] * 255) / a), Math.round((d[2] * 255) / a), a] : [0, 0, 0, 0];
+};
+
 /** Ajoute une opacité à une couleur CSS (normalisée par un canvas, compatible partout). */
 export const withAlpha = (color: string, alpha: number): string => {
-  probe ??= document.createElement("canvas").getContext("2d");
+  probe ??= document.createElement("canvas").getContext("2d", { willReadFrequently: true });
   if (!probe) return color;
-  probe.fillStyle = "#000";
-  probe.fillStyle = color;
-  const value = String(probe.fillStyle);
-  if (value.startsWith("#")) {
-    const n = parseInt(value.slice(1), 16);
-    return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
-  }
-  const m = value.match(/rgba?\(([^)]+)\)/);
-  if (!m) return color;
-  const [r, g, b, a = "1"] = m[1].split(",").map((v) => v.trim());
-  return `rgba(${r}, ${g}, ${b}, ${Number(a) * alpha})`;
+  const [r, g, b, a] = cssColorToRgba(probe, color);
+  return `rgba(${r}, ${g}, ${b}, ${(a / 255) * alpha})`;
 };
 
 export const readPalette = (host: Element, dark: boolean): Palette => {
@@ -72,3 +104,19 @@ export const readPalette = (host: Element, dark: boolean): Palette => {
     background: cssVar(style, "--card-background-color", dark ? "#1c1c1c" : "#ffffff"),
   };
 };
+
+/** Thème choisi dans le profil HA (couleurs principale et d'accent personnalisables). */
+export interface SelectedTheme {
+  theme?: string;
+  dark?: boolean;
+  primaryColor?: string;
+  accentColor?: string;
+}
+
+/**
+ * Clé du thème : la palette de la carte est relue quand elle change. Les couleurs
+ * principale et d'accent du profil en font partie (sinon sélection et sols gardaient
+ * l'ancienne couleur jusqu'au rechargement de la page).
+ */
+export const themePaletteKey = (themes: { darkMode?: boolean; theme?: string } | undefined, selected: SelectedTheme | undefined): string =>
+  [themes?.darkMode, themes?.theme, selected?.theme, selected?.dark, selected?.primaryColor, selected?.accentColor].join(":");

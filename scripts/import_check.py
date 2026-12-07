@@ -90,7 +90,27 @@ def hassil_requirement() -> str:
     return next(r for r in reqs if r.startswith("hassil=="))
 
 
+def latest_version_check() -> None:
+    """Échec si la version de HA installée n'est pas la dernière publiée sur PyPI.
+
+    pip installe en silence une version plus ancienne quand la dernière exige un Python
+    plus récent : le job « dernière version » resterait vert sans la tester.
+    """
+    import urllib.request
+
+    from homeassistant.const import __version__
+
+    with urllib.request.urlopen("https://pypi.org/pypi/homeassistant/json", timeout=30) as reply:
+        latest = json.load(reply)["info"]["version"]
+    if __version__ != latest:
+        sys.exit(f"Home Assistant {__version__} installé, mais la dernière version publiée est {latest} (Python trop ancien ?).")
+    print(f"Home Assistant {__version__} = dernière version publiée.")
+
+
 def main() -> None:
+    if "--latest" in sys.argv:
+        latest_version_check()
+        return
     if "--hassil" in sys.argv:
         print(hassil_requirement())
         return

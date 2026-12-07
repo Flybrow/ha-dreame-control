@@ -99,8 +99,38 @@ const migrateAction = (step: Record<string, any>, key: string, ctx: MigrationCon
 };
 
 /**
+ * Événements émis par l'appareil (`<domaine>_<nom>`, même code amont dans les deux
+ * intégrations) : `dreame_vacuum_task_status` n'arrive plus une fois Dreame Vacuum supprimé.
+ */
+const DEVICE_EVENTS = new Set(["consumable", "drainage_status", "error", "information", "low_water", "task_status", "warning"]);
+const SOURCE_EVENT = /^dreame_vacuum_([a-z_]+)$/;
+
+/**
+ * Déclencheur d'événement `dreame_vacuum_<nom>` réécrit en `dreame_control_<nom>` si
+ * l'événement existe et que son filtre `event_data.entity_id` est absent ou ne vise que ce
+ * robot. `undefined` : rien à faire ; `null` : à corriger à la main.
+ */
+const migrateEventType = (obj: Record<string, any>, ctx: MigrationContext): string | string[] | null | undefined => {
+  const types: unknown[] = Array.isArray(obj.event_type) ? obj.event_type : [obj.event_type];
+  if (!types.some((t) => typeof t === "string" && SOURCE_EVENT.test(t))) return undefined;
+  const ids = entityIds(obj.event_data?.entity_id);
+  if (ids === undefined || !ids.every((id) => ctx.robotEntities.has(id))) return null;
+  const next: string[] = [];
+  for (const t of types) {
+    const match = typeof t === "string" ? SOURCE_EVENT.exec(t) : null;
+    if (!match) {
+      next.push(t as string);
+      continue;
+    }
+    if (!DEVICE_EVENTS.has(match[1])) return null;
+    next.push(`dreame_control_${match[1]}`);
+  }
+  return Array.isArray(obj.event_type) ? next : next[0];
+};
+
+/**
  * Configuration après la bascule : identifiants renommés, actions `dreame_vacuum.*` du robot
- * réécrites. `manual` : il reste quelque chose que la bascule ne sait pas corriger (action
+ * réécrites, déclencheurs d'événements `dreame_vacuum_*` du robot réécrits. `manual` : il reste quelque chose que la bascule ne sait pas corriger (action
  * dreame_vacuum non reprise, appareil ou entité Dreame Vacuum désignés par leur identifiant
  * de registre).
  */
@@ -120,6 +150,14 @@ export const migrateConfig = <T>(original: T, context: MigrationContext | readon
       const obj = value as Record<string, any>;
       if (source === "unknown" && obj.device_id != null) manual = true;
       const out = Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, walk(v)]));
+      if (obj.event_type != null) {
+        const next = migrateEventType(obj, ctx);
+        if (next === null) manual = true;
+        else if (next !== undefined) {
+          out.event_type = next;
+          changed = true;
+        }
+      }
       for (const key of ["action", "service"]) {
         if (typeof obj[key] !== "string" || !SOURCE_ACTION.test(obj[key])) continue;
         const next = migrateAction(obj, key, ctx);

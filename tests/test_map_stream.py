@@ -152,3 +152,73 @@ async def test_history_map_rechecks_date_of_map_read(hass, hass_ws_client):
         await client.send_json({"id": 2, "type": "dreame_control/map/history", "entry_id": "e", "index": 1, "ts": base + 100})
         msg = await client.receive_json()
     assert msg["error"]["code"] == "not_found"
+
+
+async def test_render_failure_is_retried_on_next_identical_update(hass):
+    # Robot à la base : carte figée, mises à jour identiques. Un échec passager de rendu
+    # (copie de la carte modifiée pendant la lecture) ne doit pas laisser le client sans carte.
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from custom_components.dreame_control.control.map_stream import MapStream, async_subscribe
+
+    listeners = []
+    map_data = SimpleNamespace(map_id=1, frame_id=1, last_updated=1, robot_position=None)
+    device = SimpleNamespace(
+        get_map=lambda _i: map_data, update_map=lambda: None, status=SimpleNamespace(robot_status=0, station_status=0)
+    )
+    coordinator = SimpleNamespace(
+        device=device, async_add_listener=lambda cb: listeners.append(cb) or (lambda: listeners.remove(cb))
+    )
+    attempts = []
+
+    def build(self, device, data):
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise RuntimeError("dictionary changed size during iteration")
+        return "frame"
+
+    got = []
+    with patch.object(MapStream, "_build", build):
+        stop = async_subscribe(hass, "e", coordinator, 1, 0, got.append)
+        await hass.async_block_till_done()
+        listeners[0]()
+        await hass.async_block_till_done()
+        stop()
+    assert got == ["frame"]
+
+
+async def test_repeated_render_failure_logs_one_traceback(hass, caplog):
+    # Échec durable sur la même carte : réessayé à chaque mise à jour, mais une seule trace
+    # complète dans le journal (pas une par mise à jour).
+    import logging
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from custom_components.dreame_control.control.map_stream import MapStream, async_subscribe
+
+    listeners = []
+    map_data = SimpleNamespace(map_id=1, frame_id=1, last_updated=1, robot_position=None)
+    device = SimpleNamespace(
+        get_map=lambda _i: map_data, update_map=lambda: None, status=SimpleNamespace(robot_status=0, station_status=0)
+    )
+    coordinator = SimpleNamespace(
+        device=device, async_add_listener=lambda cb: listeners.append(cb) or (lambda: listeners.remove(cb))
+    )
+    attempts = []
+
+    def build(self, device, data):
+        attempts.append(1)
+        raise RuntimeError("rendu impossible")
+
+    caplog.set_level(logging.DEBUG)
+    with patch.object(MapStream, "_build", build):
+        stop = async_subscribe(hass, "e", coordinator, 1, 0, lambda _p: None)
+        await hass.async_block_till_done()
+        for _ in range(3):
+            listeners[0]()
+            await hass.async_block_till_done()
+        stop()
+    assert len(attempts) == 4
+    errors = [r for r in caplog.records if r.levelno >= logging.ERROR and "génération de la carte" in r.getMessage()]
+    assert len(errors) == 1

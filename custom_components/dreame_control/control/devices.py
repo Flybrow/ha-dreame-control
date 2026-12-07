@@ -110,7 +110,7 @@ def describe_devices(hass: HomeAssistant) -> list[dict[str, Any]]:
                 "entities": entities,
                 # Appareils du même robot (Dreame Control et, le cas échéant, Dreame Vacuum) :
                 # sert à retrouver toutes les automatisations qui le concernent.
-                "device_ids": _robot_device_ids(hass, entry_id, device.mac),
+                "device_ids": robot_device_ids(hass, entry_id, device.mac),
                 "capabilities": _capabilities(device),
                 # Identifiant stable du robot (survit à une réinstallation de l'intégration,
                 # contrairement à entry_id) sans exposer son adresse MAC : sert aux
@@ -138,7 +138,8 @@ def robot_id(mac: str | None, salt: str = "") -> str | None:
     return hashlib.sha256(f"{salt}:{mac.lower()}".encode()).hexdigest()[:16]
 
 
-def _robot_device_ids(hass: HomeAssistant, entry_id: str, mac: str) -> list[str]:
+def robot_device_ids(hass: HomeAssistant, entry_id: str, mac: str) -> list[str]:
+    """Appareils du robot : celui de Dreame Control et, avant la bascule, celui de Dreame Vacuum."""
     devices = dr.async_get(hass)
     entry_ids = [entry_id] + [
         e.entry_id for e in hass.config_entries.async_entries("dreame_vacuum") if (e.unique_id or "").lower() == mac.lower()

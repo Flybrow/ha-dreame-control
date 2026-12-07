@@ -60,6 +60,8 @@ class MapStream:
         self._on_empty = on_empty
         self._clients: list[_Client] = []
         self._signature: tuple | None = None
+        # Signature du dernier rendu raté : trace complète une seule fois par carte.
+        self._failed_signature: tuple | None = None
         self._rendering = False
         self._pending = False
         self._unsubs: list[CALLBACK_TYPE] = []
@@ -164,14 +166,26 @@ class MapStream:
                 device = self._device
                 map_data = self._map_data()
                 if device is None or map_data is None:
+                    # Rien de rendu : la prochaine mise à jour, même identique, doit l'être.
+                    self._signature = None
                     return
                 payload = await self._hass.async_add_executor_job(self._build, device, map_data)
                 for client in list(self._clients):
                     client.send(payload)
+                self._failed_signature = None
                 if not self._pending:
                     return
         except Exception:  # noqa: BLE001 - un échec de rendu ne doit pas couper l'abonnement
-            LOGGER.exception("Dreame Control : échec de génération de la carte")
+            # Trace complète au premier échec seulement (un échec durable se répéterait à
+            # chaque mise à jour, la signature étant oubliée pour réessayer).
+            if self._failed_signature != self._signature:
+                LOGGER.exception("Dreame Control : échec de génération de la carte")
+            else:
+                LOGGER.debug("Dreame Control : échec de génération de la carte (répété)", exc_info=True)
+            self._failed_signature = self._signature
+            # Échec passager (carte modifiée pendant la lecture) : sans cela, la carte figée
+            # du robot à la base ne serait plus jamais envoyée (mises à jour identiques).
+            self._signature = None
         finally:
             self._rendering = False
 

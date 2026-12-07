@@ -2,6 +2,28 @@
 
 import { html, type TemplateResult } from "lit";
 
+/**
+ * Pièces en boutons (bascule) : sélection au clavier et aux lecteurs d'écran, pas seulement
+ * en touchant la carte. `onToggle` reçoit la pièce comme un appui sur la carte.
+ */
+export const renderRoomButtons = (
+  rooms: ReadonlyArray<{ id: number; name: string; x: number; y: number; hidden?: boolean }>,
+  selected: ReadonlySet<number>,
+  label: string,
+  onToggle: (detail: { room: number; mm: [number, number] }) => void,
+) => {
+  const visible = rooms.filter((r) => !r.hidden);
+  if (!visible.length) return "";
+  return html`<div class="actions" role="group" aria-label=${label}>
+    ${visible.map((r) => {
+      const on = selected.has(r.id);
+      return html`<button class="btn ${on ? "primary" : "outline"}" aria-pressed=${on ? "true" : "false"} @click=${() => onToggle({ room: r.id, mm: [r.x, r.y] })}>
+        ${r.name}
+      </button>`;
+    })}
+  </div>`;
+};
+
 export interface ChoiceOption<T> {
   value: T;
   label: string;

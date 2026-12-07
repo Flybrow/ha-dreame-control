@@ -46,6 +46,22 @@ def test_whole_phrase_kept_for_room_names_with_and():
     assert _parse_rooms("la salle de bain et WC") == (["salle de bain", "wc"], 1)
 
 
+def _device(rooms: dict[int, str], *, selected: int | None = 3, other: dict[int, str] | None = None):
+    """Appareil factice : pièces (id → nom) de la carte enregistrée `selected` ; `other` :
+    pièces d'un second étage (n° 5)."""
+    from types import SimpleNamespace
+
+    def segments(names):
+        return {i: SimpleNamespace(name=n, visibility=True) for i, n in names.items()}
+
+    maps = {3: SimpleNamespace(segments=segments(rooms))}
+    if other is not None:
+        maps[5] = SimpleNamespace(segments=segments(other))
+    return SimpleNamespace(
+        status=SimpleNamespace(map_data_list=maps, selected_map=SimpleNamespace(map_id=selected) if selected else None)
+    )
+
+
 async def test_rooms_reply_found_several_none(hass):
     from unittest.mock import patch
 
@@ -54,22 +70,41 @@ async def test_rooms_reply_found_several_none(hass):
     from custom_components.dreame_control.control import assist
 
     answers = assist.ANSWERS["fr"]
-    rooms = {"rooms": {"Maison": [{"id": 4, "name": "Cuisine"}]}, "selected_map": "Maison"}
     calls = async_mock_service(hass, "dreame_control", "vacuum_clean_segment")
-    hass.states.async_set("vacuum.a", "docked", rooms)
-    hass.states.async_set("vacuum.b", "docked", {"rooms": {"Maison": [{"id": 1, "name": "Salon"}]}, "selected_map": "Maison"})
-    with patch.object(assist, "_vacuums", return_value=["vacuum.a", "vacuum.b"]):
+    a, b = ("vacuum.a", _device({4: "Cuisine"})), ("vacuum.b", _device({1: "Salon"}))
+    with patch.object(assist, "_vacuum_devices", return_value=[a, b]):
         assert await assist.rooms_reply(hass, "la cuisine deux fois", answers) == answers["rooms"].format(rooms="Cuisine")
     assert calls[0].data == {"entity_id": "vacuum.a", "segments": [4], "repeats": 2}
     # Deux robots avec une « Cuisine » : on ne devine pas lequel.
-    hass.states.async_set("vacuum.b", "docked", rooms)
-    with patch.object(assist, "_vacuums", return_value=["vacuum.a", "vacuum.b"]):
+    with patch.object(assist, "_vacuum_devices", return_value=[a, ("vacuum.b", _device({4: "Cuisine"}))]):
         assert await assist.rooms_reply(hass, "la cuisine", answers) == answers["several"]
-    with patch.object(assist, "_vacuums", return_value=[]):
+    with patch.object(assist, "_vacuum_devices", return_value=[]):
         assert await assist.rooms_reply(hass, "la cuisine", answers) == answers["none"]
-    with patch.object(assist, "_vacuums", return_value=["vacuum.a"]):
+    with patch.object(assist, "_vacuum_devices", return_value=[a]):
         assert await assist.rooms_reply(hass, "la vaisselle", answers) == answers["unknown"].format(text="la vaisselle")
     assert len(calls) == 1
+
+
+async def test_rooms_read_by_map_id_not_by_map_name(hass):
+    # Deux étages portant le même nom (« Map 1 » par défaut) s'écrasent dans l'attribut
+    # « rooms » de l'aspirateur (indexé par nom) : les pièces sont lues par l'identifiant
+    # de la carte sélectionnée. Pièce d'un autre étage : ni reconnue ni nettoyée.
+    from unittest.mock import patch
+
+    from pytest_homeassistant_custom_component.common import async_mock_service
+
+    from custom_components.dreame_control.control import assist
+
+    answers = assist.ANSWERS["fr"]
+    calls = async_mock_service(hass, "dreame_control", "vacuum_clean_segment")
+    device = _device({4: "Cuisine"}, other={4: "Chambre", 6: "Bureau"})
+    with patch.object(assist, "_vacuum_devices", return_value=[("vacuum.a", device)]):
+        assert await assist.rooms_reply(hass, "le bureau", answers) == answers["unknown"].format(text="le bureau")
+        assert assist.known_room_names(hass) == {"Cuisine"}
+        device.status.selected_map.map_id = 5
+        assert await assist.rooms_reply(hass, "le bureau", answers) == answers["rooms"].format(rooms="Bureau")
+        assert assist.known_room_names(hass) == {"Chambre", "Bureau"}
+    assert [c.data["segments"] for c in calls] == [[6]]
 
 
 def _recognizer(sentences):
@@ -229,22 +264,46 @@ async def test_room_sentences_follow_the_known_rooms(hass):
     module.get_agent_manager = lambda _hass: Manager()
     package.agent_manager = module
     fake = {package.__name__: package, module.__name__: module}
-    with patch.dict(sys.modules, fake), patch.object(assist, "_vacuums", return_value=["vacuum.a"]):
+    device = _device({})
+    with patch.dict(sys.modules, fake), patch.object(assist, "_vacuum_devices", return_value=[("vacuum.a", device)]):
         unregister = assist.async_setup_assist(hass)
         # Aucune pièce connue : seulement démarrer, arrêter, renvoyer à la base.
         assert len(registered) == 3
-        hass.states.async_set("vacuum.a", "docked", {"rooms": {"Maison": [{"id": 4, "name": "Cuisine"}]}})
+        device.status.map_data_list[3] = _device({4: "Cuisine"}).status.map_data_list[3]
+        hass.states.async_set("vacuum.a", "docked")
         await hass.async_block_till_done()
         rooms = [s for s in registered.values() if any("Cuisine" in x for x in s)]
         assert len(registered) == 4 and len(rooms) == 1
         # Changement d'état sans nouvelle pièce : pas de réenregistrement.
         before = dict(registered)
-        hass.states.async_set("vacuum.a", "cleaning", {"rooms": {"Maison": [{"id": 4, "name": "Cuisine"}]}})
+        hass.states.async_set("vacuum.a", "cleaning")
         await hass.async_block_till_done()
         assert registered == before
-        hass.states.async_set("vacuum.a", "docked", {"rooms": {"Maison": [{"id": 4, "name": "Bureau"}]}})
+        device.status.map_data_list[3] = _device({4: "Bureau"}).status.map_data_list[3]
+        hass.states.async_set("vacuum.a", "docked")
         await hass.async_block_till_done()
         assert len(registered) == 4
         assert not any("Cuisine" in x for s in registered.values() for x in s)
         unregister()
     assert registered == {}
+
+
+def test_documented_dock_sentences_are_recognised():
+    # Le README annonce « renvoie-le à la base » et « send the vacuum home » : reconnues,
+    # avec ou sans tiret (la reconnaissance vocale l'omet). « send it home » est trop
+    # générique (il passerait avant les autres intentions de HA) : non reconnu.
+    from custom_components.dreame_control.control.assist import DOCK, START, STOP, sentences_compile
+
+    assert sentences_compile(DOCK + START + STOP)
+    matches = _recognizer(DOCK)
+    for text in (
+        "renvoie-le à la base",
+        "renvoie le à la base",
+        "ramène-le à la base",
+        "send the vacuum home",
+        "send the robot to the dock",
+        "renvoie l'aspirateur à la base",
+    ):
+        assert matches(text), text
+    for text in ("send it to me", "renvoie-le", "send the email home", "send it home"):
+        assert not matches(text), text

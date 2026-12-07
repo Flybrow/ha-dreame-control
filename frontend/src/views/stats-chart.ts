@@ -5,6 +5,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import { isAdmin, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
+import { legacyStatIds } from "./stats-rules";
 
 type Metric = "total_cleaned_area" | "total_cleaning_time" | "cleaning_count";
 type Period = "week" | "month";
@@ -62,7 +63,7 @@ export class DcStatsChart extends LitElement {
     }
     this.hass
       .callWS<{ available: boolean; renames?: Array<{ key: string; to: string }> }>({ type: "dreame_control/migration/plan", entry_id: this.device.entry_id })
-      .then((plan) => (this._legacy = Object.fromEntries((plan.renames ?? []).map((r) => [r.key, r.to]))))
+      .then((plan) => (this._legacy = legacyStatIds(plan.renames)))
       .catch(() => (this._legacy = {}));
   }
 

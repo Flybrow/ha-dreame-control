@@ -153,6 +153,8 @@ export class DcMapsPanel extends LitElement {
       if (this._preview?.index !== -1) return;
       this._emitPreview({ model: new MapModel(ev.map, ev.names, false, true), label: this._t("wifi_map") });
     } catch (err) {
+      // Requête périmée (une version de récupération choisie entre-temps) : son aperçu reste.
+      if (this._preview?.index !== -1) return;
       this._preview = undefined;
       this._message = { text: this._t("error_prefix", { error: errorText(err, this.hass) }), error: true };
     } finally {

@@ -103,6 +103,11 @@ export class DreameControlPanel extends LitElement {
       background: transparent;
       color: inherit;
     }
+    /* Liste ouverte : couleurs de la carte (en-tête coloré → blanc sur blanc sinon). */
+    select option {
+      background: var(--card-background-color, #fff);
+      color: var(--primary-text-color, #212121);
+    }
     .content {
       flex: 1;
       min-height: 0;

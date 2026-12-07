@@ -40,7 +40,7 @@ import type { DcMapsPanel, PreviewDetail } from "./maps-panel";
 import "./maps-panel";
 import { formatDateTime } from "./format";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
-import { renderChoice, renderSwitch } from "./widgets";
+import { renderChoice, renderRoomButtons, renderSwitch } from "./widgets";
 import type { StringKey } from "../i18n";
 import { sectionStyles } from "./styles";
 
@@ -385,6 +385,7 @@ export class DcEditorSection extends SectionBase {
     const action = this._roomAction;
     return html`
       <div class="hint">${ids.length ? names : this.t("rooms_hint")}</div>
+      ${action === "split" ? nothing : renderRoomButtons(this.model?.rooms ?? [], this._rooms, this.t("tool_rooms"), (detail) => this.onMapTap(detail))}
       ${ids.length
         ? html`<div class="actions">
             ${ids.length === 1

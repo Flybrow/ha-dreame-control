@@ -134,12 +134,12 @@ no longer need them.
   "saved" once the robot acknowledges them; otherwise the interface says they
   were sent but not yet confirmed. Restoring a version of another floor selects
   that floor to back it up: if the restore does not go through, the previous
-  floor is selected again. A recovery version is restored by its file: if the list changed
-  since it was shown, the restore is refused.
+  floor is selected again. A recovery version is restored by its file: if that version no
+  longer exists, the restore is refused.
 - **Voice commands**: only rooms of the selected map are recognised, by name
   (up to 3 per sentence); a sentence without a known room ("clean the dishes")
   is left to other intents. "Start /
-  stop the vacuum" and "send it home" only work when Home Assistant has a single
+  stop the vacuum" and "send the vacuum home" only work when Home Assistant has a single
   vacuum.
 - **Backup file**: import lists the schedules before confirming, updates
   without duplicates, brings the zone versions back into the history and
@@ -149,7 +149,8 @@ no longer need them.
 - **Switching from Dreame Vacuum**: `dreame_vacuum.*` actions in automations
   targeting this robot are rewritten to `dreame_control.*`; automations that
   refer to the device or to an entity by its internal id (device triggers and
-  actions) are listed to be fixed by hand. If fixing the automations is
+  actions) are listed to be fixed by hand; triggers on this robot's
+  `dreame_vacuum_*` events become `dreame_control_*`. If fixing the automations is
   interrupted (tab closed), it can be run again from the same browser.
 - **Updating from the 0.9 beta**: beta schedules are not migrated
   automatically; a notification lists them once so you can recreate them in
@@ -197,7 +198,8 @@ no longer need them.
   with the Python tests on the announced minimum version (2026.10) and on the
   newest one the Home Assistant test tooling offers (it lags behind HA), loads
   the integration with the **latest** Home Assistant release
-  (`scripts/import_check.py`), and checks that the generated upstream code
+  (`scripts/import_check.py`, which fails if pip could not install that latest
+  release), and checks that the generated upstream code
   matches the sync script; it also runs weekly without new commits. A contract test checks that every command and action called by the
   interface exists on the server.
 - Demo with a fictional home: `npm run build`, then serve `frontend/demo/` and
@@ -208,7 +210,9 @@ no longer need them.
 - `scripts/smoke_ha.py`: **read-only** check of a Home Assistant after an
   update (map, floor, schedule conditions and last traces, log); the map
   subscription asks the robot for a map; `HA_INSECURE=1` for a self-signed
-  certificate.
+  certificate. An **administrator** token is required: a refused read is
+  reported as a problem. Messages from Dreame Vacuum (if installed) are not
+  counted.
 
 ## Credits
 

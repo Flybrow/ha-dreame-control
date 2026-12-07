@@ -6,10 +6,10 @@ import {
   afterRenderFailure,
   CANVAS_BUDGET_RECOVERY_MS,
   currentCanvasBudget,
-  exceedsCanvasBudget,
   MapModel,
   noteRenderSuccess,
   reduceCanvasBudget,
+  renderFailureAction,
   resetCanvasBudget,
   scaleForBudget,
   type RawMap,
@@ -35,16 +35,12 @@ describe("budget de pixels du canvas", () => {
 });
 
 describe("carte affichée trop grande pour le budget", () => {
-  it("exceedsCanvasBudget : vrai tant que la carte n'a pas été reconstruite à la nouvelle échelle", () => {
+  it("budget réduit : une carte construite ensuite l'est à la nouvelle échelle", () => {
     const shown = new MapModel(big(), {});
     expect(shown.scale).toBe(2);
-    expect(exceedsCanvasBudget(shown)).toBe(false);
     reduceCanvasBudget();
-    // La carte déjà affichée dépasse : la vue doit la reconstruire, sinon elle reste blanche.
-    expect(exceedsCanvasBudget(shown)).toBe(true);
     const rebuilt = new MapModel(big(), {});
     expect(rebuilt.scale).toBe(1);
-    expect(exceedsCanvasBudget(rebuilt)).toBe(false);
     expect(scaleForBudget(1500, 1500, 12_000_000)).toBe(2);
     expect(scaleForBudget(10, 10, 12_000_000)).toBe(6);
   });
@@ -89,5 +85,16 @@ describe("après un canvas refusé", () => {
     const model = new MapModel(big(), {}); // échelle 1, budget au plancher
     const before = currentCanvasBudget();
     expect(afterRenderFailure(model, before, reduceCanvasBudget())).toBe("give-up");
+  });
+});
+
+describe("échec du seul calque de sélection", () => {
+  it("jamais d'abandon de la carte (message) pour la sélection seule : nouvel essai plus tard", () => {
+    expect(renderFailureAction(false, "give-up")).toBe("selection-later");
+    expect(renderFailureAction(false, "retry")).toBe("retry");
+    expect(renderFailureAction(false, "rebuild")).toBe("rebuild");
+    // La carte elle-même refusée : décision inchangée (abandon signalé au plancher).
+    expect(renderFailureAction(true, "give-up")).toBe("give-up");
+    expect(renderFailureAction(true, "retry")).toBe("retry");
   });
 });

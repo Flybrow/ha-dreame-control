@@ -175,6 +175,31 @@ async def test_run_keeps_only_user_choices_for_disabled_and_hidden(hass, hass_ws
     assert battery.hidden_by is er.RegistryEntryHider.USER
 
 
+async def test_run_enables_entity_the_user_had_enabled(hass, hass_ws_client):
+    """Capteur désactivé par défaut, activé par l'utilisateur sous Dreame Vacuum : la
+    nouvelle entité (désactivée par défaut par l'intégration) est réactivée. Classe
+    « Afficher comme » et catégories reprises."""
+    old_entry, new_entry = await _setup(hass)
+    reg = er.async_get(hass)
+    reg.async_update_entity("sensor.robot_battery_2", disabled_by=er.RegistryEntryDisabler.INTEGRATION)
+    reg.async_update_entity("sensor.robot_battery", device_class="power_factor", categories={"helpers": "cat1"})
+    # Désactivée par l'intégration des deux côtés (jamais activée) : reste désactivée.
+    reg.async_update_entity("vacuum.robot", disabled_by=er.RegistryEntryDisabler.INTEGRATION)
+    reg.async_update_entity("vacuum.robot_2", disabled_by=er.RegistryEntryDisabler.INTEGRATION)
+    migration.register(hass)
+    client = await hass_ws_client(hass)
+    with patch.object(migration, "get_coordinator", return_value=_coordinator()):
+        await client.send_json({"id": 1, "type": "dreame_control/migration/run", "entry_id": new_entry.entry_id})
+        msg = await client.receive_json()
+    assert msg["success"], msg
+    battery = reg.async_get("sensor.robot_battery")
+    assert battery.platform == DOMAIN
+    assert battery.disabled_by is None
+    assert battery.device_class == "power_factor"
+    assert battery.categories == {"helpers": "cat1"}
+    assert reg.async_get("vacuum.robot").disabled_by is er.RegistryEntryDisabler.INTEGRATION
+
+
 async def test_double_run_reports_already_running(hass, hass_ws_client):
     _, new_entry = await _setup(hass)
     hass.data.setdefault(migration.DATA_RUNNING, set()).add(new_entry.entry_id)

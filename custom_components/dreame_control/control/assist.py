@@ -55,6 +55,9 @@ STOP = ["(arrête|stoppe|arrêter) [l'|le ](aspirateur|robot)", "stop [the ](vac
 DOCK = [
     "(renvoie|ramène|renvoyer) [l'|le ](aspirateur|robot) [à la ]base",
     "[l'|le ](aspirateur|robot) à la base",
+    # Tiret facultatif : la reconnaissance vocale l'omet souvent (« renvoie le à la base »).
+    "(renvoie|ramène)(-| )le [à la ]base",
+    # Pas de « send it home » : trop générique, il passerait avant les autres intentions.
     "send [the ](vacuum|robot) (home|to [the ]dock)",
 ]
 
@@ -140,13 +143,11 @@ def rooms_text(sentence: str) -> str:
 
 
 def known_room_names(hass: HomeAssistant) -> set[str]:
-    """Noms des pièces de toutes les cartes des aspirateurs Dreame Control."""
+    """Noms des pièces de la carte sélectionnée de chaque aspirateur Dreame Control (une
+    pièce d'un autre étage n'est pas nettoyable : sa phrase reste aux autres intentions)."""
     names = set()
-    for vacuum in _vacuums(hass):
-        state = hass.states.get(vacuum)
-        maps = (state.attributes.get("rooms") if state else None) or {}
-        for rooms in maps.values() if isinstance(maps, dict) else ():
-            names.update(r["name"] for r in rooms or [] if isinstance(r, dict) and r.get("name"))
+    for _vacuum, device in _vacuum_devices(hass):
+        names.update(r["name"] for r in _device_rooms(device))
     return names
 
 
@@ -154,19 +155,48 @@ def _lang(user_input) -> str:
     return "fr" if str(getattr(user_input, "language", "") or "").startswith("fr") else "en"
 
 
-def _vacuums(hass: HomeAssistant) -> list[str]:
-    """Aspirateur (entity_id) de chaque appareil chargé."""
+def _vacuum_devices(hass: HomeAssistant) -> list[tuple[str, object]]:
+    """(entity_id de l'aspirateur, appareil) de chaque appareil chargé."""
     registry = er.async_get(hass)
     return [
-        item.entity_id
-        for entry_id in loaded_coordinators(hass)
+        (item.entity_id, coordinator.device)
+        for entry_id, coordinator in loaded_coordinators(hass).items()
         for item in er.async_entries_for_config_entry(registry, entry_id)
         if item.domain == "vacuum"
     ]
 
 
+def _vacuums(hass: HomeAssistant) -> list[str]:
+    """Aspirateur (entity_id) de chaque appareil chargé."""
+    return [vacuum for vacuum, _device in _vacuum_devices(hass)]
+
+
+def _device_rooms(device) -> list[dict]:
+    """Pièces visibles de la carte sélectionnée du robot : [{"id", "name"}].
+
+    Lues par l'identifiant de la carte (map_data_list), pas par son nom : deux étages de
+    même nom (« Map 1 » par défaut, ou noms choisis identiques) s'écrasent dans l'attribut
+    « rooms » de l'aspirateur, indexé par nom. Mêmes noms que cet attribut (Segment.name).
+    """
+    status = getattr(device, "status", None)
+    maps = getattr(status, "map_data_list", None) or {}
+    selected = getattr(status, "selected_map", None)
+    if selected is not None:
+        data = maps.get(selected.map_id)
+    else:
+        data = next(iter(maps.values())) if len(maps) == 1 else None
+    segments = getattr(data, "segments", None) or {}
+    return [
+        {"id": sid, "name": seg.name}
+        for sid, seg in sorted(segments.items())
+        if getattr(seg, "visibility", None) is not False and getattr(seg, "name", None)
+    ]
+
+
 def _selected_rooms(attributes) -> dict[str, tuple[int, str]]:
-    """Pièces de la carte sélectionnée, par nom normalisé : (id, nom affiché).
+    """Pièces de la carte sélectionnée d'après les attributs de l'aspirateur, par nom
+    normalisé : (id, nom affiché). Règle des noms ambigus partagée avec la lecture par
+    l'appareil ; utilisée pour les attributs (et dans les tests).
 
     Attribut « rooms » : {nom de carte traduit: [pièces]} ; « selected_map » : nom de
     la carte sélectionnée. Sans carte sélectionnée connue : une seule carte acceptée.
@@ -179,6 +209,11 @@ def _selected_rooms(attributes) -> dict[str, tuple[int, str]]:
         rooms = next(iter(maps.values()))
     else:
         return {}
+    return _rooms_by_name(rooms)
+
+
+def _rooms_by_name(rooms) -> dict[str, tuple[int, str]]:
+    """Pièces par nom normalisé : (id, nom affiché) ; noms ambigus exclus."""
     by_name: dict[str, tuple[int, str]] = {}
     ambiguous: set[str] = set()
     for room in rooms or []:
@@ -262,17 +297,16 @@ async def rooms_reply(hass: HomeAssistant, text: str, answers: dict[str, str]) -
 
     Plusieurs robots ont ces pièces (deux étages, deux robots) : on ne devine pas lequel.
     """
-    vacuums = _vacuums(hass)
+    vacuums = _vacuum_devices(hass)
     if not vacuums:
         return answers["none"]
     # D'abord la phrase entière comme une seule pièce (article compris, puis sans), puis
     # découpée (« et », « puis »…), enfin selon les noms connus.
     candidates = [_parse_rooms(text, split=False, strip=False), _parse_rooms(text, split=False), _parse_rooms(text)]
     matches = []
-    for vacuum in vacuums:
-        state = hass.states.get(vacuum)
-        # Noms traduits par l'intégration (attribut « rooms » de l'aspirateur).
-        match = _match_rooms(_selected_rooms(state.attributes) if state else {}, candidates)
+    for vacuum, device in vacuums:
+        # Carte sélectionnée lue sur l'appareil, par identifiant (voir _device_rooms).
+        match = _match_rooms(_rooms_by_name(_device_rooms(device)), candidates)
         if match:
             matches.append((vacuum, *match))
     if len(matches) > 1:

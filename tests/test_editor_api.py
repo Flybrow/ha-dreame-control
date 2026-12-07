@@ -691,7 +691,7 @@ async def test_describe_devices_exposes_robot_id(hass):
     device = SimpleNamespace(mac="AA:BB:CC:DD:EE:01", name="Robot", info=None, capability=SimpleNamespace())
     with patch.object(devices, "loaded_coordinators", return_value={"e1": SimpleNamespace(device=device)}), patch.object(
         devices, "entities_of", return_value={}
-    ), patch.object(devices, "_robot_device_ids", return_value=[]):
+    ), patch.object(devices, "robot_device_ids", return_value=[]):
         hass.data[devices.DATA_ROBOT_SALT] = "instance-1"
         described = devices.describe_devices(hass)
     assert described[0]["robot_id"] == devices.robot_id("aa:bb:cc:dd:ee:01", "instance-1")
@@ -798,3 +798,92 @@ async def test_temporary_map_decision_checked(hass, client, op):
         msg = await client.receive_json()
     assert msg["error"]["code"] == "not_found"
     assert calls == [op, op]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        {"type": "dreame_control/restrictions/save", "map_id": 3, "walls": [], "zones": [], "no_mops": []},
+        {"type": "dreame_control/restrictions/save", "walls": [], "zones": [], "no_mops": []},
+        {"type": "dreame_control/rooms/edit", "op": "merge", "segments": [1, 2], "map_id": 3},
+        {"type": "dreame_control/rooms/settings", "setting": "hidden_segments", "segments": [1], "map_id": 3},
+        {"type": "dreame_control/map_objects/save", "virtual_thresholds": [], "map_id": 3},
+    ],
+)
+async def test_edits_refused_while_map_not_loaded(hass, client, command):
+    # Carte pas encore chargée (démarrage de HA, cloud lent) : l'étage ne peut pas être
+    # vérifié, les zones actuelles ne peuvent pas être sauvegardées, et l'amont viserait la
+    # carte sélectionnée du robot. Avant : succès, zones écrasées sans version de retour.
+    device, calls = _zones_device(True)
+    device.status.current_map = None
+    for name in ("set_hidden_segments", "set_virtual_threshold"):
+        setattr(device, name, lambda *a, name=name: calls.append((name, *a)))
+    with patch.object(editor_api, "get_coordinator", return_value=SimpleNamespace(device=device)):
+        await client.send_json({"id": 1, "entry_id": ENTRY, **command})
+        msg = await client.receive_json()
+    assert msg["error"]["code"] == "map_unavailable", msg
+    assert calls == []
+
+
+async def test_history_restore_refused_while_map_not_loaded(hass, client):
+    from custom_components.dreame_control.control.history import get_history
+
+    data = {"walls": [], "zones": [[1, 2, 3, 4]], "no_mops": []}
+    await get_history(hass, ENTRY).async_import(
+        [{"id": "abc", "ts": 1, "map_id": 3, "floor_key": True, "reason": "edit", "data": data}]
+    )
+    device, sent = _zones_device(True)
+    device.status.current_map = None
+    with patch.object(editor_api, "get_coordinator", return_value=SimpleNamespace(device=device)):
+        await client.send_json({"id": 1, "type": "dreame_control/history/restore", "entry_id": ENTRY, "snapshot_id": "abc"})
+        msg = await client.receive_json()
+    assert msg["error"]["code"] == "map_unavailable", msg
+    assert sent == []
+
+
+async def test_restrictions_not_sent_if_floor_changes_while_saving_snapshot(hass, client):
+    # L'instantané est enregistré (attente du stockage) avant l'envoi : si l'étage change
+    # pendant ce temps, les zones ne partent pas sur l'autre étage.
+    from custom_components.dreame_control.control import history as history_mod
+
+    device, sent = _zones_device(True)
+    real_get = history_mod.get_history
+
+    def get_history(hass_, entry_id):
+        store = real_get(hass_, entry_id)
+        original = store.async_add
+
+        async def async_add(*args, **kwargs):
+            result = await original(*args, **kwargs)
+            device.status.current_map = SimpleNamespace(map_id=21, saved_map_id=5, virtual_walls=[], no_go_areas=[], no_mopping_areas=[])
+            return result
+
+        store.async_add = async_add
+        return store
+
+    with (
+        patch.object(editor_api, "get_coordinator", return_value=SimpleNamespace(device=device)),
+        patch.object(editor_api, "get_history", get_history),
+    ):
+        await client.send_json(
+            {"id": 1, "type": "dreame_control/restrictions/save", "entry_id": ENTRY, "map_id": 3, "walls": [], "zones": [[1, 2, 3, 4]], "no_mops": []}
+        )
+        msg = await client.receive_json()
+    assert msg["error"]["code"] == "other_map", msg
+    assert sent == []
+
+
+@pytest.mark.parametrize(("map_id", "code"), [(0, "invalid_format"), (-1, "invalid_format"), (9, "not_found")])
+@pytest.mark.parametrize("op", ["delete", "select", "rename"])
+async def test_map_actions_refuse_unknown_map(hass, client, op, map_id, code):
+    # delete_map(0) de l'amont supprime la carte sélectionnée : jamais d'identifiant
+    # absent de la liste des cartes.
+    device, calls = _device()
+    device.set_selected_map = lambda m: calls.append(("select", m)) or {"code": 0}
+    device.rename_map = lambda *a, **k: calls.append(("rename", *a))
+    with patch.object(maps_api, "_device", return_value=device):
+        extra = {"name": "Étage"} if op == "rename" else {}
+        await client.send_json({"id": 1, "type": "dreame_control/maps/action", "entry_id": ENTRY, "op": op, "map_id": map_id, **extra})
+        msg = await client.receive_json()
+    assert msg["error"]["code"] == code, msg
+    assert calls == []

@@ -28,3 +28,16 @@ export const historyEntries = (hass: HomeAssistant | undefined, device: DeviceIn
       completed: typeof v.completed === "boolean" ? v.completed : undefined,
     }));
 };
+
+/**
+ * Statut d'un nettoyage non prévu par l'interface (« Follow wall cleaning ») : traduit comme
+ * l'état du capteur de statut du robot (mêmes valeurs, traductions de l'intégration), sinon
+ * `undefined` (l'appelant affiche alors la valeur brute).
+ */
+export const translatedStatus = (hass: HomeAssistant | undefined, device: DeviceInfo | undefined, raw: string): string | undefined => {
+  const value = raw.toLowerCase().replace(/\s+/g, "_");
+  const entity = device?.entities.sensor?.status;
+  const obj = entity ? hass?.states[entity] : undefined;
+  const text = obj ? hass?.formatEntityState?.(obj, value) : undefined;
+  return text && text !== value ? text : undefined;
+};

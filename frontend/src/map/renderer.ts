@@ -1,7 +1,7 @@
 // Dessin des cases de la carte (sols, pièces, murs, tapis) sur un canvas.
 
-import { MapModel, PX_CARPET, PX_FLOOR, PX_NEW_SEGMENT, PX_OBSTACLE_WALL, PX_UNKNOWN, PX_WALL, roomOfPixel } from "./model";
-import type { Palette } from "./palette";
+import { MapModel, PX_CARPET, PX_OBSTACLE_WALL, PX_WALL, pixelKind } from "./model";
+import { cssColorToRgba, type Palette } from "./palette";
 import { toCanvasVector } from "./screen-vector";
 
 const colorForType = (
@@ -16,23 +16,38 @@ const colorForType = (
     const wifi: Record<number, string> = { 2: palette.wall, 10: "#9e9e9e", 11: "#e53935", 12: "#fb8c00", 13: "#c0ca33", 14: "#43a047" };
     return wifi[type] ?? null;
   }
-  const room = roomOfPixel(type);
-  if (room) {
-    if (selected.has(room)) return palette.selected;
-    const index = roomColors.get(room) ?? room;
-    return palette.rooms[index % palette.rooms.length];
-  }
-  switch (type) {
-    case PX_WALL:
-    case PX_OBSTACLE_WALL:
-      return palette.wall;
-    case PX_FLOOR:
-    case PX_NEW_SEGMENT:
-    case PX_UNKNOWN:
+  switch (pixelKind(type)) {
+    case "room": {
+      if (selected.has(type)) return palette.selected;
+      const index = roomColors.get(type) ?? type;
+      return palette.rooms[index % palette.rooms.length];
+    }
+    case "floor":
       return palette.floor;
+    // Murs (dessinés à part, par-dessus), tapis (rayures) et bords non dessinés.
     default:
-      return model.layers.has(type) && type < 250 ? palette.floor : null;
+      return null;
   }
+};
+
+/**
+ * Types de case par passe de dessin : sols et pièces (couleur par type), murs (dont
+ * les murs rattachés à une pièce, 100 + n, comme l'amont). Carte Wi-Fi : les codes y
+ * sont des niveaux de signal (mur = 2), tout passe par la couleur du type.
+ */
+export const layerPasses = (model: MapModel): { floors: number[]; walls: number[] } => {
+  const floors: number[] = [];
+  const walls: number[] = [];
+  for (const type of model.layers.keys()) {
+    if (model.wifi) {
+      if (type !== PX_CARPET) floors.push(type);
+      continue;
+    }
+    const kind = pixelKind(type);
+    if (kind === "wall") walls.push(type);
+    else if (kind === "room" || kind === "floor") floors.push(type);
+  }
+  return { floors, walls };
 };
 
 /** Canvas refusé par le navigateur (mémoire saturée, iOS) : le rendu est abandonné puis retenté. */
@@ -72,17 +87,13 @@ const context2d = (canvas: HTMLCanvasElement, options?: CanvasRenderingContext2D
 let colorCanvas: HTMLCanvasElement | undefined;
 
 const toRgba = (color: string): [number, number, number, number] => {
-  const ctx = (colorCanvas ??= document.createElement("canvas")).getContext("2d");
-  if (!ctx) throw new CanvasUnavailable();
-  ctx.fillStyle = "#000";
-  ctx.fillStyle = color;
-  const v = String(ctx.fillStyle);
-  if (v.startsWith("#")) {
-    const n = parseInt(v.slice(1), 16);
-    return [(n >> 16) & 255, (n >> 8) & 255, n & 255, 255];
+  if (!colorCanvas) {
+    colorCanvas = document.createElement("canvas");
+    colorCanvas.width = colorCanvas.height = 1;
   }
-  const [r, g, b, a = "1"] = (v.match(/rgba?\(([^)]+)\)/)?.[1] ?? "0,0,0,1").split(",").map((s) => s.trim());
-  return [Number(r), Number(g), Number(b), Math.round(Number(a) * 255)];
+  const ctx = colorCanvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) throw new CanvasUnavailable();
+  return cssColorToRgba(ctx, color);
 };
 
 /**
@@ -193,17 +204,28 @@ const wallsCache = new WeakMap<MapModel, { structure: number[]; specks: number[]
 const wallsOf = (model: MapModel) => {
   let walls = wallsCache.get(model);
   if (!walls) {
-    const layers = [PX_WALL, PX_OBSTACLE_WALL].map((t) => model.layers.get(t)).filter((r): r is number[] => !!r);
+    const types = model.wifi ? [PX_WALL, PX_OBSTACLE_WALL] : layerPasses(model).walls;
+    const layers = types.map((t) => model.layers.get(t)).filter((r): r is number[] => !!r);
     walls = splitWalls(layers, model);
     wallsCache.set(model, walls);
   }
   return walls;
 };
 
-/** Murs par-dessus le reste : petites taches discrètes, structure à plat ou en relief. */
-const drawWalls = (ctx: CanvasRenderingContext2D, model: MapModel, palette: Palette, relief: number) => {
+/**
+ * Murs par-dessus le reste : petites taches discrètes, structure à plat ou en relief.
+ * `specksOnlyOver` (calque de sélection) : les taches, translucides, ne sont redessinées
+ * que sur ce qui est déjà peint dans ce calque (les pièces choisies) ; ailleurs elles
+ * s'ajouteraient à celles de la carte et s'assombriraient.
+ */
+const drawWalls = (ctx: CanvasRenderingContext2D, model: MapModel, palette: Palette, relief: number, specksOnlyOver = false) => {
   const { structure, specks } = wallsOf(model);
-  if (specks.length) drawSmooth(ctx, [specks], model, palette.speck);
+  if (specks.length) {
+    ctx.save();
+    if (specksOnlyOver) ctx.globalCompositeOperation = "source-atop";
+    drawSmooth(ctx, [specks], model, palette.speck);
+    ctx.restore();
+  }
   if (structure.length && relief > 0) drawRelief(ctx, [structure], model, palette, relief);
   else if (structure.length) drawSmooth(ctx, [structure], model, palette.wall);
 };
@@ -238,9 +260,12 @@ export const renderSelection = (
   return attempt(() => {
     const ctx = prepare(canvas, model, relief);
     if (!ctx) throw new CanvasUnavailable();
-    const runs = [...model.layers].filter(([type]) => selected.has(roomOfPixel(type))).map(([, r]) => r);
+    // Sols des pièces choisies seulement (leurs murs, 100 + n, restent des murs).
+    const runs = layerPasses(model)
+      .floors.filter((type) => pixelKind(type) === "room" && selected.has(type))
+      .map((type) => model.layers.get(type)!);
     if (runs.length) drawSmooth(ctx, runs, model, palette.selected);
-    drawWalls(ctx, model, palette, relief);
+    drawWalls(ctx, model, palette, relief, true);
   });
 };
 
@@ -259,8 +284,8 @@ const drawMap = (canvas: HTMLCanvasElement, model: MapModel, palette: Palette, r
   const roomColors = new Map(model.rooms.map((r) => [r.id, r.colorIndex]));
   // Regroupement par couleur : une passe de lissage par couleur.
   const floors = new Map<string, number[][]>();
-  for (const [type, runs] of model.layers) {
-    if (type === PX_CARPET || type === PX_WALL || type === PX_OBSTACLE_WALL) continue;
+  for (const type of layerPasses(model).floors) {
+    const runs = model.layers.get(type)!;
     const color = colorForType(type, model, palette, selected, roomColors);
     if (!color) continue;
     if (!floors.has(color)) floors.set(color, []);
@@ -373,6 +398,14 @@ const drawSlab = (ctx: CanvasRenderingContext2D, model: MapModel, palette: Palet
 };
 
 /**
+ * Flou de canvas (`ctx.filter`) pris en charge ? Absent de Safari : y affecter une valeur
+ * crée une simple propriété, sans effet sur le dessin.
+ */
+export const canvasFilterSupported = (
+  proto: object | undefined = typeof CanvasRenderingContext2D === "undefined" ? undefined : CanvasRenderingContext2D.prototype,
+): boolean => !!proto && "filter" in proto;
+
+/**
  * Murs en relief pour la vue inclinée : le côté est empilé vers le haut de la
  * carte (le fond, une fois inclinée), puis le dessus est posé à la hauteur du mur.
  */
@@ -390,20 +423,23 @@ const drawRelief = (ctx: CanvasRenderingContext2D, walls: number[][], model: Map
     const [ux, uy] = toCanvasVector(model.rotation, 0, -1);
     const [sx, sy] = toCanvasVector(model.rotation, model.scale, model.scale * 1.5);
     // Ombre douce au pied des murs, côté avant : donne la profondeur et sépare murs et sol.
-    ctx.save();
-    ctx.filter = `blur(${Math.max(1, model.scale)}px)`;
-    ctx.globalAlpha = 0.35;
-    ctx.globalCompositeOperation = "source-atop";
-    shade.width = layer.width;
-    shade.height = layer.height;
-    const sctx = context2d(shade);
-    sctx.drawImage(layer, 0, 0);
-    sctx.globalCompositeOperation = "source-in";
-    sctx.fillStyle = "#000";
-    sctx.fillRect(0, 0, shade.width, shade.height);
-    ctx.drawImage(shade, sx, sy);
-    ctx.restore();
-    shade.width = shade.height = 0;
+    // Sans flou de canvas (Safari) : pas d'ombre plutôt qu'une copie décalée à bords nets.
+    if (canvasFilterSupported()) {
+      ctx.save();
+      ctx.filter = `blur(${Math.max(1, model.scale)}px)`;
+      ctx.globalAlpha = 0.35;
+      ctx.globalCompositeOperation = "source-atop";
+      shade.width = layer.width;
+      shade.height = layer.height;
+      const sctx = context2d(shade);
+      sctx.drawImage(layer, 0, 0);
+      sctx.globalCompositeOperation = "source-in";
+      sctx.fillStyle = "#000";
+      sctx.fillRect(0, 0, shade.width, shade.height);
+      ctx.drawImage(shade, sx, sy);
+      ctx.restore();
+      shade.width = shade.height = 0;
+    }
     for (let i = 0; i < height; i++) ctx.drawImage(layer, ux * i, uy * i);
     lctx.globalCompositeOperation = "source-in";
     lctx.fillStyle = palette.wall;
