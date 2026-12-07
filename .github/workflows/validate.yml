@@ -142,7 +142,7 @@ jobs:
           path: frontend/.cache/browsers
           key: browsers-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
       - run: npm run visual
-      - name: Captures et différences (en cas d'écart ; références : scripts/visual_baseline.sh)
+      - name: "Captures et différences (en cas d'écart, références via scripts/visual_baseline.sh)"
         if: failure()
         uses: actions/upload-artifact@v7
         with:
