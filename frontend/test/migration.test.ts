@@ -11,7 +11,7 @@ import {
   migrationContext,
   migrationState,
   renamesDone,
-  repairSignature,
+  repairKeys,
   retargetAutomation,
   retargetConfig,
   saveDismissedRepair,
@@ -298,12 +298,28 @@ describe("correction rejouable après la bascule", () => {
     expect(renamesDone(renames, fromRegistry)).toEqual([renames[1]]);
   });
 
-  it("carte de reprise ignorée : retenue pour la même liste, revient si elle change", () => {
+  it("carte de reprise ignorée : retenue par automatisation, revient seulement pour une nouvelle", () => {
     const store = memory();
     const list = [{ id: "a1", name: "Cuisine" }, { id: "a2", name: "Salon" }];
-    saveDismissedRepair(store, "e1", repairSignature(list));
-    expect(isDismissedRepair(store, "e1", repairSignature([...list].reverse()))).toBe(true);
-    expect(isDismissedRepair(store, "e2", repairSignature(list))).toBe(false);
-    expect(isDismissedRepair(store, "e1", repairSignature([...list, { id: "a3", name: "Chambre" }]))).toBe(false);
+    saveDismissedRepair(store, "e1", repairKeys(list));
+    expect(isDismissedRepair(store, "e1", repairKeys([...list].reverse()))).toBe(true);
+    // Une corrigée à la main (liste réduite) : la carte ne revient pas pour l'autre.
+    expect(isDismissedRepair(store, "e1", repairKeys([list[1]]))).toBe(true);
+    // Liste différente au rechargement (correction en attente → liste du robot) : sous-ensemble, rien.
+    expect(isDismissedRepair(store, "e2", repairKeys(list))).toBe(false);
+    expect(isDismissedRepair(store, "e1", repairKeys([...list, { id: "a3", name: "Chambre" }]))).toBe(false);
+    // Les ignorées s'accumulent.
+    saveDismissedRepair(store, "e1", ["a3"]);
+    expect(isDismissedRepair(store, "e1", ["a1", "a2", "a3"])).toBe(true);
+    store.setItem("dreame_control.migration_fix_dismissed.e1", "{cassé");
+    expect(isDismissedRepair(store, "e1", ["a1"])).toBe(false);
+  });
+
+  it("registre illisible avant la bascule : conservé dans la correction en attente", () => {
+    const store = memory();
+    savePendingFix(store, "e1", { renames: [], deviceIds: [], registryIds: [], unknownSource: true });
+    expect(loadPendingFix(store, "e1")?.unknownSource).toBe(true);
+    savePendingFix(store, "e1", { renames: [], deviceIds: [], registryIds: [] });
+    expect(loadPendingFix(store, "e1")?.unknownSource).toBeUndefined();
   });
 });

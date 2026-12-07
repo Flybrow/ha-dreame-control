@@ -257,7 +257,11 @@ async def ws_rooms_edit(hass, connection, msg) -> None:
         elif op == "rename":
             segments = getattr(device.status.current_map, "segments", None) or {}
             segment = segments.get(msg["segment"])
-            if segment is not None and segment.type == 0 and segment.custom_name == msg["name"]:
+            if segment is None:
+                # Pièce absente de la carte (fusionnée dans l'appli, carte pas encore reçue) :
+                # l'amont n'enverrait rien et le rappel ne viendrait jamais.
+                raise RobotError("not_found", "Room not found on the current map")
+            if segment.type == 0 and segment.custom_name == msg["name"]:
                 # Nom inchangé : l'amont n'envoie rien (ni accusé de réception) ; ne pas
                 # garder le verrou 15 s pour répondre « non confirmé ».
                 result = {"confirmed": True}

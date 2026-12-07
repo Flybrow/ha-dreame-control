@@ -14,7 +14,14 @@ ENTRY = "entry"
 
 def _device(**caps):
     # Carte en direct n° 17, carte enregistrée (l'étage) n° 3 : comme sur un vrai D10 Plus.
-    live = SimpleNamespace(map_id=17, saved_map_id=3, virtual_walls=[], no_go_areas=[], no_mopping_areas=[])
+    live = SimpleNamespace(
+        map_id=17,
+        saved_map_id=3,
+        virtual_walls=[],
+        no_go_areas=[],
+        no_mopping_areas=[],
+        segments={n: SimpleNamespace(type=0, custom_name=None) for n in (1, 2, 4)},
+    )
     calls = []
     device = SimpleNamespace(
         device_connected=True,
@@ -627,6 +634,19 @@ async def test_room_rename_unchanged_name_answers_at_once(hass, client, monkeypa
         )
         msg = await asyncio.wait_for(client.receive_json(), 1)
     assert msg["result"] == {"confirmed": True}
+    assert calls == []
+
+
+async def test_room_rename_unknown_room_refused(hass, client):
+    # Pièce absente de la carte : l'amont n'enverrait rien ; erreur claire tout de suite.
+    device, calls = _device()
+    device.set_segment_name = lambda *a, **k: calls.append(("name", *a))
+    with patch.object(editor_api, "get_coordinator", return_value=SimpleNamespace(device=device)):
+        await client.send_json(
+            {"id": 1, "type": "dreame_control/rooms/edit", "entry_id": ENTRY, "op": "rename", "segment": 9, "name": "Bureau", "map_id": 3}
+        )
+        msg = await asyncio.wait_for(client.receive_json(), 1)
+    assert msg["error"]["code"] == "not_found"
     assert calls == []
 
 

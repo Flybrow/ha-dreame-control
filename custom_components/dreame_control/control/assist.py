@@ -32,12 +32,24 @@ ROOM_JOIN = {"fr": "[et|puis]", "en": "[and|then]"}
 ROOM_REPEATS = {"fr": "[ (deux|2|trois|3) fois]", "en": "[ (twice|(two|2|three|3) times)]"}
 # Jusqu'à trois pièces par phrase.
 MAX_ROOMS = 3
-# Seuls lettres, chiffres, espaces, apostrophes et tirets sont gardés dans les noms de
-# pièces : tout autre caractère peut appartenir à la syntaxe des phrases de hassil
-# (alternatives, options, listes, règles, « \ » d'échappement, « ; » de permutation) et
-# une phrase invalide casserait TOUTES les commandes vocales de HA. « & » non plus :
-# hassil ne le garde pas dans le texte reconnu. (Comparaison finale sur le nom normalisé.)
-TEMPLATE_CHARS = re.compile(r"[^\w\s'’-]")
+# Seuls lettres (signes combinants compris : accents décomposés, thaï, devanagari…),
+# chiffres, espaces, apostrophes, tirets et « _ » sont gardés dans les noms de pièces :
+# tout autre caractère peut appartenir à la syntaxe des phrases de hassil (alternatives,
+# options, listes, règles, « \ » d'échappement, « ; » de permutation) et une phrase
+# invalide casserait TOUTES les commandes vocales de HA. « & » non plus : hassil ne le
+# garde pas dans le texte reconnu. (Comparaison finale sur le nom normalisé.)
+NAME_PUNCTUATION = " '’-_"
+
+
+def _template_safe(name: str) -> str:
+    """Nom de pièce utilisable tel quel dans une phrase hassil (voir NAME_PUNCTUATION)."""
+    text = "".join(
+        c if c.isalnum() or c in NAME_PUNCTUATION or unicodedata.category(c).startswith("M") else " "
+        for c in unicodedata.normalize("NFC", name)
+    )
+    return re.sub(r"\s+", " ", text).strip()
+
+
 START = ["(lance|démarre|démarrer|lancer) [l'|le ](aspirateur|robot)", "start [the ](vacuum|robot)"]
 STOP = ["(arrête|stoppe|arrêter) [l'|le ](aspirateur|robot)", "stop [the ](vacuum|robot)"]
 DOCK = [
@@ -82,9 +94,11 @@ def room_sentences(names: set[str]) -> list[str]:
     """Phrases de nettoyage de pièces, limitées aux noms donnés (vide : aucune phrase)."""
     alternatives = set()
     for name in names:
-        clean = re.sub(r"\s+", " ", TEMPLATE_CHARS.sub(" ", name)).strip()
-        # Nom tel qu'affiché et sans accents (reconnaissance vocale qui les perd).
-        alternatives.update(v for v in (clean, _norm(clean)) if v)
+        clean = _template_safe(name)
+        # Nom tel qu'affiché, tirets dits comme des espaces (« chambre d'amis »), et sans
+        # accents ni ponctuation (reconnaissance vocale qui les perd).
+        variants = (clean, re.sub(r"\s+", " ", re.sub(r"[-_]", " ", clean)).strip(), _norm(clean))
+        alternatives.update(v for v in variants if v)
     if not alternatives:
         return []
     room = "(" + "|".join(sorted(alternatives)) + ")"

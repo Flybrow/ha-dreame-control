@@ -17,7 +17,7 @@ import {
   migrationContext,
   migrationState,
   renamesDone,
-  repairSignature,
+  repairKeys,
   retargetAutomation,
   saveDismissedRepair,
   savePendingFix,
@@ -130,15 +130,17 @@ export class DcMigrationCard extends LitElement {
       // Correction enregistrée : les automatisations qui visent un identifiant disparu ne sont
       // plus liées au robot, il faut toutes les relire.
       const automations: AutomationRef[] = pending ? await listAllAutomations(hass) : await (robotAutomations ?? listRobotAutomations(hass, device));
-      const context = this._context(pending ? renamesDone(pending.renames, await existingEntityIds(hass)) : [], pending ?? undefined);
+      const source = pending ? (pending.unknownSource ? "unknown" : pending) : undefined;
+      const context = this._context(pending ? renamesDone(pending.renames, await existingEntityIds(hass)) : [], source);
       const { editable, manual } = affectedAutomations(automations, context);
       if (pending && !editable.length && !manual.length) {
         clearPendingFix(storage(), device.entry_id);
         this._repair = undefined;
       } else if (
         (editable.length || (pending && manual.length)) &&
-        // Ignorée pour cette même liste (ex. automatisation YAML qu'on ne peut pas réécrire).
-        !(!pending && isDismissedRepair(storage(), device.entry_id, repairSignature([...editable.map((e) => e.automation), ...manual])))
+        // Seulement pour une automatisation pas encore ignorée (ex. automatisation YAML qu'on
+        // ne peut pas réécrire : ignorée une fois, elle ne refait pas apparaître la carte).
+        !isDismissedRepair(storage(), device.entry_id, repairKeys([...editable.map((e) => e.automation), ...manual]))
       ) {
         this._repair = { pending, automations, context };
       } else this._repair = undefined;
@@ -191,6 +193,7 @@ export class DcMigrationCard extends LitElement {
       renames: planRenames,
       deviceIds: source && source !== "unknown" ? source.deviceIds : [],
       registryIds: source && source !== "unknown" ? source.registryIds : [],
+      ...(source === "unknown" ? { unknownSource: true } : {}),
     });
     this._busy = true;
     this._message = undefined;
@@ -241,8 +244,9 @@ export class DcMigrationCard extends LitElement {
   private _dismissRepair(): void {
     if (this.device && this._repair) {
       const { editable, manual } = affectedAutomations(this._repair.automations, this._repair.context);
-      saveDismissedRepair(storage(), this.device.entry_id, repairSignature([...editable.map((e) => e.automation), ...manual]));
-      clearPendingFix(storage(), this.device.entry_id);
+      // La correction en attente est gardée : une automatisation nouvellement touchée
+      // refera apparaître la carte, avec les renommages encore connus.
+      saveDismissedRepair(storage(), this.device.entry_id, repairKeys([...editable.map((e) => e.automation), ...manual]));
     }
     this._repair = undefined;
   }

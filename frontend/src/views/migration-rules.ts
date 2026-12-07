@@ -238,6 +238,8 @@ export interface PendingFix {
   renames: Rename[];
   deviceIds: string[];
   registryIds: string[];
+  /** Registre illisible avant la bascule : références à l'appareil toutes à vérifier. */
+  unknownSource?: boolean;
 }
 
 type KeyValueStore = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -263,7 +265,12 @@ export const loadPendingFix = (store: KeyValueStore | undefined, entryId: string
       !isStringList(raw.registryIds)
     )
       return undefined;
-    return { renames: renames.map((r) => ({ from: r.from, to: r.to })), deviceIds: raw.deviceIds, registryIds: raw.registryIds };
+    return {
+      renames: renames.map((r) => ({ from: r.from, to: r.to })),
+      deviceIds: raw.deviceIds,
+      registryIds: raw.registryIds,
+      ...(raw.unknownSource === true ? { unknownSource: true } : {}),
+    };
   } catch {
     return undefined;
   }
@@ -285,26 +292,32 @@ export const clearPendingFix = (store: KeyValueStore | undefined, entryId: strin
 export const renamesDone = (renames: readonly Rename[], existing: ReadonlySet<string>): Rename[] =>
   renames.filter((r) => !existing.has(r.from));
 
-/** Carte de reprise ignorée : retenue pour cette liste d'automatisations (une nouvelle la refait apparaître). */
+/**
+ * Automatisations ignorées dans la carte de reprise (par robot) : la carte ne revient que
+ * pour une automatisation pas encore ignorée. Corriger l'une d'elles à la main ne la fait
+ * pas revenir pour les autres.
+ */
 const dismissKey = (entryId: string) => `dreame_control.migration_fix_dismissed.${entryId}`;
-export const repairSignature = (automations: readonly AutomationRef[]): string =>
-  automations
-    .map((a) => a.id ?? a.name)
-    .sort()
-    .join("\n");
-export const saveDismissedRepair = (store: KeyValueStore | undefined, entryId: string, signature: string): void => {
+export const repairKeys = (automations: readonly AutomationRef[]): string[] => automations.map((a) => a.id ?? a.name);
+const dismissedKeys = (store: KeyValueStore | undefined, entryId: string): Set<string> => {
   try {
-    store?.setItem(dismissKey(entryId), signature);
+    const raw = JSON.parse(store?.getItem(dismissKey(entryId)) ?? "[]");
+    return new Set(isStringList(raw) ? raw : []);
+  } catch {
+    return new Set();
+  }
+};
+export const saveDismissedRepair = (store: KeyValueStore | undefined, entryId: string, keys: readonly string[]): void => {
+  try {
+    store?.setItem(dismissKey(entryId), JSON.stringify([...new Set([...dismissedKeys(store, entryId), ...keys])]));
   } catch {
     // Stockage indisponible : ignorée pour la session seulement.
   }
 };
-export const isDismissedRepair = (store: KeyValueStore | undefined, entryId: string, signature: string): boolean => {
-  try {
-    return store?.getItem(dismissKey(entryId)) === signature;
-  } catch {
-    return false;
-  }
+/** Toutes ces automatisations ont déjà été ignorées (liste vide : rien à montrer). */
+export const isDismissedRepair = (store: KeyValueStore | undefined, entryId: string, keys: readonly string[]): boolean => {
+  const dismissed = dismissedKeys(store, entryId);
+  return keys.every((k) => dismissed.has(k));
 };
 
 /** Contexte de correction d'après les données disponibles (avant la bascule ou en reprise). */

@@ -139,6 +139,28 @@ def test_room_names_with_template_characters_compile():
         assert matches(text), text
 
 
+def test_room_names_with_combining_marks_and_hyphens():
+    """Signes combinants (thaï, devanagari, accents décomposés) gardés dans le nom ; tiret
+    dit comme une espace. Avant, le nom était coupé et la pièce n'était plus reconnue."""
+    from custom_components.dreame_control.control.assist import _match_rooms, _parse_rooms, room_sentences, rooms_text
+
+    names = {"ห้องนอน", "गृह", "Séjour", "Chambre-d'amis"}
+    matches = _recognizer(room_sentences(names))
+    for text in ("nettoie ห้องนอน", "nettoie गृह", "aspire le séjour", "nettoie la chambre d'amis", "nettoie chambre-d'amis"):
+        assert matches(text), text
+    # La comparaison finale (même chemin qu'à l'exécution) retrouve la pièce reconnue.
+    by_name = _selected_rooms({"rooms": {"M": [{"id": i, "name": n} for i, n in enumerate(sorted(names))]}, "selected_map": "M"})
+    for text, expected in (
+        ("aspire le séjour", "Séjour"),
+        ("nettoie la chambre d'amis", "Chambre-d'amis"),
+        ("nettoie ห้องนอน", "ห้องนอน"),
+        ("nettoie गृह", "गृह"),
+    ):
+        words = rooms_text(text)
+        candidates = [_parse_rooms(words, split=False, strip=False), _parse_rooms(words, split=False), _parse_rooms(words)]
+        found = _match_rooms(by_name, candidates)
+        assert found and [r[1] for r in found[0]] == [expected], (text, found)
+
 def test_invalid_sentences_are_not_registered():
     from custom_components.dreame_control.control.assist import sentences_compile
 
