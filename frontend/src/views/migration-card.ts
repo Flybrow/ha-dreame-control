@@ -130,8 +130,9 @@ export class DcMigrationCard extends LitElement {
       // Correction enregistrée : les automatisations qui visent un identifiant disparu ne sont
       // plus liées au robot, il faut toutes les relire.
       const automations: AutomationRef[] = pending ? await listAllAutomations(hass) : await (robotAutomations ?? listRobotAutomations(hass, device));
-      const source = pending ? (pending.unknownSource ? "unknown" : pending) : undefined;
-      const context = this._context(pending ? renamesDone(pending.renames, await existingEntityIds(hass)) : [], source);
+      // Reprise : toutes les automatisations de HA sont relues ; un registre illisible avant
+      // la bascule n'est pas transposé (tout déclencheur d'appareil serait signalé).
+      const context = this._context(pending ? renamesDone(pending.renames, await existingEntityIds(hass)) : [], pending ?? undefined);
       const { editable, manual } = affectedAutomations(automations, context);
       if (pending && !editable.length && !manual.length) {
         clearPendingFix(storage(), device.entry_id);
@@ -193,7 +194,6 @@ export class DcMigrationCard extends LitElement {
       renames: planRenames,
       deviceIds: source && source !== "unknown" ? source.deviceIds : [],
       registryIds: source && source !== "unknown" ? source.registryIds : [],
-      ...(source === "unknown" ? { unknownSource: true } : {}),
     });
     this._busy = true;
     this._message = undefined;
@@ -244,9 +244,11 @@ export class DcMigrationCard extends LitElement {
   private _dismissRepair(): void {
     if (this.device && this._repair) {
       const { editable, manual } = affectedAutomations(this._repair.automations, this._repair.context);
-      // La correction en attente est gardée : une automatisation nouvellement touchée
-      // refera apparaître la carte, avec les renommages encore connus.
+      // Ignorées une à une (la carte ne revient que pour une autre) ; la correction en
+      // attente est abandonnée (sinon toutes les automatisations seraient relues à chaque
+      // affichage, pour une liste qui ne se vide jamais).
       saveDismissedRepair(storage(), this.device.entry_id, repairKeys([...editable.map((e) => e.automation), ...manual]));
+      clearPendingFix(storage(), this.device.entry_id);
     }
     this._repair = undefined;
   }

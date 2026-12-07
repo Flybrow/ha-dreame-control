@@ -161,6 +161,16 @@ def test_room_names_with_combining_marks_and_hyphens():
         found = _match_rooms(by_name, candidates)
         assert found and [r[1] for r in found[0]] == [expected], (text, found)
 
+def test_rooms_with_same_normalized_name_are_not_guessed():
+    # « Phòng bà » et « Phòng ba » ont la même forme normalisée : l'une des deux était
+    # nettoyée au hasard (la dernière) ; maintenant aucune, les autres restent reconnues.
+    by_name = _selected_rooms(
+        {"rooms": {"M": [{"id": 1, "name": "Phòng bà"}, {"id": 2, "name": "Phòng ba"}, {"id": 3, "name": "Cuisine"}]}, "selected_map": "M"}
+    )
+    assert "phong ba" not in by_name
+    assert by_name["cuisine"] == (3, "Cuisine")
+
+
 def test_invalid_sentences_are_not_registered():
     from custom_components.dreame_control.control.assist import sentences_compile
 

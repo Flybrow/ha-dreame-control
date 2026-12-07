@@ -238,8 +238,6 @@ export interface PendingFix {
   renames: Rename[];
   deviceIds: string[];
   registryIds: string[];
-  /** Registre illisible avant la bascule : références à l'appareil toutes à vérifier. */
-  unknownSource?: boolean;
 }
 
 type KeyValueStore = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -265,12 +263,7 @@ export const loadPendingFix = (store: KeyValueStore | undefined, entryId: string
       !isStringList(raw.registryIds)
     )
       return undefined;
-    return {
-      renames: renames.map((r) => ({ from: r.from, to: r.to })),
-      deviceIds: raw.deviceIds,
-      registryIds: raw.registryIds,
-      ...(raw.unknownSource === true ? { unknownSource: true } : {}),
-    };
+    return { renames: renames.map((r) => ({ from: r.from, to: r.to })), deviceIds: raw.deviceIds, registryIds: raw.registryIds };
   } catch {
     return undefined;
   }

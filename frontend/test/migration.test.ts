@@ -315,11 +315,4 @@ describe("correction rejouable après la bascule", () => {
     expect(isDismissedRepair(store, "e1", ["a1"])).toBe(false);
   });
 
-  it("registre illisible avant la bascule : conservé dans la correction en attente", () => {
-    const store = memory();
-    savePendingFix(store, "e1", { renames: [], deviceIds: [], registryIds: [], unknownSource: true });
-    expect(loadPendingFix(store, "e1")?.unknownSource).toBe(true);
-    savePendingFix(store, "e1", { renames: [], deviceIds: [], registryIds: [] });
-    expect(loadPendingFix(store, "e1")?.unknownSource).toBeUndefined();
-  });
 });

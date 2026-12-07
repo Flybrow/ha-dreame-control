@@ -179,7 +179,18 @@ def _selected_rooms(attributes) -> dict[str, tuple[int, str]]:
         rooms = next(iter(maps.values()))
     else:
         return {}
-    return {_norm(r["name"]): (r["id"], r["name"]) for r in rooms or [] if r.get("name")}
+    by_name: dict[str, tuple[int, str]] = {}
+    ambiguous: set[str] = set()
+    for room in rooms or []:
+        if not room.get("name"):
+            continue
+        key = _norm(room["name"])
+        if key in by_name and by_name[key][0] != room["id"]:
+            # Deux pièces de même nom normalisé (« Chambre » deux fois, « Phòng bà » et
+            # « Phòng ba ») : ne pas deviner laquelle nettoyer.
+            ambiguous.add(key)
+        by_name[key] = (room["id"], room["name"])
+    return {k: v for k, v in by_name.items() if k not in ambiguous}
 
 
 def _parse_rooms(text: str, split: bool = True, strip: bool = True) -> tuple[list[str], int]:
