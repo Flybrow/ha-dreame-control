@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 — 2026-12-07
 
 - **Lighter loading**: the file loaded on every HA page drops from 416 to 243 KB. Only the user's language is downloaded, and the Map & zones, Schedules, Settings and History tabs are loaded the first time they are opened. If one cannot be loaded (connection lost, or files replaced by an integration update), the interface says so and offers to reload the page.
 - **Smoother loading**: a softly pulsing grey floor-plan outline replaces "Loading map…", and each tab fades in.

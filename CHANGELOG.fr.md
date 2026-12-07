@@ -1,6 +1,6 @@
 # Journal des modifications
 
-## Non publié
+## 1.3.0 — 2026-12-07
 
 - **Chargement plus léger** : le fichier chargé sur chaque page de HA passe de 416 à 243 Ko. Seule la langue de l'utilisateur est téléchargée, et les onglets Carte & zones, Planning, Réglages et Historique ne sont chargés qu'à leur première ouverture. Si l'un d'eux ne peut pas être chargé (connexion perdue, ou fichiers remplacés par une mise à jour de l'intégration), l'interface le dit et propose de recharger la page.
 - **Chargement plus doux** : une silhouette de plan grisée qui pulse doucement remplace « Chargement de la carte… », et chaque onglet apparaît en léger fondu.

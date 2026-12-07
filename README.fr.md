@@ -10,7 +10,7 @@ Assistant.
 
 ![Carte en direct et nettoyage par pièce](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/clean-dark.png)
 
-> **Version 1.2.1.** Testée au quotidien sur un DreameBot D10 Plus ; les
+> **Version 1.3.0.** Testée au quotidien sur un DreameBot D10 Plus ; les
 > fonctions propres à d'autres modèles (caméra, lavage des serpillières,
 > reconnaissance des tapis…) ne sont pas encore confirmées partout (voir
 > [Testé](#testé)). Vos retours sont les bienvenus dans les
