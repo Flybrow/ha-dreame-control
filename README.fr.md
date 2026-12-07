@@ -23,13 +23,17 @@ Assistant.
 - **Panneau latéral**, **carte Lovelace** (`custom:dreame-control-card`) et
   **tuile** compacte (`custom:dreame-control-tile-card`, qui ouvre la vue
   complète dans une fenêtre). Style natif Home Assistant (couleurs du thème,
-  clair / sombre), pensé pour téléphone, tablette murale et PC.
+  clair / sombre), pensé pour téléphone, tablette murale et PC. **Léger** : seule
+  votre langue est téléchargée, et les onglets moins utilisés (Carte & zones,
+  Planning, Réglages, Historique) le sont à leur première ouverture.
+  **Retour haptique** (appui long, choix d'une pièce, bascules), selon le
+  réglage « Vibration » de votre profil Home Assistant.
 - **Carte en direct** : robot qui se déplace en douceur, trajet, pièces, base,
   contours lissés, vue 2D ou 3D ; zoom (pincement / molette), déplacement.
   Bouton **carte native** : l'image dessinée par l'intégration (celle jointe aux
   notifications, au style de l'appli Dreame), avec par-dessus le robot qui se
   déplace en douceur, son trajet, la sélection des pièces, les zones et les
-  étiquettes. Sur la carte Lovelace, les boutons de la carte (localiser,
+  étiquettes ; passage en fondu entre les deux. Sur la carte Lovelace, les boutons de la carte (localiser,
   verrouiller, 3D, carte native) se rangent dans un **bouton menu**.
   **Appui long** (ou clic droit) sur la carte : nettoyer cette pièce, l'ajouter
   à la sélection, ouvrir ses réglages, aller à ce point, nettoyer autour.
@@ -186,6 +190,11 @@ si vous n'en avez plus l'usage.
   lancée.
 - **Tablette murale** : la carte se met en pause quand l'onglet est caché depuis
   30 s, et reprend dès qu'il revient.
+- **Après une mise à jour** : une page déjà ouverte propose de se recharger.
+  Si un onglet ne peut pas être chargé (connexion perdue, ou anciens fichiers
+  remplacés par la mise à jour), il le dit et propose aussi de recharger.
+- **Moins d'animations** : si votre système le demande (réglage
+  d'accessibilité), les animations de l'interface sont coupées.
 
 ## Testé
 
@@ -213,10 +222,15 @@ si vous n'en avez plus l'usage.
   `upstream/COMMIT`), sans la carte payante ; chaque transformation est vérifiée
   et échoue clairement si l'amont change.
 - Interface : `frontend/` (TypeScript + Lit) : `npm ci && npm run build`. Le
-  bundle est versionné dans `custom_components/dreame_control/control/www/`.
+  bundle est versionné dans `custom_components/dreame_control/control/www/` :
+  un point d'entrée chargé sur chaque page de Home Assistant, servi sous
+  `/dreame_control_static/<empreinte>/dreame-control.js`, et des morceaux
+  chargés à la demande (`chunks/`, langues et onglets moins utilisés). Le build
+  échoue en cas de dépendance circulaire entre modules.
 - **Vérifications** : `scripts/check.sh` lance les vérifications locales
-  (types, tests de l'interface avec Vitest, bundle à jour, analyse statique
-  ruff, tests pytest ; `CHECK_SYNC=1` ajoute le contrôle du code amont généré).
+  (types, tests de l'interface avec Vitest — dont des tests de composants dans
+  un DOM, `frontend/test/dom/` —, bundle à jour, analyse statique ruff, tests
+  pytest ; `CHECK_SYNC=1` ajoute le contrôle du code amont généré).
   Le CI fait de même, plus hassfest et la validation HACS, avec les tests Python sur la version minimale annoncée
   (2026.10) et sur la plus récente que l'outil de test de Home Assistant
   propose (il suit HA avec retard), charge l'intégration avec la **dernière**
@@ -224,9 +238,19 @@ si vous n'en avez plus l'usage.
   dernière version), et vérifie que
   le code amont généré correspond au script de synchro ; il tourne aussi chaque
   semaine sans nouveau commit. Un test de contrat vérifie que
-  chaque commande et action appelée par l'interface existe côté serveur.
+  chaque commande et action appelée par l'interface existe côté serveur, et un
+  autre que les fichiers de workflow du CI sont valides.
+- **Comparaison visuelle** (CI, job `visual`) : 13 scènes du mode démo
+  (`frontend/demo/visual.mjs`) comparées aux images de référence de
+  `frontend/visual/baseline/` ; le CI échoue au-delà de 0,1 % de pixels
+  différents et joint les captures et les différences. Les références sont
+  produites par le CI (Ubuntu 24.04, Chrome de Puppeteer à version fixe) : après
+  un changement voulu de l'interface, `scripts/visual_baseline.sh` reprend les
+  captures du dernier passage en échec ; les regarder avant de les commiter.
+  `npm run visual` compare aussi en local (les polices diffèrent hors du CI).
 - Démo avec un logement fictif : `npm run build`, puis servir `frontend/demo/`
-  et ouvrir `index.html?dark=1` (`&narrow=1`, `&tab=1`, `&lang=en`…).
+  et ouvrir `index.html?dark=1` (`&narrow=1`, `&tab=1`, `&lang=en`, `&card=1`,
+  `&loading=1`…).
   `BROWSER=<chemin de Chrome ou Edge> npm run shots` régénère les captures du
   README (français et anglais) et signale toute erreur JavaScript, une carte
   vide ou un mauvais onglet (`SHOTS_DIR=<dossier>` pour écrire ailleurs).

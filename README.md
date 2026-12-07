@@ -21,12 +21,16 @@ in your Home Assistant theme.
 - **Sidebar panel**, **Lovelace card** (`custom:dreame-control-card`) and a
   compact **tile** (`custom:dreame-control-tile-card`, which opens the full view
   in a pop-up). Native Home Assistant style (theme colours, light / dark), made
-  for phone, wall tablet and PC.
+  for phone, wall tablet and PC. **Lightweight**: only your language is
+  downloaded, and the less used tabs (Map & zones, Schedules, Settings, History)
+  are loaded the first time they are opened. **Haptic feedback** (long press,
+  picking a room, toggles), following the "Vibrate" setting of your Home
+  Assistant profile.
 - **Live map**: smoothly moving robot, path, rooms, dock, smoothed outlines, 2D
   or 3D view; zoom (pinch / wheel), pan. **Native map** button: the image drawn
   by the integration (the one attached to notifications, in the Dreame app
   style), with the robot moving smoothly, its path, room selection, zones and
-  labels on top. On the Lovelace card, the map buttons (locate, lock, 3D,
+  labels on top; cross-fade between the two. On the Lovelace card, the map buttons (locate, lock, 3D,
   native map) fold into a **menu button**. **Long press** (or right click) on the
   map: clean this room, add it to the selection, open its settings, go to this
   point, clean around it.
@@ -167,6 +171,11 @@ no longer need them.
   for confirmation before running.
 - **Wall tablet**: the map pauses when the tab has been hidden for 30 s and
   resumes as soon as it comes back.
+- **After an update**: an already open page offers to reload. If a tab cannot
+  be loaded (connection lost, or old files replaced by the update), it says so
+  and also offers to reload.
+- **Reduced motion**: when your system asks for it (accessibility setting), the
+  interface's animations are turned off.
 
 ## Tested
 
@@ -194,9 +203,14 @@ no longer need them.
   `upstream/COMMIT`), without the paid card; each transformation is checked and
   fails loudly if upstream changes.
 - Interface: `frontend/` (TypeScript + Lit): `npm ci && npm run build`. The
-  bundle is committed in `custom_components/dreame_control/control/www/`.
+  bundle is committed in `custom_components/dreame_control/control/www/`: an
+  entry loaded on every Home Assistant page, served under
+  `/dreame_control_static/<fingerprint>/dreame-control.js`, and chunks loaded on
+  demand (`chunks/`, languages and less used tabs). The build fails on a
+  circular dependency between modules.
 - **Checks**: `scripts/check.sh` runs the local checks (types, interface tests
-  with Vitest, bundle up to date, ruff static analysis, pytest; `CHECK_SYNC=1`
+  with Vitest — including component tests in a DOM, `frontend/test/dom/` —,
+  bundle up to date, ruff static analysis, pytest; `CHECK_SYNC=1`
   adds the generated upstream code check). CI does the same, plus hassfest and
   HACS validation,
   with the Python tests on the announced minimum version (2026.10) and on the
@@ -205,9 +219,19 @@ no longer need them.
   (`scripts/import_check.py`, which fails if pip could not install that latest
   release), and checks that the generated upstream code
   matches the sync script; it also runs weekly without new commits. A contract test checks that every command and action called by the
-  interface exists on the server.
+  interface exists on the server, and another that the CI workflow files are
+  valid.
+- **Visual comparison** (CI, `visual` job): 13 demo-mode scenes
+  (`frontend/demo/visual.mjs`) compared with the reference images in
+  `frontend/visual/baseline/`; CI fails above 0.1 % of differing pixels and
+  attaches the screenshots and diffs. References are produced by CI (Ubuntu
+  24.04, Puppeteer's pinned Chrome): after an intended interface change,
+  `scripts/visual_baseline.sh` takes the screenshots of the last failed run;
+  look at them before committing. `npm run visual` also compares locally (fonts
+  differ outside CI).
 - Demo with a fictional home: `npm run build`, then serve `frontend/demo/` and
-  open `index.html?dark=1` (`&narrow=1`, `&tab=1`, `&lang=en`…).
+  open `index.html?dark=1` (`&narrow=1`, `&tab=1`, `&lang=en`, `&card=1`,
+  `&loading=1`…).
   `BROWSER=<path to Chrome or Edge> npm run shots` regenerates the README
   screenshots (French and English) and reports any JavaScript error, a blank
   map or a wrong tab (`SHOTS_DIR=<folder>` to write elsewhere).

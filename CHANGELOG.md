@@ -2,10 +2,11 @@
 
 ## Unreleased
 
-- **Lighter loading**: the file loaded on every HA page drops from 416 to 243 KB. Only the user's language is downloaded, and the Map & zones, Schedules, Settings and History tabs are loaded the first time they are opened. If their files changed in the meantime (integration update), the interface offers to reload the page.
+- **Lighter loading**: the file loaded on every HA page drops from 416 to 243 KB. Only the user's language is downloaded, and the Map & zones, Schedules, Settings and History tabs are loaded the first time they are opened. If one cannot be loaded (connection lost, or files replaced by an integration update), the interface says so and offers to reload the page.
 - **Smoother loading**: a softly pulsing grey floor-plan outline replaces "Loading map…", and each tab fades in.
 - **Native map**: cross-fade between the integration's image and Dreame Control's drawing, both ways.
-- **Vibration**: a short haptic feedback accompanies a long press on the map, picking a room, the toggles (lock, 3D, native map) and the menu button. It goes through the HA companion app when present, and follows the "Vibrate" setting of the HA profile.
+- **Reduced motion**: when the system asks for it, continuous animations (robot ring, current room dot) are turned off, like the others.
+- **Vibration**: a short haptic feedback accompanies a long press on the map, picking a room, the toggles (lock, 3D, native map) and the menu button. Home Assistant handles it (browser vibration or companion app), following the "Vibrate" setting of the profile.
 - **Lovelace card**: the map's floating buttons (locate, lock, 3D, native map) fold into a menu button. One tap unfolds them in a cascade; another tap, a tap on the map or Escape folds them back. A dot on the menu button shows when a setting is on (lock, 3D or native map). The animation is skipped when the system asks for reduced motion. The panel header keeps its buttons.
 
 ## 1.2.1 — 2026-12-07
