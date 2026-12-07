@@ -47,6 +47,7 @@ import { DEFAULT_MAP_STATE, type MapState, type SectionBase } from "./section";
 import { SECTIONS, type Section } from "./sections";
 import "./settings-section";
 import "./temp-map-banner";
+import { MapToolsMenu, mapToolsStyles, renderMapTools } from "./map-tools";
 
 /** Nouvel essai d'abonnement à la carte : 2 s, puis de plus en plus espacé (1 min max). */
 const RETRY_MIN = 2000;
@@ -83,6 +84,11 @@ export abstract class ViewBase extends LitElement {
   @state() protected _tilted = false;
   /** Carte native : image du moteur de rendu de l'intégration au lieu du dessin de Dreame Control. */
   @state() protected _native = false;
+  /** Menu des boutons flottants de la carte. */
+  private readonly _tools = new MapToolsMenu(
+    () => this.requestUpdate(),
+    () => this.renderRoot?.querySelector(".tools"),
+  );
   private _nativeRef: NativeImage | null = null;
   /** Image native reçue du serveur (sans robot ni trajet) et son abonnement. */
   private readonly _nativeFeed = new NativeFeed(
@@ -153,6 +159,7 @@ export abstract class ViewBase extends LitElement {
   disconnectedCallback(): void {
     super.disconnectedCallback();
     document.removeEventListener("visibilitychange", this._onVisibility);
+    this._tools.set(false);
     window.clearTimeout(this._hideTimer);
     this._paused = false;
     this._unsubscribe();
@@ -640,7 +647,22 @@ export abstract class ViewBase extends LitElement {
           : nothing}
       ${this._obstacle ? this._renderObstacle(this._obstacle) : nothing}
       ${this._hold ? this._renderHoldMenu(this._hold) : nothing}
-      ${withFabs ? this._renderMapButtons("fab") : nothing}
+      ${withFabs
+        ? renderMapTools(
+            {
+              open: this._tools.open,
+              active: this._locked || this._tilted || (this._native && !!this._mapCamera),
+              label: this._t("map_tools"),
+              onToggle: () => this._tools.set(!this._tools.open),
+              onClose: () => {
+                this._tools.set(false);
+                // Fermé au clavier : le focus revient au bouton menu.
+                this.renderRoot.querySelector<HTMLButtonElement>(".tools .menu")?.focus();
+              },
+            },
+            this._mapButtonList("fab"),
+          )
+        : nothing}
     `;
   }
 
@@ -695,22 +717,28 @@ export abstract class ViewBase extends LitElement {
     items[next]?.focus();
   };
 
-  /** Boutons localiser / verrouiller (flottants ou dans un en-tête). */
+  /** Boutons localiser / verrouiller / 3D / carte native (dans le menu flottant ou dans un en-tête). */
   protected _renderMapButtons(cls: string) {
-    return html`
-      <button class=${cls} title=${this._t("locate_robot")} @click=${() => this._map?.locate()}>${icon(mdiCrosshairsGps)}</button>
-      <button class="${cls} lock ${this._locked ? "on" : ""}" title=${this._t("lock_map")} aria-pressed=${this._locked ? "true" : "false"} @click=${this._toggleLock}>
+    return this._mapButtonList(cls);
+  }
+
+  private _mapButtonList(cls: string) {
+    const list = [
+      html`<button class=${cls} title=${this._t("locate_robot")} @click=${() => this._map?.locate()}>${icon(mdiCrosshairsGps)}</button>`,
+      html`<button class="${cls} lock ${this._locked ? "on" : ""}" title=${this._t("lock_map")} aria-pressed=${this._locked ? "true" : "false"} @click=${this._toggleLock}>
         ${icon(this._locked ? mdiLock : mdiLockOpenVariant)}
-      </button>
-      <button class="${cls} tilt ${this._tilted ? "on" : ""}" title=${this._t("view_3d")} aria-pressed=${this._tilted ? "true" : "false"} @click=${this._toggleTilt}>
+      </button>`,
+      html`<button class="${cls} tilt ${this._tilted ? "on" : ""}" title=${this._t("view_3d")} aria-pressed=${this._tilted ? "true" : "false"} @click=${this._toggleTilt}>
         <span class="tilt-text">${this._tilted ? "2D" : "3D"}</span>
-      </button>
-      ${this._mapCamera
-        ? html`<button class="${cls} native ${this._native ? "on" : ""}" title=${this._t("map_native")} aria-pressed=${this._native ? "true" : "false"} @click=${this._toggleNative}>
-            ${icon(mdiImageOutline)}
-          </button>`
-        : nothing}
-    `;
+      </button>`,
+    ];
+    if (this._mapCamera)
+      list.push(
+        html`<button class="${cls} native ${this._native ? "on" : ""}" title=${this._t("map_native")} aria-pressed=${this._native ? "true" : "false"} @click=${this._toggleNative}>
+          ${icon(mdiImageOutline)}
+        </button>`,
+      );
+    return list;
   }
 }
 
@@ -908,41 +936,10 @@ export const mapLayerStyles = css`
     margin: 4px 6px;
     background: var(--divider-color);
   }
-  .fab {
-    position: absolute;
-    top: 8px;
-    right: 8px;
-    width: 40px;
-    height: 40px;
-    border-radius: 50%;
-    border: none;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--primary-text-color);
-    background: var(--card-background-color, #fff);
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
-    cursor: pointer;
-    z-index: 2;
-  }
-  .fab.lock {
-    top: 56px;
-  }
-  .fab.tilt {
-    top: 104px;
-  }
   .tilt-text {
     font-size: 13px;
     font-weight: 700;
     letter-spacing: 0.5px;
   }
-  .fab.native {
-    top: 152px;
-  }
-  .fab.native.on,
-  .fab.tilt.on,
-  .fab.lock.on {
-    background: var(--primary-color);
-    color: var(--text-primary-color, #fff);
-  }
+  ${mapToolsStyles}
 `;

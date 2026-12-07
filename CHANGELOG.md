@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Lovelace card**: the map's floating buttons (locate, lock, 3D, native map) fold into a menu button. One tap unfolds them in a cascade; another tap, a tap on the map or Escape folds them back. A dot on the menu button shows when a setting is on (lock, 3D or native map). The animation is skipped when the system asks for reduced motion. The panel header keeps its buttons.
+
 ## 1.2.1 — 2026-12-07
 
 - **Native map**: the robot now moves smoothly instead of jumping from one position to the next, and its path follows it, as on Dreame Control's drawing. The image is drawn by the integration without the robot or path, with the same settings as the map camera (colours, icons, hidden objects). Dreame Control draws them on top, and the image is only sent again when it changes. Notifications and the map camera are unchanged.

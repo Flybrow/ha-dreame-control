@@ -29,7 +29,8 @@ Assistant.
   Bouton **carte native** : l'image dessinée par l'intégration (celle jointe aux
   notifications, au style de l'appli Dreame), avec par-dessus le robot qui se
   déplace en douceur, son trajet, la sélection des pièces, les zones et les
-  étiquettes.
+  étiquettes. Sur la carte Lovelace, les boutons de la carte (localiser,
+  verrouiller, 3D, carte native) se rangent dans un **bouton menu**.
   **Appui long** (ou clic droit) sur la carte : nettoyer cette pièce, l'ajouter
   à la sélection, ouvrir ses réglages, aller à ce point, nettoyer autour.
 - **Nettoyage** : complet, **par pièces** (touchées sur la carte ou dans la

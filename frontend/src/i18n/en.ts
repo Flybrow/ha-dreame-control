@@ -4,6 +4,7 @@ export const en = {
   loading_map: "Loading map…",
   view_3d: "3D view",
   map_native: "Native map (image from the vacuum integration)",
+  map_tools: "Map tools",
   loading: "Loading…",
   update_available: "Dreame Control has been updated.",
   reload: "Reload",

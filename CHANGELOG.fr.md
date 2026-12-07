@@ -1,5 +1,9 @@
 # Journal des modifications
 
+## Non publié
+
+- **Carte Lovelace** : les boutons flottants de la carte (localiser, verrouiller, 3D, carte native) se rangent dans un bouton menu. Un appui le déplie en cascade, un nouvel appui, un appui sur la carte ou Échap le replie. Une pastille sur le bouton menu signale qu'un réglage est actif (verrou, 3D ou carte native). L'animation est coupée si le système demande moins d'animations. L'en-tête du panneau garde ses boutons.
+
 ## 1.2.1 — 2026-12-07
 
 - **Carte native** : le robot avance désormais en douceur au lieu de sauter d'une position à l'autre, et son trajet le suit, comme sur le dessin de Dreame Control. L'intégration dessine l'image sans le robot ni le trajet, avec les mêmes réglages que la caméra de carte (couleurs, icônes, objets masqués). Dreame Control les dessine par-dessus, et l'image n'est renvoyée que lorsqu'elle change. Les notifications et la caméra de carte ne changent pas.

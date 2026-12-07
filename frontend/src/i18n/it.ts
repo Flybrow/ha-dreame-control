@@ -6,6 +6,7 @@ export const it: Strings = {
   loading_map: "Caricamento mappa…",
   view_3d: "Vista 3D",
   map_native: "Mappa nativa (immagine dell'integrazione del robot)",
+  map_tools: "Strumenti della mappa",
   loading: "Caricamento…",
   update_available: "Dreame Control è stato aggiornato.",
   reload: "Ricarica",

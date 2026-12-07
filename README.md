@@ -26,7 +26,8 @@ in your Home Assistant theme.
   or 3D view; zoom (pinch / wheel), pan. **Native map** button: the image drawn
   by the integration (the one attached to notifications, in the Dreame app
   style), with the robot moving smoothly, its path, room selection, zones and
-  labels on top. **Long press** (or right click) on the
+  labels on top. On the Lovelace card, the map buttons (locate, lock, 3D,
+  native map) fold into a **menu button**. **Long press** (or right click) on the
   map: clean this room, add it to the selection, open its settings, go to this
   point, clean around it.
 - **Cleaning**: full, **by rooms** (tapped on the map or in the list, tap order
