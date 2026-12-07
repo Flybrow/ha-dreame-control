@@ -1,5 +1,9 @@
 # Journal des modifications
 
+## 1.2.1 — 2026-12-07
+
+- **Carte native** : le robot avance désormais en douceur au lieu de sauter d'une position à l'autre, et son trajet le suit, comme sur le dessin de Dreame Control. L'intégration dessine l'image sans le robot ni le trajet, avec les mêmes réglages que la caméra de carte (couleurs, icônes, objets masqués). Dreame Control les dessine par-dessus, et l'image n'est renvoyée que lorsqu'elle change. Les notifications et la caméra de carte ne changent pas.
+
 ## 1.2.0 — 2026-12-07
 
 - **Carte native** : nouveau bouton sur la carte (panneau et carte Lovelace, choix mémorisé par robot et par appareil). Il affiche l'image dessinée par l'intégration, la même que celle des notifications, au style de l'appli Dreame, à la place du dessin de Dreame Control. La sélection des pièces, les zones, les étiquettes et l'appui long restent disponibles par-dessus. La vue 3D, les aperçus (historique, récupération) et l'édition des zones gardent le dessin de Dreame Control.

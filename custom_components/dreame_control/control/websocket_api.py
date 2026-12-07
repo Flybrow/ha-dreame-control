@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import voluptuous as vol
@@ -14,6 +15,7 @@ from . import editor_api, maps_api, migration, schedules_api
 from .const import DATA_STREAMS
 from .devices import DeviceNotFound, describe_devices, get_coordinator
 from .map_stream import RELOAD, async_subscribe, build_payload
+from .native_map import NoMapCamera, async_subscribe_native
 
 ERR_NOT_FOUND = "not_found"
 
@@ -22,6 +24,7 @@ ERR_NOT_FOUND = "not_found"
 def async_setup_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_devices)
     websocket_api.async_register_command(hass, ws_subscribe_map)
+    websocket_api.async_register_command(hass, ws_subscribe_native)
     websocket_api.async_register_command(hass, ws_error_info)
     websocket_api.async_register_command(hass, ws_history_map)
     editor_api.register(hass)
@@ -58,6 +61,44 @@ def ws_subscribe_map(hass: HomeAssistant, connection: websocket_api.ActiveConnec
         return
     entry = hass.config_entries.async_get_entry(msg["entry_id"])
     icon_set = entry.options.get(CONF_ICON_SET, 0) if entry else 0
+    _open_stream(
+        hass,
+        connection,
+        msg,
+        lambda send: async_subscribe(hass, msg["entry_id"], coordinator, msg["map_index"], icon_set, send),
+    )
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "dreame_control/map/native/subscribe", vol.Required("entry_id"): str}
+)
+@callback
+def ws_subscribe_native(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Image native de la carte en direct, sans robot ni trajet (envoyée quand elle change)."""
+    try:
+        coordinator = get_coordinator(hass, msg["entry_id"])
+    except DeviceNotFound:
+        connection.send_error(msg["id"], ERR_NOT_FOUND, "Unknown device")
+        return
+    entry = hass.config_entries.async_get_entry(msg["entry_id"])
+    options = dict(entry.options) if entry else {}
+    _open_stream(
+        hass,
+        connection,
+        msg,
+        lambda send: async_subscribe_native(hass, msg["entry_id"], coordinator, options, send),
+    )
+
+
+@callback
+def _open_stream(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    subscribe: Callable[[Callable[[str], None]], Callable[[], None]],
+) -> None:
+    """Abonnement à un flux partagé : messages déjà sérialisés, réabonnement au rechargement."""
+    msg_id = msg["id"]
 
     @callback
     def send(payload: str) -> None:
@@ -73,7 +114,10 @@ def ws_subscribe_map(hass: HomeAssistant, connection: websocket_api.ActiveConnec
     streams: dict[str, set] = hass.data.setdefault(DATA_STREAMS, {})
 
     try:
-        unsubscribe = async_subscribe(hass, msg["entry_id"], coordinator, msg["map_index"], icon_set, send)
+        unsubscribe = subscribe(send)
+    except NoMapCamera:
+        connection.send_error(msg_id, ERR_NOT_FOUND, "No map camera")
+        return
     except Exception as err:  # noqa: BLE001 - carte illisible : le client réessaiera
         LOGGER.warning("Dreame Control : abonnement à la carte impossible : %s", err)
         connection.send_error(msg_id, "failed", str(err) or type(err).__name__)

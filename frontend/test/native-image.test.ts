@@ -1,14 +1,17 @@
-// Carte native : calage de l'image de la caméra de carte sous les calques de la vue.
+// Carte native : calage de l'image native (style de la caméra de carte) sous les calques de la vue.
 
 import { describe, expect, it } from "vitest";
 import { MapModel, type RawMap } from "../src/map/model";
 import {
   calibrationAffine,
+  NativeFeed,
   nativeAllowed,
+  nativeFrame,
   nativeIconRadius,
   nativeImageFor,
   NativeImageLoader,
   nativeTransform,
+  sameNative,
   stageAffine,
   type Affine,
   type NativeImage,
@@ -200,28 +203,133 @@ describe("chargement de l'image native", () => {
 });
 
 describe("choix de l'image native", () => {
-  const camera = (extra: Record<string, unknown> = {}, state = "2026-12-07 11:41:52") => ({
-    state,
-    attributes: { entity_picture: "/api/camera_proxy/camera.robot_map?token=abc&v=1765104112", map_id: 2, calibration_points: CALIBRATION, ...extra },
+  // Message de dreame_control/map/native/subscribe (image réduite à quelques octets).
+  const event = (extra: Record<string, unknown> = {}) => ({ image: "iVBORw0KGgo=", calibration: CALIBRATION, map_id: 2, ...extra });
+
+  it("image reçue : PNG en ligne, calibration et carte d'origine", () => {
+    const frame = nativeFrame(event())!;
+    expect(frame.src).toBe("data:image/png;base64,iVBORw0KGgo=");
+    expect(frame.toImage).toEqual(calibrationAffine(CALIBRATION));
+    expect(frame.mapId).toBe(2);
   });
 
-  it("caméra de la même carte : adresse de l'image et calibration", () => {
+  it("robot ou trajet masqués dans les options : signalés, pour ne pas les dessiner", () => {
+    expect(nativeFrame(event())).toMatchObject({ hideRobot: false, hidePath: false });
+    expect(nativeFrame(event({ hidden: ["path"] }))).toMatchObject({ hideRobot: false, hidePath: true });
+    expect(nativeFrame(event({ hidden: ["robot", "path"] }))).toMatchObject({ hideRobot: true, hidePath: true });
+    const a = nativeFrame(event())!;
+    expect(sameNative(a, nativeFrame(event({ hidden: ["robot"] })))).toBe(false);
+    expect(sameNative(a, nativeFrame(event()))).toBe(true);
+  });
+
+  it("message incomplet ou calibration inutilisable : rien", () => {
+    expect(nativeFrame(event({ image: "" }))).toBeNull();
+    expect(nativeFrame(event({ image: undefined }))).toBeNull();
+    expect(nativeFrame(event({ map_id: "2" }))).toBeNull();
+    expect(nativeFrame(event({ calibration: undefined }))).toBeNull();
+    expect(nativeFrame(event({ calibration: CALIBRATION.map((p) => ({ ...p, map: { x: 1, y: 1 } })) }))).toBeNull();
+    expect(nativeFrame(null)).toBeNull();
+    expect(nativeFrame({ reload: true })).toBeNull();
+  });
+
+  it("image de la carte affichée : posée par sa calibration", () => {
     const model = new MapModel(raw(), {});
-    const a = nativeImageFor(model, camera())!;
-    // Adresse de la caméra telle quelle : elle change d'elle-même à chaque carte (v=…).
-    expect(a.src).toBe("/api/camera_proxy/camera.robot_map?token=abc&v=1765104112");
-    expect(a.toImage).toEqual(calibrationAffine(CALIBRATION));
+    const a = nativeImageFor(model, nativeFrame(event())!)!;
+    expect(a.src).toBe("data:image/png;base64,iVBORw0KGgo=");
     expect(nativeTransform(model, a.toImage)).toMatch(/^matrix\(/);
   });
 
-  it("autre carte, caméra indisponible, sans image ou sans calibration : dessin de Dreame Control", () => {
+  it("image d'une autre carte, absente, carte vide ou Wi-Fi : dessin de Dreame Control", () => {
     const model = new MapModel(raw(), {});
-    expect(nativeImageFor(model, camera({ map_id: 3 }))).toBeNull();
-    expect(nativeImageFor(model, camera({}, "unavailable"))).toBeNull();
-    expect(nativeImageFor(model, camera({ entity_picture: undefined }))).toBeNull();
-    expect(nativeImageFor(model, camera({ calibration_points: undefined }))).toBeNull();
+    const frame = nativeFrame(event())!;
+    expect(nativeImageFor(model, nativeFrame(event({ map_id: 3 }))!)).toBeNull();
     expect(nativeImageFor(model, undefined)).toBeNull();
-    expect(nativeImageFor(undefined, camera())).toBeNull();
-    expect(nativeImageFor(new MapModel(raw(), {}, false, true), camera())).toBeNull();
+    expect(nativeImageFor(undefined, frame)).toBeNull();
+    expect(nativeImageFor(new MapModel(raw(), {}, false, true), frame)).toBeNull();
+  });
+});
+
+describe("abonnement à l'image native", () => {
+  const event = { image: "iVBORw0KGgo=", calibration: CALIBRATION, map_id: 2 };
+  type Cb = (ev: unknown) => void;
+
+  /** Abonnement simulé : rappels et désabonnements comptés. */
+  const server = () => {
+    const calls: Cb[] = [];
+    let closed = 0;
+    let fail = false;
+    const subscribe = (cb: Cb) => {
+      calls.push(cb);
+      return fail ? Promise.reject(new Error("no map camera")) : Promise.resolve(async () => void closed++);
+    };
+    return { calls, subscribe, closed: () => closed, failNext: () => (fail = true) };
+  };
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+
+  it("un seul abonnement tant qu'il est voulu ; coupé sinon, l'image gardée", async () => {
+    const s = server();
+    let changes = 0;
+    const feed = new NativeFeed(() => changes++, () => undefined);
+    feed.sync(true, s.subscribe);
+    feed.sync(true, s.subscribe);
+    expect(s.calls).toHaveLength(1);
+    s.calls[0](event);
+    expect(feed.frame?.mapId).toBe(2);
+    expect(changes).toBe(1);
+    feed.sync(false, s.subscribe);
+    await flush();
+    expect(s.closed()).toBe(1);
+    // Reconnexion, onglet caché : la dernière image reste jusqu'à `clear`.
+    expect(feed.frame).toBeDefined();
+    feed.clear();
+    expect(feed.frame).toBeUndefined();
+  });
+
+  it("message d'un abonnement coupé : ignoré", () => {
+    const s = server();
+    const feed = new NativeFeed(() => undefined, () => undefined);
+    feed.sync(true, s.subscribe);
+    feed.stop();
+    s.calls[0](event);
+    expect(feed.frame).toBeUndefined();
+  });
+
+  it("message reçu pendant l'appel d'abonnement : pris en compte", () => {
+    const feed = new NativeFeed(() => undefined, () => undefined);
+    feed.sync(true, (cb) => {
+      cb(event);
+      return Promise.resolve(async () => undefined);
+    });
+    expect(feed.frame?.mapId).toBe(2);
+  });
+
+  it("intégration rechargée : réabonnement demandé, l'ancien abonnement est fermé", async () => {
+    const s = server();
+    let reloads = 0;
+    const feed: NativeFeed = new NativeFeed(() => undefined, () => {
+      reloads++;
+      feed.stop();
+    });
+    // Rechargement annoncé pendant l'appel lui-même.
+    feed.sync(true, (cb) => {
+      cb({ reload: true });
+      return s.subscribe(() => undefined);
+    });
+    await flush();
+    expect(reloads).toBe(1);
+    expect(s.closed()).toBe(1);
+    feed.sync(true, s.subscribe);
+    expect(s.calls).toHaveLength(2);
+  });
+
+  it("échec (pas de caméra de carte) : pas de nouvel essai en boucle, relancé au prochain sync voulu", async () => {
+    const s = server();
+    s.failNext();
+    const feed = new NativeFeed(() => undefined, () => undefined);
+    feed.sync(true, s.subscribe);
+    await flush();
+    expect(s.calls).toHaveLength(1);
+    feed.sync(true, s.subscribe);
+    expect(s.calls).toHaveLength(2);
   });
 });

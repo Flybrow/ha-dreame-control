@@ -113,9 +113,10 @@ export class DcMapView extends LitElement {
   /** Carte d'aperçu (historique, récupération, Wi-Fi) : pas d'animation du robot. */
   @property({ type: Boolean }) preview = false;
   /**
-   * Carte native : image du moteur de rendu de l'intégration (caméra de carte) à la place
-   * du dessin de Dreame Control. Affichée une fois chargée (jusque-là, et si elle ne se
-   * charge pas, la carte reste dessinée par Dreame Control).
+   * Carte native : image du moteur de rendu de l'intégration (style de la caméra de carte),
+   * sans robot ni trajet, à la place du dessin de Dreame Control ; robot animé et trajet
+   * restent dessinés par la vue. Affichée une fois chargée (jusque-là, et si elle ne se
+   * décode pas, la carte reste dessinée par Dreame Control).
    */
   @property({ attribute: false }) native: NativeImage | null = null;
   /** Chargement de l'image native (affichée une fois chargée). */
@@ -778,12 +779,15 @@ export class DcMapView extends LitElement {
 
   /**
    * Image native affichée (et pas seulement demandée) : adresse et matrice qui la pose
-   * dans le plateau du modèle affiché, d'après la calibration de CETTE image.
+   * dans le plateau du modèle affiché, d'après la calibration de CETTE image ; robot et
+   * trajet masqués dans les options de l'intégration.
    */
-  private get _nativeActive(): { src: string; transform: string } | undefined {
+  private get _nativeActive(): { src: string; transform: string; hideRobot: boolean; hidePath: boolean } | undefined {
     const shown = this.native && this.model ? this._nativeLoader.shown : undefined;
     const transform = shown && nativeTransform(this.model!, shown.toImage);
-    return shown && transform ? { src: shown.src, transform } : undefined;
+    return shown && transform
+      ? { src: shown.src, transform, hideRobot: !!shown.hideRobot, hidePath: !!shown.hidePath }
+      : undefined;
   }
 
   protected updated(): void {
@@ -879,12 +883,13 @@ export class DcMapView extends LitElement {
       const [sx, sy] = model.toScreen(x, y);
       return `${sx - b.x},${sy - b.y}`;
     };
-    // Carte native : trajet, zones, murs et tapis sont déjà sur l'image.
-    if (this._nativeActive) return nothing;
+    // Carte native : zones, murs et tapis sont sur l'image ; le trajet n'y est pas (il
+    // suit le robot animé), sauf s'il est masqué dans les options de l'intégration.
+    const native = this._nativeActive;
     return svg`
       <svg class="overlay" viewBox="0 0 ${b.w} ${b.h}" preserveAspectRatio="none">
-        ${this._renderPath(pt, pal.path)}
-        ${guard([model, this.hideRestrictions], () => this._staticOverlay(pt))}
+        ${native?.hidePath ? nothing : this._renderPath(pt, pal.path)}
+        ${native ? nothing : guard([model, this.hideRestrictions], () => this._staticOverlay(pt))}
       </svg>`;
   }
 
@@ -1044,8 +1049,10 @@ export class DcMapView extends LitElement {
   private _markers() {
     const model = this.model!;
     const m = this._matrix();
-    // Carte native : robot et base sont sur l'image.
-    const native = !!this._nativeActive;
+    // Carte native : la base est sur l'image ; le robot n'y est pas (il est animé ici),
+    // sauf s'il est masqué dans les options de l'intégration.
+    const nativeImage = this._nativeActive;
+    const native = !!nativeImage;
     const charger = model.charger && !native
       ? (() => {
           const [x, y] = this._project(m, model.charger.x, model.charger.y);
@@ -1066,7 +1073,7 @@ export class DcMapView extends LitElement {
       return html`<div class="marker target" style="transform:translate(${x}px, ${y}px)"><span></span></div>`;
     });
     const pose = this._pose ?? model.robot;
-    const robot = pose && !native ? html`<div class="marker robot" style="transform:${this._robotTransform(pose)}">${robotIcon}</div>` : nothing;
+    const robot = pose && !nativeImage?.hideRobot ? html`<div class="marker robot" style="transform:${this._robotTransform(pose)}">${robotIcon}</div>` : nothing;
     const obstacles = model.obstacles.map((o) => {
       const [x, y] = this._project(m, o.x, o.y);
       return html`<button

@@ -39,19 +39,35 @@ def async_subscribe(
     hass: HomeAssistant, entry_id: str, coordinator, map_index: int, icon_set: int, send: Send
 ) -> CALLBACK_TYPE:
     """Abonne un client à la carte ; renvoie la fonction de désabonnement."""
+    return async_join_stream(
+        hass,
+        (entry_id, map_index, icon_set),
+        coordinator,
+        lambda on_empty: MapStream(hass, coordinator, map_index, icon_set, on_empty),
+        send,
+    )
+
+
+@callback
+def async_join_stream(
+    hass: HomeAssistant, key: tuple, coordinator, factory: Callable[[Callable], MapStream], send: Send
+) -> CALLBACK_TYPE:
+    """Abonne un client au flux partagé `key` (créé par `factory` au premier client)."""
     streams: dict[tuple, MapStream] = hass.data.setdefault(DATA_MAP_STREAMS, {})
-    key = (entry_id, map_index, icon_set)
     stream = streams.get(key)
     if stream is None or stream.coordinator is not coordinator:
         if stream is not None:
             # Flux d'un ancien coordinateur (appareil rechargé) : ses clients se réabonnent.
             stream.stop(reload=True)
-        stream = MapStream(hass, coordinator, map_index, icon_set, lambda s: streams.pop(key) if streams.get(key) is s else None)
+        stream = factory(lambda s: streams.pop(key) if streams.get(key) is s else None)
         streams[key] = stream
     return stream.add(send)
 
 
 class MapStream:
+    # Tant qu'un client regarde la carte en direct, elle est redemandée au robot.
+    keepalive = True
+
     def __init__(self, hass: HomeAssistant, coordinator, map_index: int, icon_set: int, on_empty: Callable[[MapStream], Any]) -> None:
         self._hass = hass
         self.coordinator = coordinator
@@ -78,9 +94,7 @@ class MapStream:
             if len(self._clients) == 1:
                 self._start()
             else:
-                # Le nouveau venu doit recevoir la carte tout de suite.
-                self._signature = None
-                self._on_update()
+                self._greet(client)
         except Exception:
             # Abonnement raté : pas de client fantôme ni d'écouteur oublié.
             self._clients.remove(client)
@@ -98,9 +112,15 @@ class MapStream:
         return remove
 
     @callback
+    def _greet(self, client: _Client) -> None:
+        """Nouveau venu sur un flux déjà ouvert : il doit recevoir la carte tout de suite."""
+        self._signature = None
+        self._on_update()
+
+    @callback
     def _start(self) -> None:
         self._unsubs.append(self.coordinator.async_add_listener(self._on_update))
-        if self._map_index == 0:
+        if self._map_index == 0 and self.keepalive:
             self._unsubs.append(
                 async_track_time_interval(self._hass, self._keepalive, timedelta(seconds=MAP_KEEPALIVE))
             )
@@ -140,14 +160,7 @@ class MapStream:
         map_data = self._map_data()
         if map_data is None:
             return
-        robot = map_data.robot_position
-        signature = (
-            map_data.map_id,
-            map_data.frame_id,
-            map_data.last_updated,
-            (robot.x, robot.y, robot.a) if robot else None,
-            self._device.status.robot_status,
-        )
+        signature = self._signature_of(map_data)
         if signature == self._signature:
             return
         self._signature = signature
@@ -155,6 +168,23 @@ class MapStream:
             self._pending = True
             return
         self._hass.async_create_task(self._render())
+
+    def _signature_of(self, map_data) -> tuple:
+        """Ce qui, en changeant, demande un nouveau rendu."""
+        robot = map_data.robot_position
+        return (
+            map_data.map_id,
+            map_data.frame_id,
+            map_data.last_updated,
+            (robot.x, robot.y, robot.a) if robot else None,
+            self._device.status.robot_status,
+        )
+
+    @callback
+    def _deliver(self, payload: str | None) -> None:
+        """Envoie le rendu à tous les clients."""
+        for client in list(self._clients):
+            client.send(payload)
 
     async def _render(self) -> None:
         # hass.async_create_task démarre la tâche immédiatement : ce drapeau est posé avant
@@ -170,8 +200,7 @@ class MapStream:
                     self._signature = None
                     return
                 payload = await self._hass.async_add_executor_job(self._build, device, map_data)
-                for client in list(self._clients):
-                    client.send(payload)
+                self._deliver(payload)
                 self._failed_signature = None
                 if not self._pending:
                     return

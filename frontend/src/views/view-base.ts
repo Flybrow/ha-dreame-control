@@ -3,7 +3,7 @@
 
 import { LitElement, css, html, nothing } from "lit";
 import { property, query, state } from "lit/decorators.js";
-import { callDreame, errorText, isAdmin, roomNamesFor, subscribeMap, vacuumEntityOf, type DeviceInfo, type MapEvent } from "../api";
+import { callDreame, errorText, isAdmin, roomNamesFor, subscribeMap, subscribeNativeMap, vacuumEntityOf, type DeviceInfo, type MapEvent } from "../api";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import { deepActiveElement } from "../focus";
 import { localize, type StringKey } from "../i18n";
@@ -29,7 +29,7 @@ import {
 import type { DcMapView, MapHoldDetail, MapTapDetail, RoomStates } from "../map/map-view";
 import "../map/map-view";
 import { MapModel, type Obstacle } from "../map/model";
-import { nativeAllowed, nativeImageFor, sameNative, type NativeImage } from "../map/native-image";
+import { NativeFeed, nativeAllowed, nativeImageFor, sameNative, type NativeImage } from "../map/native-image";
 import { isOpenObstacle, obstacleView, type ObstacleView } from "../map/obstacle-rules";
 import { readPalette, themePaletteKey, type Palette, type SelectedTheme } from "../map/palette";
 import { SmallerPreview } from "../map/smaller-preview";
@@ -84,6 +84,11 @@ export abstract class ViewBase extends LitElement {
   /** Carte native : image du moteur de rendu de l'intégration au lieu du dessin de Dreame Control. */
   @state() protected _native = false;
   private _nativeRef: NativeImage | null = null;
+  /** Image native reçue du serveur (sans robot ni trajet) et son abonnement. */
+  private readonly _nativeFeed = new NativeFeed(
+    () => this.requestUpdate(),
+    () => this._onReady(),
+  );
   /** Nettoyage en cours : pièces terminées / en cours, surface restante. */
   @state() protected _progress?: CleaningProgress;
   /** Menu de l'appui long sur la carte. */
@@ -158,7 +163,11 @@ export abstract class ViewBase extends LitElement {
 
   protected willUpdate(changed: Map<string, unknown>): void {
     if (changed.has("_model") || changed.has("hass")) this._updateProgress();
-    if (changed.has("device")) this._subscribe();
+    if (changed.has("device")) {
+      this._subscribe();
+      // Même robot, caméra de carte apparue ou retirée : l'image native suit.
+      this._syncNative();
+    }
     else if (changed.has("hass") && !this._unsub && this._retryTimer === undefined) this._subscribe();
     if (changed.has("hass") && this.hass) {
       const themes = this.hass.themes as { darkMode?: boolean; theme?: string } | undefined;
@@ -302,6 +311,7 @@ export abstract class ViewBase extends LitElement {
   protected _toggleTilt(): void {
     this._tilted = !this._tilted;
     localStorage.setItem(this._tiltKey, this._tilted ? "1" : "0");
+    this._syncNative();
   }
 
   private get _nativeKey(): string {
@@ -311,6 +321,22 @@ export abstract class ViewBase extends LitElement {
   protected _toggleNative(): void {
     this._native = !this._native;
     localStorage.setItem(this._nativeKey, this._native ? "1" : "0");
+    this._syncNative();
+  }
+
+  /**
+   * Flux de l'image native : ouvert tant que la carte en direct l'est, que la carte native
+   * est choisie (robot avec caméra de carte) et qu'elle peut s'afficher (pas en 3D, où le
+   * serveur la calculerait pour rien). Un échec n'est pas réessayé en boucle : le prochain
+   * abonnement à la carte (reconnexion, retour sur la page) le relance.
+   */
+  private _syncNative(): void {
+    const want = this._native && !this._tilted && !!this._mapCamera && !!this._unsub && !!this.hass && !!this.device;
+    const hass = this.hass;
+    const entry = this.device?.entry_id;
+    this._nativeFeed.sync(want, (cb) => subscribeNativeMap(hass!, entry!, cb));
+    // Carte native quittée : l'image n'est plus gardée (elle pourrait dater au retour).
+    if (!this._native) this._nativeFeed.clear();
   }
 
   /** Caméra de la carte en direct (image du moteur de rendu de l'intégration). */
@@ -329,8 +355,7 @@ export abstract class ViewBase extends LitElement {
       preview: !!mapState.override || model !== this._model,
       editingZones: mapState.hideRestrictions,
     });
-    const camera = this._mapCamera;
-    const next = allowed ? nativeImageFor(model, camera ? this.hass?.states[camera] : undefined) : null;
+    const next = allowed ? nativeImageFor(model, this._nativeFeed.frame) : null;
     // Même objet tant que l'image ne change pas : la carte n'est pas re-rendue à chaque
     // mise à jour de HA.
     if (!sameNative(next, this._nativeRef)) this._nativeRef = next;
@@ -356,6 +381,7 @@ export abstract class ViewBase extends LitElement {
       this._locked = localStorage.getItem(this._lockKey) === "1";
       this._tilted = localStorage.getItem(this._tiltKey) === "1";
       this._native = localStorage.getItem(this._nativeKey) === "1";
+      this._nativeFeed.clear();
       this._model = undefined;
       this._lastMap = undefined;
       this._obstacle = undefined;
@@ -376,9 +402,11 @@ export abstract class ViewBase extends LitElement {
       this._model = this._buildModel(ev);
     });
     this._unsub = unsub;
+    this._syncNative();
     unsub.catch(() => {
       if (gen !== this._gen) return;
       this._unsub = undefined;
+      this._nativeFeed.stop();
       this._error = !this._model;
       // Une carte est déjà affichée mais n'est plus mise à jour : le dire, sans l'effacer.
       this._stale = !!this._model;
@@ -391,6 +419,7 @@ export abstract class ViewBase extends LitElement {
     const unsub = this._unsub;
     this._unsub = undefined;
     this._gen++;
+    this._nativeFeed.stop();
     unsub?.then((fn) => fn()).catch(() => undefined);
   }
 

@@ -1,10 +1,12 @@
-// Carte « native » : l'image dessinée par le moteur de rendu de l'intégration (celle de
-// la caméra de carte, jointe aussi aux notifications), placée sous les calques
+// Carte « native » : l'image dessinée par le moteur de rendu de l'intégration (même style
+// que la caméra de carte, jointe aussi aux notifications), placée sous les calques
 // interactifs de la vue (sélection, étiquettes, formes), au lieu du dessin de Dreame Control.
+// Elle est rendue SANS robot ni trajet (dreame_control/map/native/subscribe) : la vue les
+// dessine par-dessus et anime le robot entre deux positions, comme sur son propre dessin.
 //
-// Les points de calibration de la caméra relient des positions du robot (mm) à des
-// pixels de l'image ; la vue, elle, place la carte en cases écran (MapModel.toScreen).
-// L'image est posée dans le « plateau » de la vue par une matrice CSS image → plateau.
+// Les points de calibration relient des positions du robot (mm) à des pixels de l'image ;
+// la vue, elle, place la carte en cases écran (MapModel.toScreen). L'image est posée dans
+// le « plateau » de la vue par une matrice CSS image → plateau.
 
 import type { MapModel } from "./model";
 
@@ -106,10 +108,16 @@ export const nativeIconRadius = (model: MapModel): number => {
   return Math.max(3, Math.min(12, (quarter ? model.height : model.width) * 0.027));
 };
 
-/** Image native : adresse et calibration de CETTE image (mm → pixels de l'image). */
+/**
+ * Image native : adresse et calibration de CETTE image (mm → pixels de l'image). Robot et
+ * trajet n'y sont pas : la vue les dessine, sauf s'ils sont masqués dans les options de
+ * l'intégration (`hideRobot`, `hidePath`).
+ */
 export interface NativeImage {
   src: string;
   toImage: Affine;
+  hideRobot?: boolean;
+  hidePath?: boolean;
 }
 
 /** Valeur CSS `matrix(...)` qui pose l'image dans le plateau du modèle affiché, ou null. */
@@ -129,32 +137,111 @@ export const nativeTransform = (model: MapModel, toImage: Affine): string | null
 export const nativeAllowed = (o: { enabled: boolean; tilted: boolean; preview: boolean; editingZones: boolean }): boolean =>
   o.enabled && !o.tilted && !o.preview && !o.editingZones;
 
-interface CameraState {
-  state: string;
-  attributes: Record<string, unknown>;
+/** Image native reçue du serveur, avec l'identifiant de la carte qu'elle montre. */
+export interface NativeFrame extends NativeImage {
+  mapId: number;
 }
 
 /**
- * Image native de la carte affichée, si la caméra de carte en direct montre bien cette
- * carte-là (même identifiant) et donne une calibration utilisable. L'adresse de l'image
- * (`entity_picture`) change d'elle-même à chaque nouvelle carte (paramètre `v`) : elle
- * est demandée au serveur, qui la dessine à ce moment-là.
+ * Message de dreame_control/map/native/subscribe ({image: PNG base64, calibration,
+ * map_id, hidden}) → image utilisable, ou null s'il est incomplet ou si la calibration ne
+ * permet pas de poser l'image.
  */
-export const nativeImageFor = (model: MapModel | undefined, camera: CameraState | undefined): NativeImage | null => {
-  if (!model || model.empty || model.wifi || !camera) return null;
-  if (camera.state === "unavailable" || camera.state === "unknown") return null;
-  const attrs = camera.attributes;
-  const picture = attrs.entity_picture;
-  if (typeof picture !== "string" || !picture) return null;
-  if (Number(attrs.map_id) !== model.mapId) return null;
-  const toImage = calibrationAffine(attrs.calibration_points);
-  if (!toImage || !invert(toImage)) return null;
-  return { src: picture, toImage };
+export const nativeFrame = (ev: unknown): NativeFrame | null => {
+  const e = ev as { image?: unknown; calibration?: unknown; map_id?: unknown; hidden?: unknown } | null;
+  if (!e || typeof e.image !== "string" || !e.image) return null;
+  const mapId = num(e.map_id);
+  const toImage = calibrationAffine(e.calibration);
+  if (mapId === null || !toImage || !invert(toImage)) return null;
+  const hidden = Array.isArray(e.hidden) ? e.hidden : [];
+  return {
+    src: `data:image/png;base64,${e.image}`,
+    toImage,
+    mapId,
+    hideRobot: hidden.includes("robot"),
+    hidePath: hidden.includes("path"),
+  };
 };
 
-/** Mêmes adresse et calibration. */
+type Unsubscribe = () => Promise<void>;
+
+/**
+ * Abonnement à l'image native : ouvert tant qu'il est voulu (`sync`), un seul à la fois.
+ * Un message peut arriver avant la fin de l'appel d'abonnement : un jeton, posé avant,
+ * écarte ceux d'un abonnement coupé. Un échec n'est pas réessayé ici (le prochain `sync`
+ * voulu le relance). L'image reçue reste après la coupure (reconnexion, onglet caché),
+ * jusqu'à `clear`.
+ */
+export class NativeFeed {
+  frame?: NativeFrame;
+  private _unsub?: Promise<Unsubscribe>;
+  private _token?: object;
+
+  constructor(
+    private readonly _onChange: () => void,
+    private readonly _onReload: () => void,
+  ) {}
+
+  sync(want: boolean, subscribe: (callback: (ev: unknown) => void) => Promise<Unsubscribe>): void {
+    if (!want) {
+      this.stop();
+      return;
+    }
+    if (this._unsub) return;
+    const token = {};
+    this._token = token;
+    const unsub = subscribe((ev) => {
+      if (this._token !== token) return;
+      // Intégration rechargée : réabonnement complet (carte et image native).
+      if ((ev as { reload?: boolean } | null)?.reload) return this._onReload();
+      const frame = nativeFrame(ev);
+      if (!frame) return;
+      this.frame = frame;
+      this._onChange();
+    });
+    // Message reçu pendant l'appel puis coupure demandée : déjà sans effet (jeton retiré).
+    if (this._token !== token) {
+      unsub.then((fn) => fn()).catch(() => undefined);
+      return;
+    }
+    this._unsub = unsub;
+    unsub.catch(() => {
+      if (this._token !== token) return;
+      this._token = undefined;
+      this._unsub = undefined;
+    });
+  }
+
+  stop(): void {
+    const unsub = this._unsub;
+    this._unsub = undefined;
+    this._token = undefined;
+    unsub?.then((fn) => fn()).catch(() => undefined);
+  }
+
+  /** Oublie l'image (carte native quittée, autre robot). */
+  clear(): void {
+    if (!this.frame) return;
+    this.frame = undefined;
+    this._onChange();
+  }
+}
+
+/** Image native de la carte affichée, si elle montre bien cette carte-là (même identifiant). */
+export const nativeImageFor = (model: MapModel | undefined, frame: NativeFrame | undefined): NativeImage | null => {
+  if (!model || model.empty || model.wifi || !frame) return null;
+  return frame.mapId === model.mapId ? frame : null;
+};
+
+/** Mêmes image et calibration. */
 export const sameNative = (a: NativeImage | null | undefined, b: NativeImage | null | undefined): boolean =>
-  a === b || (!!a && !!b && a.src === b.src && a.toImage.every((v, i) => v === b.toImage[i]));
+  a === b ||
+  (!!a &&
+    !!b &&
+    a.src === b.src &&
+    !!a.hideRobot === !!b.hideRobot &&
+    !!a.hidePath === !!b.hidePath &&
+    a.toImage.every((v, i) => v === b.toImage[i]));
 
 type LoadFn = (src: string, done: (ok: boolean) => void) => void;
 
@@ -169,8 +256,8 @@ const browserLoad: LoadFn = (src, done) => {
  * Chargement de l'image native, à part de son affichage :
  * - une nouvelle image n'est affichée qu'une fois chargée (jusque-là, la précédente
  *   reste, avec SA calibration : la vue recalcule sa matrice pour le modèle affiché) ;
- * - une image qui ne se charge pas n'est plus redemandée (retour au dessin de Dreame
- *   Control jusqu'à la carte suivante, qui a une autre adresse) ;
+ * - une image qui ne se décode pas n'est plus redemandée (retour au dessin de Dreame
+ *   Control jusqu'à l'image suivante) ;
  * - une même demande répétée (à chaque mise à jour de HA) ne fait rien.
  */
 export class NativeImageLoader {
@@ -194,7 +281,7 @@ export class NativeImageLoader {
       return;
     }
     if (next.src === this.shown?.src) {
-      // Même image, calibration mise à jour après son rendu par le serveur.
+      // Même image, autre calibration : pas de nouveau chargement.
       this._pending = undefined;
       if (!sameNative(next, this.shown)) {
         this.shown = next;

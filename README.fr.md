@@ -10,7 +10,7 @@ Assistant.
 
 ![Carte en direct et nettoyage par pièce](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/clean-dark.png)
 
-> **Version 1.2.** Testée au quotidien sur un DreameBot D10 Plus ; les
+> **Version 1.2.1.** Testée au quotidien sur un DreameBot D10 Plus ; les
 > fonctions propres à d'autres modèles (caméra, lavage des serpillières,
 > reconnaissance des tapis…) ne sont pas encore confirmées partout (voir
 > [Testé](#testé)). Vos retours sont les bienvenus dans les
@@ -27,8 +27,9 @@ Assistant.
 - **Carte en direct** : robot qui se déplace en douceur, trajet, pièces, base,
   contours lissés, vue 2D ou 3D ; zoom (pincement / molette), déplacement.
   Bouton **carte native** : l'image dessinée par l'intégration (celle jointe aux
-  notifications, au style de l'appli Dreame), avec par-dessus la sélection des
-  pièces, les zones et les étiquettes.
+  notifications, au style de l'appli Dreame), avec par-dessus le robot qui se
+  déplace en douceur, son trajet, la sélection des pièces, les zones et les
+  étiquettes.
   **Appui long** (ou clic droit) sur la carte : nettoyer cette pièce, l'ajouter
   à la sélection, ouvrir ses réglages, aller à ce point, nettoyer autour.
 - **Nettoyage** : complet, **par pièces** (touchées sur la carte ou dans la

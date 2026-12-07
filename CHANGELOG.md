@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1 — 2026-12-07
+
+- **Native map**: the robot now moves smoothly instead of jumping from one position to the next, and its path follows it, as on Dreame Control's drawing. The image is drawn by the integration without the robot or path, with the same settings as the map camera (colours, icons, hidden objects). Dreame Control draws them on top, and the image is only sent again when it changes. Notifications and the map camera are unchanged.
+
 ## 1.2.0 — 2026-12-07
 
 - **Native map**: new button on the map (panel and Lovelace card, choice remembered per robot and per device). It shows the image drawn by the integration, the same as in notifications, in the Dreame app style, instead of Dreame Control's drawing. Room selection, zones, labels and long press still work on top. The 3D view, previews (history, recovery) and zone editing keep Dreame Control's drawing.

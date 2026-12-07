@@ -77,7 +77,16 @@ export const subscribeMap = (
     map_index: mapIndex,
   });
 
-/** Carte d'un nettoyage passé (1 = le plus récent). */
+/**
+ * Carte native en direct, sans robot ni trajet : {image (PNG base64), calibration, map_id},
+ * envoyée seulement quand l'image change ; {reload: true} si l'intégration est rechargée.
+ */
+export const subscribeNativeMap = (hass: HomeAssistant, entryId: string, callback: (event: unknown) => void) =>
+  hass.connection.subscribeMessage<unknown>(callback, {
+    type: `${DOMAIN}/map/native/subscribe`,
+    entry_id: entryId,
+  });
+
 /** Carte d'un nettoyage passé : `ts` (date exacte) prime sur la position `index`. */
 export const fetchHistoryMap = (hass: HomeAssistant, entryId: string, index: number, ts?: number) =>
   hass.callWS<MapEvent>({ type: `${DOMAIN}/map/history`, entry_id: entryId, index, ...(ts ? { ts } : {}) });
