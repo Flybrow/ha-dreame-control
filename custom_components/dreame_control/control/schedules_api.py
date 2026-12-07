@@ -14,6 +14,7 @@ administrateur. Aucune écriture.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import voluptuous as vol
@@ -30,15 +31,35 @@ except ImportError:  # pragma: no cover - ancienne API : même clé, sous forme 
     _AUTOMATIONS = "automation"
 
 
+# Clés renvoyées pour une programmation (pas de `variables`, `description`… ajoutés dans HA).
+SCHEDULE_KEYS = ("id", "alias", "triggers", "trigger", "conditions", "condition", "actions", "action", "mode")
+TIME = re.compile(r"\d{1,2}:\d{2}(:\d{2})?")
+
+
 def is_schedule(config: Any) -> bool:
-    """Programmation Dreame Control : au moins une action ou condition « dc:… »."""
+    """Programmation de l'éditeur simple : toutes ses actions et conditions sont « dc:… ».
+
+    Une programmation complétée dans HA (notification, autre entité…) n'est pas détaillée à
+    un non-administrateur : elle s'affiche « personnalisée », comme pour toute autre
+    automatisation que HA réserve aux administrateurs.
+    """
     if not isinstance(config, dict):
+        return False
+    # Un seul déclencheur horaire « HH:MM(:SS) », comme le Planning (pas de webhook, d'entité…).
+    triggers = config.get("triggers", config.get("trigger"))
+    triggers = triggers if isinstance(triggers, list) else [triggers]
+    if len(triggers) != 1 or not isinstance(triggers[0], dict):
+        return False
+    trigger = triggers[0]
+    kind = trigger.get("trigger", trigger.get("platform"))
+    if kind != "time" or not isinstance(trigger.get("at"), str) or not TIME.fullmatch(trigger["at"]):
         return False
     items: list[Any] = []
     for key in ("actions", "action", "conditions", "condition"):
         value = config.get(key)
-        items.extend(value if isinstance(value, list) else [value])
-    return any(isinstance(item, dict) and str(item.get("alias", "")).startswith("dc:") for item in items)
+        if value is not None:
+            items.extend(value if isinstance(value, list) else [value])
+    return bool(items) and all(isinstance(item, dict) and str(item.get("alias", "")).startswith("dc:") for item in items)
 
 
 def register(hass: HomeAssistant) -> None:
@@ -68,7 +89,7 @@ def robot_automations(hass: HomeAssistant, entry_id: str, mac: str) -> list[dict
         # Seules les programmations Dreame Control (repères « dc: ») sont détaillées : une autre
         # automatisation liée au robot peut contenir d'autres entités ou des cibles de
         # notification que HA réserve aux administrateurs.
-        config = raw if is_schedule(raw) else None
+        config = {k: raw[k] for k in SCHEDULE_KEYS if k in raw} if is_schedule(raw) else None
         result.append({"entity_id": entity_id, "id": entity.unique_id, "name": str(name), "config": config})
     return result
 

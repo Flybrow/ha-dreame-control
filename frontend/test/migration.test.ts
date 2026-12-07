@@ -160,7 +160,7 @@ describe("retargetAutomation", () => {
 
 const services = { vacuum_clean_segment: {}, vacuum_clean_zone: {} };
 const ctx = (over: Partial<Parameters<typeof migrationContext>[0]> = {}) =>
-  migrationContext({ renames, robotEntities: ["vacuum.robot_2", "select.robot_suction_level_2"], services, source: { deviceIds: ["dv_device"], registryIds: ["dv_reg_vacuum"] }, ...over });
+  migrationContext({ renames, robotEntities: ["vacuum.robot_2", "select.robot_suction_level_2"], services, source: { deviceIds: ["dv_device"], registryIds: ["dv_reg_vacuum"], otherRobots: false }, ...over });
 
 describe("migrateConfig : actions dreame_vacuum.*", () => {
   const cuisine = (step: Record<string, unknown>) => ({ id: "cuisine", alias: "Cuisine", actions: [step] });
@@ -235,7 +235,8 @@ describe("migrateConfig : appareil et entités Dreame Vacuum (identifiants de re
       ],
       ["dc_device", "dv_device"],
     );
-    expect(refs).toEqual({ deviceIds: ["dv_device"], registryIds: ["r1"] });
+    // « vacuum.autre » : un autre robot reste sous Dreame Vacuum.
+    expect(refs).toEqual({ deviceIds: ["dv_device"], registryIds: ["r1"], otherRobots: true });
   });
 });
 
@@ -319,6 +320,25 @@ describe("correction rejouable après la bascule", () => {
 
 describe("migrateConfig : déclencheurs d'événements dreame_vacuum_*", () => {
   const onEvent = (trigger: Record<string, unknown>): { id: string; alias: string; triggers: Array<Record<string, any>> } => ({ id: "fin", alias: "Fin de nettoyage", triggers: [{ trigger: "event", ...trigger }] });
+
+  it("sans filtre d'entité alors qu'un autre robot reste sous Dreame Vacuum : à la main", () => {
+    const others = ctx({ source: { deviceIds: ["dv_device"], registryIds: ["dv_reg_vacuum"], otherRobots: true } });
+    const r = migrateConfig(onEvent({ event_type: "dreame_vacuum_task_status" }), others);
+    expect(r.manual).toBe(true);
+    expect(r.changed).toBe(false);
+    // Filtre sur ce robot : réécrit quand même.
+    const f = migrateConfig(onEvent({ event_type: "dreame_vacuum_task_status", event_data: { entity_id: "vacuum.robot" } }), others);
+    expect(f.changed).toBe(true);
+    expect(f.manual).toBe(false);
+  });
+
+  it("sans filtre et sans savoir s'il reste un autre robot (reprise, registre illisible) : à la main", () => {
+    for (const source of [undefined, "unknown" as const, { deviceIds: [], registryIds: [] }]) {
+      const r = migrateConfig(onEvent({ event_type: "dreame_vacuum_task_status" }), ctx({ source }));
+      expect(r.manual, JSON.stringify(source)).toBe(true);
+      expect(r.changed).toBe(false);
+    }
+  });
 
   it("événement du robot (ou sans filtre) réécrit en dreame_control_*", () => {
     const a = migrateConfig(onEvent({ event_type: "dreame_vacuum_task_status", event_data: { entity_id: "vacuum.robot" } }), ctx());

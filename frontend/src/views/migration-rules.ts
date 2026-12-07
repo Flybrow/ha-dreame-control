@@ -62,7 +62,7 @@ export interface MigrationContext {
   renames: readonly Rename[];
   robotEntities: ReadonlySet<string>;
   services: ReadonlySet<string>;
-  source?: { deviceIds: ReadonlySet<string>; registryIds: ReadonlySet<string> } | "unknown";
+  source?: { deviceIds: ReadonlySet<string>; registryIds: ReadonlySet<string>; otherRobots?: boolean } | "unknown";
 }
 
 const asContext = (ctx: MigrationContext | readonly Rename[]): MigrationContext =>
@@ -115,6 +115,10 @@ const migrateEventType = (obj: Record<string, any>, ctx: MigrationContext): stri
   if (!types.some((t) => typeof t === "string" && SOURCE_EVENT.test(t))) return undefined;
   const ids = entityIds(obj.event_data?.entity_id);
   if (ids === undefined || !ids.every((id) => ctx.robotEntities.has(id))) return null;
+  // Sans filtre d'entité, l'événement vient de tous les robots Dreame Vacuum : réécrit
+  // seulement s'il est certain qu'aucun autre robot n'y reste (sinon, ou si on ne sait pas —
+  // registre illisible, reprise sans cette information —, il perdrait ses événements).
+  if (ids.length === 0 && (ctx.source === "unknown" || ctx.source?.otherRobots !== false)) return null;
   const next: string[] = [];
   for (const t of types) {
     const match = typeof t === "string" ? SOURCE_EVENT.exec(t) : null;
@@ -264,7 +268,9 @@ export interface RegistryEntity {
 export const sourceRefsOf = (entries: readonly RegistryEntity[], robotDeviceIds: readonly string[]) => {
   const robot = new Set(robotDeviceIds);
   const own = entries.filter((e) => e.platform === "dreame_vacuum" && !!e.device_id && robot.has(e.device_id));
-  return { deviceIds: [...new Set(own.map((e) => e.device_id!))], registryIds: own.map((e) => e.id) };
+  // Un autre robot reste sous Dreame Vacuum : ses événements continueront d'arriver.
+  const otherRobots = entries.some((e) => e.platform === "dreame_vacuum" && !!e.device_id && !robot.has(e.device_id));
+  return { deviceIds: [...new Set(own.map((e) => e.device_id!))], registryIds: own.map((e) => e.id), otherRobots };
 };
 
 /**
@@ -276,6 +282,8 @@ export interface PendingFix {
   renames: Rename[];
   deviceIds: string[];
   registryIds: string[];
+  /** Un autre robot restait sous Dreame Vacuum (événements sans filtre non réécrits). */
+  otherRobots?: boolean;
 }
 
 type KeyValueStore = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -301,7 +309,12 @@ export const loadPendingFix = (store: KeyValueStore | undefined, entryId: string
       !isStringList(raw.registryIds)
     )
       return undefined;
-    return { renames: renames.map((r) => ({ from: r.from, to: r.to })), deviceIds: raw.deviceIds, registryIds: raw.registryIds };
+    return {
+      renames: renames.map((r) => ({ from: r.from, to: r.to })),
+      deviceIds: raw.deviceIds,
+      registryIds: raw.registryIds,
+      ...(typeof raw.otherRobots === "boolean" ? { otherRobots: raw.otherRobots } : {}),
+    };
   } catch {
     return undefined;
   }
@@ -356,13 +369,13 @@ export const migrationContext = (opts: {
   renames: readonly Rename[];
   robotEntities: Iterable<string>;
   services?: Record<string, unknown>;
-  source?: { deviceIds: readonly string[]; registryIds: readonly string[] } | "unknown";
+  source?: { deviceIds: readonly string[]; registryIds: readonly string[]; otherRobots?: boolean } | "unknown";
 }): MigrationContext => ({
   renames: opts.renames,
   robotEntities: new Set([...opts.robotEntities, ...opts.renames.map((r) => r.to)]),
   services: new Set(Object.keys(opts.services ?? {})),
   source:
     opts.source && opts.source !== "unknown"
-      ? { deviceIds: new Set(opts.source.deviceIds), registryIds: new Set(opts.source.registryIds) }
+      ? { deviceIds: new Set(opts.source.deviceIds), registryIds: new Set(opts.source.registryIds), otherRobots: opts.source.otherRobots }
       : opts.source,
 });

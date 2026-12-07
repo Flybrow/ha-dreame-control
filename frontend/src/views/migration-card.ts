@@ -72,7 +72,7 @@ export class DcMigrationCard extends LitElement {
   /** Liste des automatisations illisible : la bascule ne pourra pas les corriger. */
   @state() private _automationsError?: string;
   /** Appareil et entités Dreame Vacuum (registre) ; « unknown » si le registre est illisible. */
-  @state() private _source?: { deviceIds: string[]; registryIds: string[] } | "unknown";
+  @state() private _source?: { deviceIds: string[]; registryIds: string[]; otherRobots?: boolean } | "unknown";
   /** Après la bascule : automatisations encore à corriger (correction rejouable). */
   @state() private _repair?: { pending?: PendingFix; automations: AutomationRef[]; context: MigrationContext };
 
@@ -194,6 +194,8 @@ export class DcMigrationCard extends LitElement {
       renames: planRenames,
       deviceIds: source && source !== "unknown" ? source.deviceIds : [],
       registryIds: source && source !== "unknown" ? source.registryIds : [],
+      // Registre illisible : on ne sait pas s'il reste un autre robot (prudence).
+      otherRobots: source === "unknown" || source === undefined ? true : !!source.otherRobots,
     });
     this._busy = true;
     this._message = undefined;

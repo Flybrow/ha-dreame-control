@@ -1,18 +1,18 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 — 2026-12-07
 
 **Breaking change**: Home Assistant **2026.10** minimum (1.0.0 announced 2025.1, never tested); HACS will not offer this version to an older install.
 
 - Latest fixes:
-  - **Non-admin household member**: Schedules, Agenda and "Run now" (with its protection against rooms of another floor) read the schedules again, through a read-only command limited to this robot's Dreame Control schedules.
-  - **Switching from Dreame Vacuum**: triggers on this robot's `dreame_vacuum_*` events rewritten to `dreame_control_*` (others listed to be fixed by hand); entities you had enabled under Dreame Vacuum enabled again; "Show as" and categories kept; Dreame Vacuum's longer history used again by the statistics.
+  - **Non-admin household member**: Schedules, Agenda and "Run now" (with its protection against rooms of another floor) read the schedules again, through a read-only command limited to this robot's automations (details only for plain Dreame Control schedules).
+  - **Switching from Dreame Vacuum**: triggers on this robot's `dreame_vacuum_*` events rewritten to `dreame_control_*` (others, and unfiltered ones unless no other robot is known to stay under Dreame Vacuum, listed to be fixed by hand); entities you had enabled under Dreame Vacuum enabled again; "Show as" and categories kept; Dreame Vacuum's longer history used again by the statistics.
   - **Schedules**: a "dc:" action or condition duplicated in the HA editor makes the schedule "advanced" (no longer removed on the next save); default name with the robot's name; list no longer overwritten by an older answer.
   - **Map**: changes refused while the robot's map is not loaded (at HA startup, a restore could write the zones to another floor without a snapshot); floor checked again after the snapshot; walls attached to a room drawn as walls (3D relief); no more false "cannot draw the map" when only the selection layer is refused; profile primary colour and recent colour formats used; the map no longer slides under the long-press menu; confirmation before a long press replaces a running task; live map sent again after a failed render.
   - **Accessibility**: rooms selectable with the keyboard in Schedules and the Rooms tool; choice settings named for screen readers; larger obstacle targets.
   - **Assist**: "send the vacuum home" and "renvoie-le à la base" (with or without hyphen) recognised; only rooms of each robot's selected map are registered, read by map id (two maps with the same name no longer mix).
-  - **Server**: `maps/action` refuses an unknown or zero map id.
-  - **Tooling**: post-update check: a refused read (non-admin token) is reported instead of "no problem", Dreame Vacuum messages ignored; CI: the latest HA release is checked to be really installed, GitHub actions on Node 24, weekly dependency updates (Dependabot); development tools updated (vitest 5, puppeteer 26: no known vulnerability left); screenshot server limited to the local machine.
+  - **Server**: `maps/action` refuses an unknown or zero map id. Non-admins only get the details of plain Dreame Control schedules (a schedule completed in HA, e.g. with a notification, shows as "custom").
+  - **Tooling**: post-update check: a refused read (non-admin token) is reported instead of "no problem", Dreame Vacuum messages ignored; CI: the latest HA release is checked to be really installed, GitHub actions on Node 24, weekly dependency updates (Dependabot, to the dev branch); development tools updated (vitest 5, puppeteer 26: no known vulnerability left); screenshot server limited to the local machine.
 - More fixes:
   - **Switching from Dreame Vacuum**: `dreame_vacuum.*` actions in this robot's automations are rewritten to `dreame_control.*` (they no longer controlled anything after the switch); "device" automations listed to be fixed by hand; fixing the automations can be run again if the tab was closed during the switch; explanation text corrected; the "Automations to fix" card can be dismissed (it only comes back for a newly affected automation).
   - **Non-admin user**: no more calls to an admin-only API (risk of repeated "login attempt failed" notifications, or even an IP ban).

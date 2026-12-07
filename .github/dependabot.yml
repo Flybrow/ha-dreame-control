@@ -1,18 +1,26 @@
 # Mises à jour des dépendances : une fois par semaine, peu de demandes de fusion à la fois,
-# mises à jour mineures regroupées. Le CI (contrôles obligatoires de main) valide chacune.
+# mises à jour mineures regroupées, vers la branche dev (flux dev → main ; le CI valide
+# chacune).
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /frontend
+    target-branch: dev
     schedule:
       interval: weekly
     open-pull-requests-limit: 2
+    ignore:
+      # TypeScript 7 (réécriture native) : @rollup/plugin-typescript ne le prend pas encore
+      # en charge (le build échoue). À réévaluer quand le plugin le supportera.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
     groups:
       mineures:
         update-types: [minor, patch]
 
   - package-ecosystem: github-actions
     directory: /
+    target-branch: dev
     schedule:
       interval: weekly
     open-pull-requests-limit: 2
@@ -22,6 +30,7 @@ updates:
 
   - package-ecosystem: pip
     directory: /
+    target-branch: dev
     schedule:
       interval: weekly
     open-pull-requests-limit: 2

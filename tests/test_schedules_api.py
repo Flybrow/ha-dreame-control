@@ -3,6 +3,8 @@
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -23,7 +25,7 @@ async def _setup(hass):
     morning = {
         "id": "dc_1",
         "alias": "Matin",
-        "triggers": [{"trigger": "event", "event_type": "morning"}],
+        "triggers": [{"trigger": "time", "at": "07:30:00"}],
         "actions": [{"action": "vacuum.start", "target": {"entity_id": "vacuum.robot"}, "alias": "dc:clean"}],
     }
     by_device = {
@@ -44,6 +46,8 @@ async def _setup(hass):
     return entry, morning
 
 
+# Déclencheur horaire de la programmation : HA garde sa minuterie jusqu'à l'arrêt.
+@pytest.mark.parametrize("expected_lingering_timers", [True])
 async def test_non_admin_reads_only_the_robot_schedules(hass, hass_ws_client, hass_read_only_access_token):
     entry, morning = await _setup(hass)
     schedules_api.register(hass)
@@ -70,3 +74,20 @@ async def test_unknown_robot(hass, hass_ws_client):
     await client.send_json({"id": 1, "type": "dreame_control/schedules/list", "entry_id": "nope"})
     msg = await client.receive_json()
     assert msg["error"]["code"] == "not_found"
+
+
+def test_only_pure_dreame_control_schedules_are_detailed():
+    from custom_components.dreame_control.control.schedules_api import is_schedule
+
+    clean = {"alias": "dc:clean", "action": "vacuum.start"}
+    at = {"triggers": [{"trigger": "time", "at": "10:00:00"}]}
+    assert is_schedule({**at, "actions": [clean], "conditions": [{"alias": "dc:map", "condition": "template"}]})
+    # Complétée dans HA (notification) : plus une programmation simple, pas détaillée.
+    assert not is_schedule({**at, "actions": [clean, {"action": "notify.mobile_app_x", "data": {"message": "x"}}]})
+    assert not is_schedule({**at, "actions": [{"action": "light.turn_on"}]})
+    assert not is_schedule({**at, "actions": []})
+    assert not is_schedule(None)
+    # Déclencheur remplacé (webhook secret, entité…) ou plusieurs déclencheurs : pas détaillée.
+    assert not is_schedule({"triggers": [{"trigger": "webhook", "webhook_id": "secret"}], "actions": [clean]})
+    assert not is_schedule({"triggers": [{"trigger": "time", "at": "input_datetime.x"}], "actions": [clean]})
+    assert not is_schedule({"triggers": [at["triggers"][0], at["triggers"][0]], "actions": [clean]})
