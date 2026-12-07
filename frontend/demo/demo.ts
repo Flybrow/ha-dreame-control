@@ -78,6 +78,14 @@ const states: Record<string, HassEntity> = Object.fromEntries(
   ].map((e) => [e.entity_id, e]),
 );
 
+// ?camera=fichier.json : caméra de carte {state, attributes} (essai local de la carte native
+// avec une vraie image, jamais publiée).
+const cameraFile = params.get("camera");
+if (cameraFile) {
+  const camera = (await (await fetch(cameraFile)).json()) as { state: string; attributes: Record<string, unknown> };
+  states["camera.robot_map_map"] = ent("camera.robot_map_map", camera.state, camera.attributes);
+}
+
 const entities: Record<string, Record<string, string>> = {};
 for (const id of Object.keys(states)) {
   const [platform, object] = id.split(".");

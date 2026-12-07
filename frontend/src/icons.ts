@@ -43,6 +43,7 @@ export {
   mdiEyeOff,
   mdiEye,
   mdiMagnify,
+  mdiImageOutline,
 } from "@mdi/js";
 
 export const icon = (path: string, size = 20) =>

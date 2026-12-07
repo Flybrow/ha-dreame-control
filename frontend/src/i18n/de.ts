@@ -5,6 +5,7 @@ export const de: Strings = {
   no_device: "Kein Dreame Control-Gerät eingerichtet.",
   loading_map: "Karte wird geladen…",
   view_3d: "3D-Ansicht",
+  map_native: "Native Karte (Bild der Saugroboter-Integration)",
   loading: "Wird geladen…",
   update_available: "Dreame Control wurde aktualisiert.",
   reload: "Neu laden",

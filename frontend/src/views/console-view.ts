@@ -249,6 +249,7 @@ export class DcConsoleView extends ViewBase {
         background: rgba(127, 127, 127, 0.12);
         background: color-mix(in srgb, var(--primary-text-color) 8%, transparent);
       }
+      .hbtn.native.on,
       .hbtn.tilt.on,
       .hbtn.lock.on {
         color: var(--primary-color);

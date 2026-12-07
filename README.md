@@ -23,7 +23,9 @@ in your Home Assistant theme.
   in a pop-up). Native Home Assistant style (theme colours, light / dark), made
   for phone, wall tablet and PC.
 - **Live map**: smoothly moving robot, path, rooms, dock, smoothed outlines, 2D
-  or 3D view; zoom (pinch / wheel), pan. **Long press** (or right click) on the
+  or 3D view; zoom (pinch / wheel), pan. **Native map** button: the image drawn
+  by the integration (the one attached to notifications, in the Dreame app
+  style), with room selection, zones and labels on top. **Long press** (or right click) on the
   map: clean this room, add it to the selection, open its settings, go to this
   point, clean around it.
 - **Cleaning**: full, **by rooms** (tapped on the map or in the list, tap order

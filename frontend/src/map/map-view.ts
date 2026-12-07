@@ -21,6 +21,7 @@ import {
   type Pose,
 } from "./model";
 import type { Palette } from "./palette";
+import { NativeImageLoader, nativeIconRadius, nativeTransform, type NativeImage } from "./native-image";
 import { canvasPadding, renderMap, renderSelection } from "./renderer";
 import { dragsMap } from "./gestures";
 import { displayRotation } from "./screen-vector";
@@ -77,6 +78,9 @@ const TILT_TRANSITION_MS = 350;
 const TILT_SCALE = 0.86;
 /** Hauteur affichée des murs en 3D (mm) : décorative, pas la hauteur réelle. */
 const WALL_RELIEF_MM = 220;
+/** Demi-hauteur (px) d'une étiquette de pièce, plus un petit écart. */
+const LABEL_HALF_HEIGHT = 14;
+
 /** Délai avant de retenter un rendu refusé (canvas refusé par le navigateur). */
 const RENDER_RETRY_MS = 1000;
 /** Largeur nettoyée de part et d'autre du trajet (mm, brosse + aspiration). */
@@ -108,6 +112,14 @@ export class DcMapView extends LitElement {
   @property({ type: Number }) insetBottom = 0;
   /** Carte d'aperçu (historique, récupération, Wi-Fi) : pas d'animation du robot. */
   @property({ type: Boolean }) preview = false;
+  /**
+   * Carte native : image du moteur de rendu de l'intégration (caméra de carte) à la place
+   * du dessin de Dreame Control. Affichée une fois chargée (jusque-là, et si elle ne se
+   * charge pas, la carte reste dessinée par Dreame Control).
+   */
+  @property({ attribute: false }) native: NativeImage | null = null;
+  /** Chargement de l'image native (affichée une fois chargée). */
+  private readonly _nativeLoader = new NativeImageLoader(() => this.requestUpdate());
 
   @state() private _hint?: string;
   /**
@@ -653,6 +665,7 @@ export class DcMapView extends LitElement {
     // Autre carte affichée (y compris la même revenue après un aperçu) : nouvel essai de
     // dessin, même si elle avait été abandonnée (la mémoire a pu être libérée).
     if (changed.has("model")) this._renderGaveUp = undefined;
+    if (changed.has("native")) this._nativeLoader.request(this.native);
     if (changed.has("tilted") && changed.get("tilted") !== undefined && this.isConnected) {
       this._tilting = true;
       window.clearTimeout(this._tiltTimer);
@@ -763,6 +776,16 @@ export class DcMapView extends LitElement {
     return `translate(${x}px, ${y}px) rotate(${model.screenAngle(pose.angle) + displayRotation(model.rotation)}deg)`;
   }
 
+  /**
+   * Image native affichée (et pas seulement demandée) : adresse et matrice qui la pose
+   * dans le plateau du modèle affiché, d'après la calibration de CETTE image.
+   */
+  private get _nativeActive(): { src: string; transform: string } | undefined {
+    const shown = this.native && this.model ? this._nativeLoader.shown : undefined;
+    const transform = shown && nativeTransform(this.model!, shown.toImage);
+    return shown && transform ? { src: shown.src, transform } : undefined;
+  }
+
   protected updated(): void {
     // Retirée de la page : canvas libérés au départ, ne pas les réallouer hors page (un
     // changement de propriété du parent relancerait tout le dessin).
@@ -787,7 +810,11 @@ export class DcMapView extends LitElement {
     let mapFailed = false;
     let selectionFailed = false;
     let drew = false;
-    if (key !== this._drawnKey || this._canvas.width <= 1) {
+    if (this._nativeActive) {
+      // Carte native : le dessin de Dreame Control n'est pas fait (mémoire rendue).
+      if (this._canvas.width) this._canvas.width = this._canvas.height = 0;
+      this._drawnKey = "";
+    } else if (key !== this._drawnKey || this._canvas.width <= 1) {
       drew = true;
       const ok = renderMap(this._canvas, this.model, this.palette, relief);
       this._drawnKey = ok ? key : "";
@@ -852,6 +879,8 @@ export class DcMapView extends LitElement {
       const [sx, sy] = model.toScreen(x, y);
       return `${sx - b.x},${sy - b.y}`;
     };
+    // Carte native : trajet, zones, murs et tapis sont déjà sur l'image.
+    if (this._nativeActive) return nothing;
     return svg`
       <svg class="overlay" viewBox="0 0 ${b.w} ${b.h}" preserveAspectRatio="none">
         ${this._renderPath(pt, pal.path)}
@@ -991,10 +1020,13 @@ export class DcMapView extends LitElement {
     const model = this.model!;
     const m = this._matrix();
     const tilt = this._tiltMatrix();
+    const iconBelow = this._nativeActive ? nativeIconRadius(model) * model.scale * this._scale + LABEL_HALF_HEIGHT : 0;
     return model.rooms
       .filter((r) => !r.hidden)
       .map((room) => {
         let [x, y] = this._project(m, room.x, room.y);
+        // Carte native : étiquette sous l'icône de la pièce dessinée sur l'image.
+        y += iconBelow;
         if (tilt) {
           const p = tilt.transformPoint(new DOMPoint(x, y, 0, 1));
           [x, y] = [p.x / p.w, p.y / p.w];
@@ -1012,7 +1044,9 @@ export class DcMapView extends LitElement {
   private _markers() {
     const model = this.model!;
     const m = this._matrix();
-    const charger = model.charger
+    // Carte native : robot et base sont sur l'image.
+    const native = !!this._nativeActive;
+    const charger = model.charger && !native
       ? (() => {
           const [x, y] = this._project(m, model.charger.x, model.charger.y);
           return html`<div class="marker charger" style="transform:translate(${x}px, ${y}px)">${chargerIcon}</div>`;
@@ -1020,7 +1054,7 @@ export class DcMapView extends LitElement {
       : nothing;
     // Carte Wi-Fi : position du routeur indiquée par l'utilisateur.
     const router =
-      model.wifi && model.router
+      model.wifi && model.router && !native
         ? (() => {
             const [x, y] = this._project(m, model.router.x, model.router.y);
             return html`<div class="marker charger" style="transform:translate(${x}px, ${y}px)">${routerIcon}</div>`;
@@ -1032,7 +1066,7 @@ export class DcMapView extends LitElement {
       return html`<div class="marker target" style="transform:translate(${x}px, ${y}px)"><span></span></div>`;
     });
     const pose = this._pose ?? model.robot;
-    const robot = pose ? html`<div class="marker robot" style="transform:${this._robotTransform(pose)}">${robotIcon}</div>` : nothing;
+    const robot = pose && !native ? html`<div class="marker robot" style="transform:${this._robotTransform(pose)}">${robotIcon}</div>` : nothing;
     const obstacles = model.obstacles.map((o) => {
       const [x, y] = this._project(m, o.x, o.y);
       return html`<button
@@ -1051,6 +1085,7 @@ export class DcMapView extends LitElement {
     const [w, h] = this._stageSize;
     // Vue 3D : canvas agrandi d'une marge (relief des murs, épaisseur du plancher).
     const pad = canvasPadding(this.model, this.tilted ? WALL_RELIEF_MM / this.model.grid : 0);
+    const native = this._nativeActive;
     const padStyle = pad ? `inset:-${pad}px;width:calc(100% + ${2 * pad}px);height:calc(100% + ${2 * pad}px)` : "";
     return html`
       <div
@@ -1069,8 +1104,11 @@ export class DcMapView extends LitElement {
       >
         <div class="world" style="transform:${this._tiltMatrix()?.toString() ?? "none"}">
           <div class="stage" style="width:${w}px;height:${h}px;transform:${this._matrix().toString()}">
+            ${native
+              ? html`<img class="native" src=${native.src} alt="" draggable="false" style="transform:${native.transform}" />`
+              : nothing}
             <canvas class="base" style=${padStyle}></canvas>
-            <canvas class="selection" style=${padStyle}></canvas>
+            <canvas class="selection ${native ? "over-native" : ""}" style=${padStyle}></canvas>
             ${this._overlay()}
           </div>
           <div class="markers">${this._markers()}</div>
@@ -1078,7 +1116,7 @@ export class DcMapView extends LitElement {
         </div>
         <div class="markers labels ${this._tilting ? "tilting" : ""}">${this._labels()}</div>
         <div class="hint-live" aria-live="polite">${this._hint ? html`<div class="hint">${this._hint}</div>` : nothing}</div>
-        ${this._renderGaveUp === this.model ? html`<div class="hint" role="status">${this.renderFailedLabel}</div>` : nothing}
+        ${this._renderGaveUp === this.model && !native ? html`<div class="hint" role="status">${this.renderFailedLabel}</div>` : nothing}
       </div>
     `;
   }
@@ -1151,6 +1189,20 @@ export class DcMapView extends LitElement {
       inset: 0;
       width: 100%;
       height: 100%;
+    }
+    /* Carte native : image posée par sa matrice de calage (pixels de l'image → plateau). */
+    img.native {
+      position: absolute;
+      left: 0;
+      top: 0;
+      transform-origin: 0 0;
+      max-width: none;
+      pointer-events: none;
+      user-select: none;
+    }
+    /* Pièces choisies : teinte par-dessus l'image, qui reste visible. */
+    canvas.selection.over-native {
+      opacity: 0.55;
     }
     .overlay {
       overflow: visible;

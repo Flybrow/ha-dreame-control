@@ -3,6 +3,7 @@ export const en = {
   no_device: "No Dreame Control device configured.",
   loading_map: "Loading map…",
   view_3d: "3D view",
+  map_native: "Native map (image from the vacuum integration)",
   loading: "Loading…",
   update_available: "Dreame Control has been updated.",
   reload: "Reload",

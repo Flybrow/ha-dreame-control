@@ -5,6 +5,7 @@ export const nl: Strings = {
   no_device: "Geen Dreame Control-apparaat geconfigureerd.",
   loading_map: "Kaart laden…",
   view_3d: "3D-weergave",
+  map_native: "Eigen kaart (afbeelding van de robotintegratie)",
   loading: "Laden…",
   update_available: "Dreame Control is bijgewerkt.",
   reload: "Herladen",

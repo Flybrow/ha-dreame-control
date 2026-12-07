@@ -26,6 +26,9 @@ Assistant.
   clair / sombre), pensé pour téléphone, tablette murale et PC.
 - **Carte en direct** : robot qui se déplace en douceur, trajet, pièces, base,
   contours lissés, vue 2D ou 3D ; zoom (pincement / molette), déplacement.
+  Bouton **carte native** : l'image dessinée par l'intégration (celle jointe aux
+  notifications, au style de l'appli Dreame), avec par-dessus la sélection des
+  pièces, les zones et les étiquettes.
   **Appui long** (ou clic droit) sur la carte : nettoyer cette pièce, l'ajouter
   à la sélection, ouvrir ses réglages, aller à ce point, nettoyer autour.
 - **Nettoyage** : complet, **par pièces** (touchées sur la carte ou dans la

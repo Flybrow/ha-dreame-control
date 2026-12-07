@@ -18,6 +18,7 @@ import {
   mdiEye,
   mdiEyeOff,
   mdiFloorPlan,
+  mdiImageOutline,
   mdiLock,
   mdiLockOpenVariant,
   mdiMapMarker,
@@ -28,6 +29,7 @@ import {
 import type { DcMapView, MapHoldDetail, MapTapDetail, RoomStates } from "../map/map-view";
 import "../map/map-view";
 import { MapModel, type Obstacle } from "../map/model";
+import { nativeAllowed, nativeImageFor, sameNative, type NativeImage } from "../map/native-image";
 import { isOpenObstacle, obstacleView, type ObstacleView } from "../map/obstacle-rules";
 import { readPalette, themePaletteKey, type Palette, type SelectedTheme } from "../map/palette";
 import { SmallerPreview } from "../map/smaller-preview";
@@ -79,6 +81,9 @@ export abstract class ViewBase extends LitElement {
   @state() protected _obstacle?: Obstacle;
   @state() protected _locked = false;
   @state() protected _tilted = false;
+  /** Carte native : image du moteur de rendu de l'intégration au lieu du dessin de Dreame Control. */
+  @state() protected _native = false;
+  private _nativeRef: NativeImage | null = null;
   /** Nettoyage en cours : pièces terminées / en cours, surface restante. */
   @state() protected _progress?: CleaningProgress;
   /** Menu de l'appui long sur la carte. */
@@ -299,6 +304,39 @@ export abstract class ViewBase extends LitElement {
     localStorage.setItem(this._tiltKey, this._tilted ? "1" : "0");
   }
 
+  private get _nativeKey(): string {
+    return `dreame_control.native.${this.device?.entry_id}`;
+  }
+
+  protected _toggleNative(): void {
+    this._native = !this._native;
+    localStorage.setItem(this._nativeKey, this._native ? "1" : "0");
+  }
+
+  /** Caméra de la carte en direct (image du moteur de rendu de l'intégration). */
+  private get _mapCamera(): string | undefined {
+    return this.device?.entities.camera?.map_map;
+  }
+
+  /**
+   * Image native à afficher : en vue de dessus, sur la carte en direct, hors édition des
+   * zones (formes de l'éditeur et zones de l'image se superposeraient).
+   */
+  private _nativeImage(model: MapModel | undefined, mapState: MapState): NativeImage | null {
+    const allowed = nativeAllowed({
+      enabled: this._native,
+      tilted: this._tilted,
+      preview: !!mapState.override || model !== this._model,
+      editingZones: mapState.hideRestrictions,
+    });
+    const camera = this._mapCamera;
+    const next = allowed ? nativeImageFor(model, camera ? this.hass?.states[camera] : undefined) : null;
+    // Même objet tant que l'image ne change pas : la carte n'est pas re-rendue à chaque
+    // mise à jour de HA.
+    if (!sameNative(next, this._nativeRef)) this._nativeRef = next;
+    return this._nativeRef;
+  }
+
   /** @param retry nouvel essai pour le même robot : la dernière carte reste affichée. */
   private _subscribe(retry = false): void {
     window.clearTimeout(this._retryTimer);
@@ -317,6 +355,7 @@ export abstract class ViewBase extends LitElement {
     if (!sameRobot) {
       this._locked = localStorage.getItem(this._lockKey) === "1";
       this._tilted = localStorage.getItem(this._tiltKey) === "1";
+      this._native = localStorage.getItem(this._nativeKey) === "1";
       this._model = undefined;
       this._lastMap = undefined;
       this._obstacle = undefined;
@@ -523,6 +562,7 @@ export abstract class ViewBase extends LitElement {
             .cooperative=${this.cooperative}
             .locked=${this._locked}
             .tilted=${this._tilted}
+            .native=${this._nativeImage(model, mapState)}
             .hintTouch=${this._t("hint_two_fingers")}
             .hintWheel=${this._t("hint_ctrl_wheel")}
             .deleteLabel=${this._t("delete")}
@@ -636,6 +676,11 @@ export abstract class ViewBase extends LitElement {
       <button class="${cls} tilt ${this._tilted ? "on" : ""}" title=${this._t("view_3d")} aria-pressed=${this._tilted ? "true" : "false"} @click=${this._toggleTilt}>
         <span class="tilt-text">${this._tilted ? "2D" : "3D"}</span>
       </button>
+      ${this._mapCamera
+        ? html`<button class="${cls} native ${this._native ? "on" : ""}" title=${this._t("map_native")} aria-pressed=${this._native ? "true" : "false"} @click=${this._toggleNative}>
+            ${icon(mdiImageOutline)}
+          </button>`
+        : nothing}
     `;
   }
 }
@@ -862,6 +907,10 @@ export const mapLayerStyles = css`
     font-weight: 700;
     letter-spacing: 0.5px;
   }
+  .fab.native {
+    top: 152px;
+  }
+  .fab.native.on,
   .fab.tilt.on,
   .fab.lock.on {
     background: var(--primary-color);

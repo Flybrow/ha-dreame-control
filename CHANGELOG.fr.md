@@ -1,5 +1,9 @@
 # Journal des modifications
 
+## Non publié
+
+- **Carte native** : nouveau bouton sur la carte (panneau et carte Lovelace, choix mémorisé par robot et par appareil). Il affiche l'image dessinée par l'intégration, la même que celle des notifications, au style de l'appli Dreame, à la place du dessin de Dreame Control. La sélection des pièces, les zones, les étiquettes et l'appui long restent disponibles par-dessus. La vue 3D, les aperçus (historique, récupération) et l'édition des zones gardent le dessin de Dreame Control.
+
 ## 1.1.0 — 2026-12-07
 
 **Changement important** : Home Assistant **2026.10** minimum (la 1.0.0 annonçait 2025.1, jamais testée) ; HACS ne proposera pas cette version à une installation plus ancienne.
