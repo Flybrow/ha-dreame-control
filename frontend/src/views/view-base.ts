@@ -59,6 +59,17 @@ export abstract class ViewBase extends LitElement {
 
   @state() protected _model?: MapModel;
   @state() protected _error = false;
+  /** Carte affichée mais plus mise à jour (réabonnement en échec, nouvel essai en cours). */
+  /** Dernière carte reçue (pour la reconstruire, par ex. plus petite après un refus de canvas). */
+  private _lastMap?: MapEvent;
+
+  private _buildModel(ev: MapEvent): MapModel {
+    return new MapModel(ev.map, roomNamesFor(ev.map, ev.names, this._vacuum), this._vacuum?.state === "docked");
+  }
+
+  @state() protected _stale = false;
+  /** Référence stable (pas de nouveau rendu de la carte à chaque mise à jour). */
+  private _obstacleNameOf = (type: number) => obstacleName(this.hass, type);
   @state() protected _palette?: Palette;
   @state() protected _section: Section = "clean";
   @state() protected _mapView?: DcMapView;
@@ -273,9 +284,11 @@ export abstract class ViewBase extends LitElement {
       this._locked = localStorage.getItem(this._lockKey) === "1";
       this._tilted = localStorage.getItem(this._tiltKey) === "1";
       this._model = undefined;
+      this._lastMap = undefined;
       this._obstacle = undefined;
       this._hold = undefined;
       this._error = false;
+      this._stale = false;
       this._retryDelay = RETRY_MIN;
     }
     const gen = ++this._gen;
@@ -284,14 +297,18 @@ export abstract class ViewBase extends LitElement {
       // L'intégration a été rechargée : le flux d'origine est terminé.
       if ((ev as { reload?: boolean }).reload) return this._onReady();
       this._error = false;
+      this._stale = false;
       this._retryDelay = RETRY_MIN;
-      this._model = new MapModel(ev.map, roomNamesFor(ev.map, ev.names, this._vacuum), this._vacuum?.state === "docked");
+      this._lastMap = ev;
+      this._model = this._buildModel(ev);
     });
     this._unsub = unsub;
     unsub.catch(() => {
       if (gen !== this._gen) return;
       this._unsub = undefined;
       this._error = !this._model;
+      // Une carte est déjà affichée mais n'est plus mise à jour : le dire, sans l'effacer.
+      this._stale = !!this._model;
       this._retryTimer = window.setTimeout(() => this._subscribe(true), this._retryDelay);
       this._retryDelay = Math.min(this._retryDelay * 2, RETRY_MAX);
     });
@@ -369,7 +386,9 @@ export abstract class ViewBase extends LitElement {
         <b>${obstacleName(this.hass, o.type)}</b>
         <button class="banner-close" @click=${() => (this._obstacle = undefined)}>${icon(mdiClose, 16)}</button>
       </div>
-      ${src ? html`<img src=${src} alt=${this._t("obstacle_label")} />` : html`<div class="chip">${this._t("no_photo")}</div>`}
+      ${src && this._brokenPhoto !== o.key
+        ? html`<img src=${src} alt=${obstacleName(this.hass, o.type)} @error=${() => (this._brokenPhoto = o.key)} />`
+        : html`<div class="chip">${this._t("no_photo")}</div>`}
       ${this._renderObstacleIgnore(o)}
     </div>`;
   }
@@ -391,6 +410,8 @@ export abstract class ViewBase extends LitElement {
   }
 
   @state() private _obstacleBusy = false;
+  /** Photo d'obstacle que le serveur n'a pas pu fournir : message « pas de photo ». */
+  @state() private _brokenPhoto?: string;
   @state() private _obstacleError?: string;
 
   private async _toggleObstacleIgnore(o: Obstacle, ignored: boolean): Promise<void> {
@@ -400,7 +421,8 @@ export abstract class ViewBase extends LitElement {
     this._obstacleError = undefined;
     try {
       await callDreame(this.hass, "vacuum_set_obstacle_ignore", vac.entity_id, { x: o.x, y: o.y, obstacle_ignored: ignored });
-      this._obstacle = undefined;
+      // Fermée seulement si c'est toujours cet obstacle (un autre a pu être ouvert entre-temps).
+      if (this._obstacle?.key === o.key) this._obstacle = undefined;
     } catch (err) {
       this._obstacleError = errorText(err, this.hass);
     } finally {
@@ -437,6 +459,7 @@ export abstract class ViewBase extends LitElement {
       ${model && !model.empty
         ? html`<dc-map-view
             .model=${model}
+            .preview=${!!mapState.override}
             .palette=${this._palette}
             .selected=${mapState.selected}
             .shapes=${mapState.shapes}
@@ -449,9 +472,14 @@ export abstract class ViewBase extends LitElement {
             .hintWheel=${this._t("hint_ctrl_wheel")}
             .deleteLabel=${this._t("delete")}
             .obstacleLabel=${this._t("obstacle_label")}
+            .obstacleName=${this._obstacleNameOf}
             @map-tap=${(e: CustomEvent<MapTapDetail>) => this._sectionEl?.onMapTap(e.detail)}
             @shape-change=${(e: CustomEvent<Shape>) => this._sectionEl?.onShapeChange(e.detail)}
             @shape-delete=${(e: CustomEvent<Shape>) => this._sectionEl?.onShapeDelete(e.detail)}
+            @map-too-large=${() => {
+              // Canvas refusé (mémoire) : la carte en direct est reconstruite à plus petite échelle.
+              if (!mapState.override && this._lastMap) this._model = this._buildModel(this._lastMap);
+            }}
             @obstacle-tap=${(e: CustomEvent<Obstacle>) => {
               this._obstacle = e.detail;
               this._obstacleError = undefined;
@@ -466,6 +494,7 @@ export abstract class ViewBase extends LitElement {
             .roomStates=${this._roomStates}
           ></dc-map-view>`
         : html`<div class="message">${this._error ? this._t("map_error") : model ? this._t("empty_map") : this._t("loading_map")}</div>`}
+      ${this._stale && !mapState.override ? html`<div class="chip stale" role="status">${this._t("map_stale")}</div>` : nothing}
       ${mapState.override
         ? html`<div class="banner">
             <span>${mapState.override.label}</span>
@@ -602,6 +631,14 @@ export const mapLayerStyles = css`
   }
   .chip.state {
     font-weight: 500;
+  }
+  .chip.stale {
+    position: absolute;
+    bottom: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 2;
+    color: var(--warning-color, #ffa600);
   }
   .banner {
     position: absolute;

@@ -10,6 +10,7 @@ import { icon } from "../icons";
 import "./overview-cards";
 import type { Section } from "./sections";
 import { mapLayerStyles, ViewBase } from "./view-base";
+import { onTabKeys } from "../tab-keys";
 
 /** Onglets sans carte du logement : une colonne centrée, comme les pages Paramètres de HA. */
 const NO_MAP: Section[] = ["settings", "maintenance"];
@@ -64,15 +65,22 @@ export class DcConsoleView extends ViewBase {
     const control = current === "clean";
     return html`
       <div class="console" @map-state-changed=${() => this.requestUpdate()} @open-section=${(e: CustomEvent<Section>) => this._open(e.detail)}>
-        <nav class="page-tabs" role="tablist">
+        <nav class="page-tabs" role="tablist" @keydown=${onTabKeys}>
           ${this._sections.map((s) => {
             const on = current === s.id;
-            return html`<button role="tab" aria-selected=${on ? "true" : "false"} class=${on ? "on" : ""} @click=${() => this._open(s.id)}>
+            return html`<button
+              role="tab"
+              aria-selected=${on ? "true" : "false"}
+              aria-controls="panel"
+              tabindex=${on ? 0 : -1}
+              class=${on ? "on" : ""}
+              @click=${() => this._open(s.id)}
+            >
               ${icon(s.icon, 18)}<span>${this._t(s.label)}</span>
             </button>`;
           })}
         </nav>
-        <div class="content ${withMap ? "with-map" : "no-map"}">
+        <div class="content ${withMap ? "with-map" : "no-map"}" id="panel" role="tabpanel">
           ${withMap
             ? html`<section class="map-card">
                 <header class="map-head">

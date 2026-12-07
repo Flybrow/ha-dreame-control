@@ -2,6 +2,7 @@
 
 import { MapModel, PX_CARPET, PX_FLOOR, PX_NEW_SEGMENT, PX_OBSTACLE_WALL, PX_UNKNOWN, PX_WALL, roomOfPixel } from "./model";
 import type { Palette } from "./palette";
+import { toCanvasVector } from "./screen-vector";
 
 const colorForType = (
   type: number,
@@ -310,21 +311,27 @@ const splitWalls = (walls: number[][], model: MapModel): { structure: number[]; 
  */
 const drawSlab = (ctx: CanvasRenderingContext2D, model: MapModel, palette: Palette) => {
   const floor = document.createElement("canvas");
-  floor.width = ctx.canvas.width;
-  floor.height = ctx.canvas.height;
-  const fctx = context2d(floor);
-  fctx.drawImage(ctx.canvas, 0, 0);
-  fctx.globalCompositeOperation = "source-in";
-  fctx.fillStyle = palette.slab;
-  fctx.fillRect(0, 0, floor.width, floor.height);
-  const depth = Math.max(2, Math.round(model.scale * 1.5));
-  ctx.save();
-  // La copie contient déjà la marge du canvas : pas de décalage en plus.
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.globalCompositeOperation = "destination-over";
-  for (let i = 1; i <= depth; i++) ctx.drawImage(floor, 0, i);
-  ctx.restore();
-  floor.width = floor.height = 0;
+  try {
+    floor.width = ctx.canvas.width;
+    floor.height = ctx.canvas.height;
+    const fctx = context2d(floor);
+    fctx.drawImage(ctx.canvas, 0, 0);
+    fctx.globalCompositeOperation = "source-in";
+    fctx.fillStyle = palette.slab;
+    fctx.fillRect(0, 0, floor.width, floor.height);
+    const depth = Math.max(2, Math.round(model.scale * 1.5));
+    // Épaisseur vers le BAS de l'écran, quelle que soit la rotation de la carte.
+    const [dx, dy] = toCanvasVector(model.rotation, 0, 1);
+    ctx.save();
+    // La copie contient déjà la marge du canvas : pas de décalage en plus.
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = "destination-over";
+    for (let i = 1; i <= depth; i++) ctx.drawImage(floor, dx * i, dy * i);
+    ctx.restore();
+  } finally {
+    // Libéré même si un contexte est refusé (mémoire iOS déjà tendue).
+    floor.width = floor.height = 0;
+  }
 };
 
 /**
@@ -333,33 +340,42 @@ const drawSlab = (ctx: CanvasRenderingContext2D, model: MapModel, palette: Palet
  */
 const drawRelief = (ctx: CanvasRenderingContext2D, walls: number[][], model: MapModel, palette: Palette, relief: number) => {
   const layer = document.createElement("canvas");
-  layer.width = ctx.canvas.width;
-  layer.height = ctx.canvas.height;
-  const lctx = context2d(layer);
-  drawSmooth(lctx, walls, model, palette.wallSide);
-  const height = Math.round(relief * model.scale);
-  // Ombre douce au pied des murs, côté avant : donne la profondeur et sépare murs et sol.
-  ctx.save();
-  ctx.filter = `blur(${Math.max(1, model.scale)}px)`;
-  ctx.globalAlpha = 0.35;
-  ctx.globalCompositeOperation = "source-atop";
   const shade = document.createElement("canvas");
-  shade.width = layer.width;
-  shade.height = layer.height;
-  const sctx = context2d(shade);
-  sctx.drawImage(layer, 0, 0);
-  sctx.globalCompositeOperation = "source-in";
-  sctx.fillStyle = "#000";
-  sctx.fillRect(0, 0, shade.width, shade.height);
-  ctx.drawImage(shade, model.scale, model.scale * 1.5);
-  ctx.restore();
-  shade.width = shade.height = 0;
-  for (let i = 0; i < height; i++) ctx.drawImage(layer, 0, -i);
-  lctx.globalCompositeOperation = "source-in";
-  lctx.fillStyle = palette.wall;
-  lctx.fillRect(0, 0, layer.width, layer.height);
-  ctx.drawImage(layer, 0, -height);
-  layer.width = layer.height = 0;
+  try {
+    layer.width = ctx.canvas.width;
+    layer.height = ctx.canvas.height;
+    const lctx = context2d(layer);
+    drawSmooth(lctx, walls, model, palette.wallSide);
+    const height = Math.round(relief * model.scale);
+    // Relief vers le HAUT de l'écran et ombre vers l'avant, quelle que soit la rotation
+    // de la carte (le canvas est tourné à l'affichage : rotation inverse ici).
+    const [ux, uy] = toCanvasVector(model.rotation, 0, -1);
+    const [sx, sy] = toCanvasVector(model.rotation, model.scale, model.scale * 1.5);
+    // Ombre douce au pied des murs, côté avant : donne la profondeur et sépare murs et sol.
+    ctx.save();
+    ctx.filter = `blur(${Math.max(1, model.scale)}px)`;
+    ctx.globalAlpha = 0.35;
+    ctx.globalCompositeOperation = "source-atop";
+    shade.width = layer.width;
+    shade.height = layer.height;
+    const sctx = context2d(shade);
+    sctx.drawImage(layer, 0, 0);
+    sctx.globalCompositeOperation = "source-in";
+    sctx.fillStyle = "#000";
+    sctx.fillRect(0, 0, shade.width, shade.height);
+    ctx.drawImage(shade, sx, sy);
+    ctx.restore();
+    shade.width = shade.height = 0;
+    for (let i = 0; i < height; i++) ctx.drawImage(layer, ux * i, uy * i);
+    lctx.globalCompositeOperation = "source-in";
+    lctx.fillStyle = palette.wall;
+    lctx.fillRect(0, 0, layer.width, layer.height);
+    ctx.drawImage(layer, ux * height, uy * height);
+  } finally {
+    // Libérés même si un contexte est refusé (mémoire iOS déjà tendue).
+    layer.width = layer.height = 0;
+    shade.width = shade.height = 0;
+  }
 };
 
 /** Tapis : cases rayées en diagonale. */

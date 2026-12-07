@@ -2,6 +2,14 @@
 
 ## Non publié
 
+- Tour 1 de l'audit de nuit :
+  - Zones « enregistrées » seulement avec l'accusé de réception du robot ; tapis, seuils, meubles et rideaux passés par le serveur (verrou, étage, sauvegarde, refus pendant un nettoyage s'il y a des tapis) ; fusion, division, renommage, type de pièce et choix de carte refusés pendant un nettoyage ; restauration d'après le fichier de la version (refusée si la liste a changé).
+  - Import d'un autre robot : seulement les nettoyages complets ; ancien fichier d'un autre robot reconnu ; doublons évités même si l'identifiant a disparu ; deux programmations importées dans la même milliseconde ne s'écrasent plus.
+  - « Attendre que la maison soit vide » ne démarre plus si la présence est inconnue (programmations nouvelles ou réenregistrées ; celles enregistrées avant sont signalées dans le Planning avec un bouton « Réenregistrer ») ; secondes d'une heure réglée dans HA conservées ; Enregistrer désactivé sans heure valide.
+  - Bascule : entités sans équivalent listées avant de confirmer. Programmations de la bêta 0.9 (non reprises par la 1.0.0) signalées une fois au démarrage par une notification qui les liste en détail (heure, jours, pièces ou zones, passages, aspiration, présence), pour les recréer.
+  - Carte et gestes : voir les corrections de la carte (3D sur carte tournée, photos d'obstacles, canvas refusé sur iPhone, accessibilité de la fenêtre et des onglets).
+  - Assist ne réagit plus à « lave… » (« lave la vaisselle »). Licences (projet, amont) incluses dans le paquet installé.
+  - Outillage : contrôle CI que le code amont généré correspond au script de synchro ; test de contrat élargi ; contrôle après mise à jour avec certificat vérifié par défaut.
 - **Correctifs importants**
   - Programmations par pièces ou zones : elles comparaient le mauvais identifiant de carte (carte en direct au lieu de l'étage) et ne partaient jamais. Une programmation enregistrée avec l'ancien identifiant est signalée dans le Planning, avec un bouton « Réenregistrer » (rien n'est modifié sans votre clic).
   - Fusion et division de pièces : le mauvais identifiant de carte était envoyé au robot (échec probable sur un seul étage).
@@ -19,6 +27,22 @@
 ## 1.0.0 — 2026-12-06
 
 Première version stable. Tout ce qui suit a été ajouté ou corrigé depuis la bêta 0.9.0.
+
+**Changement important depuis la 0.9.0** : les programmations de la bêta (planificateur interne, événement `dreame_control_schedule`) sont remplacées par de vraies automatisations Home Assistant ; les anciennes ne sont pas reprises automatiquement, il faut les recréer dans le Planning.
+
+Arrivé entre la bêta et la 1.0.0 :
+
+- Après une cartographie, un bandeau demande de garder la nouvelle carte ou de revenir à la précédente (le robot attend ce choix). La confirmation de la cartographie rapide prévient que la nouvelle carte remplace l'actuelle.
+- Robot affiché sur sa base quand il y est et que la carte n'a pas de position (ex. après restauration d'une carte). Télécommande : mention que le robot n'envoie pas sa position pendant le pilotage manuel.
+- Les programmations sont désormais de vraies automatisations Home Assistant (catégorie et étiquette « Dreame Control ») : visibles dans la liste des automatisations, toutes les options, traces. L'onglet Planning liste toutes les automatisations du robot ; éditeur simple avec présence (annuler / attendre que la maison soit vide) et « ne pas refaire si déjà nettoyé aujourd'hui » ; les automatisations personnalisées s'ouvrent dans l'éditeur de Home Assistant. Le planificateur interne est retiré.
+- Assistant de bascule (Réglages) : remplace Dreame Vacuum et donne ses identifiants d'entités et personnalisations à Dreame Control, les automatisations et tableaux de bord continuent de fonctionner.
+- Éditeur visuel de la carte Lovelace (robot, présentation, onglets, hauteur) avec variantes compacte et carte seule. Mode Point (aller ici, nettoyer autour). Modes de nettoyage rapides. Pièces avancées (type, masquer, type de sol et sens des lames, ordre sur la carte). Graphique d'activité (semaine / mois). Export / import. Notifications téléphone (fin avec la carte, erreurs avec boutons Reprendre / Base, consommables usés), pièces usées ajoutées à une liste « À faire ». Commandes vocales Assist (FR / EN). Carte de couverture Wi-Fi (modèles compatibles).
+- Interface en allemand, espagnol, italien et néerlandais. Édition expérimentale des meubles et rideaux (modèles compatibles). Limites connues dans le README.
+- Carte Lovelace : onglets fixes, seul le contenu de l'onglet défile ; hauteur automatique (sans hauteur fixée) : la carte s'agrandit selon son contenu ; un doigt fait défiler la page, deux doigts déplacent / zooment la carte (Ctrl + molette sur PC) ; bouton cadenas ; le bouton de localisation centre sur le robot (nouvel appui : toute la carte). Nouvelle carte tuile (état et boutons) qui ouvre la vue complète dans une fenêtre.
+- Nouvelle disposition façon appli pour la page Dreame Control et la fenêtre de la tuile : en-tête d'état (robot avec anneau de batterie, état, prochain et dernier nettoyage, alertes d'entretien), grande carte, contenu de l'onglet dans un panneau qui monte depuis le bas (poignée à glisser ou toucher), barre d'onglets en bas ; cartes Home Assistant séparées, toute la largeur. La carte Lovelace garde sa disposition.
+- La page Dreame Control devient une console de contrôle : onglets de pages en haut (Contrôle, Carte & zones, Planning, Réglages, Entretien, Historique) ; sur grand écran, une colonne de cartes (état avec batterie / surface / durée, nettoyage, réglages du nettoyage, agenda, entretien) à côté d'une grande carte avec son en-tête ; sur téléphone, une colonne, la carte d'abord ; Réglages et Entretien en grille de cartes. Remplace la disposition façon appli.
+
+Corrections et ajouts de la 1.0.0 :
 
 - Fonctions de l'appli ajoutées (modèles équipés ; non testées sur le D10 Plus) : type et nettoyage de chaque tapis ; obstacle détecté par erreur à ignorer (ou plus) ; réglages de serpillière par pièce (humidité, trajet, pression, température) ; raccourcis renommés ou supprimés ; nouvelle carte par cartographie complète ; position du routeur sur la carte Wi-Fi ; recherche dans les réglages.
 - Fin de l'audit :
@@ -57,19 +81,10 @@ Première bêta publique.
 - Déplacement fluide du robot : interpolé entre deux positions à la cadence mesurée, le tracé suit le robot.
 - Éditeur de carte : zones interdites, zones sans serpillière, murs virtuels (ajout, déplacement, redimensionnement, suppression, enregistrement) ; chaque enregistrement garde la version précédente dans Home Assistant, restaurable depuis l'historique.
 - Pièces : renommer, diviser (ligne pointillée), fusionner deux pièces ; sauvegarde de la carte par le robot d'abord quand il le permet.
-- Programmations exécutées par Home Assistant : heure, jours ou une seule fois, complet / pièces / zones, passages, aspiration, « seulement si personne n'est à la maison » ; lancement immédiat, activation / désactivation. Événement `dreame_control_schedule` après chaque exécution.
+- Programmations exécutées par Home Assistant : heure, jours ou une seule fois, complet / pièces / zones, passages, aspiration, « seulement si personne n'est à la maison » ; lancement immédiat, activation / désactivation. Événement `dreame_control_schedule` après chaque exécution (retiré en 1.0.0).
 - Interface en onglets : Nettoyage, Carte, Programmes. Bundle servi en no-cache (mises à jour sans vider le cache du navigateur).
 - Tests automatiques (parcours de configuration, programmations, historique) en CI.
 - Onglet Réglages (groupés, s'adapte à chaque modèle), onglet Entretien (consommables avec usure et remise à zéro, statistiques), onglet Historique (chaque nettoyage avec sa carte et son trajet sur la carte principale).
 - Réglages par pièce (aspiration / passages personnalisés, ordre de nettoyage) et choix de l'étage pour les cartes multi-étages, dans Carte → Pièces.
 - Gestion des cartes (versions de récupération avec aperçu et restauration, renommer, supprimer, choisir, cartographie rapide), télécommande, raccourcis, tapis / seuils / meubles / obstacles IA avec photo (modèles compatibles). Rendu lissé de la carte (contours arrondis, diagonales nettes), redessiné seulement quand la carte change vraiment.
 - Erreurs et avertissements : bandeau sur la carte avec l'explication traduite, l'illustration de la solution et des actions (reprendre, retour base, effacer l'avertissement). Icône de l'intégration (brand).
-- Après une cartographie, un bandeau demande de garder la nouvelle carte ou de revenir à la précédente (le robot attend ce choix). La confirmation de la cartographie rapide prévient que la nouvelle carte remplace l'actuelle.
-- Robot affiché sur sa base quand il y est et que la carte n'a pas de position (ex. après restauration d'une carte). Télécommande : mention que le robot n'envoie pas sa position pendant le pilotage manuel.
-- Les programmations sont désormais de vraies automatisations Home Assistant (catégorie et étiquette « Dreame Control ») : visibles dans la liste des automatisations, toutes les options, traces. L'onglet Planning liste toutes les automatisations du robot ; éditeur simple avec présence (annuler / attendre que la maison soit vide) et « ne pas refaire si déjà nettoyé aujourd'hui » ; les automatisations personnalisées s'ouvrent dans l'éditeur de Home Assistant. Le planificateur interne est retiré.
-- Assistant de bascule (Réglages) : remplace Dreame Vacuum et donne ses identifiants d'entités et personnalisations à Dreame Control, les automatisations et tableaux de bord continuent de fonctionner.
-- Éditeur visuel de la carte Lovelace (robot, présentation, onglets, hauteur) avec variantes compacte et carte seule. Mode Point (aller ici, nettoyer autour). Modes de nettoyage rapides. Pièces avancées (type, masquer, type de sol et sens des lames, ordre sur la carte). Graphique d'activité (semaine / mois). Export / import. Notifications téléphone (fin avec la carte, erreurs avec boutons Reprendre / Base, consommables usés), pièces usées ajoutées à une liste « À faire ». Commandes vocales Assist (FR / EN). Carte de couverture Wi-Fi (modèles compatibles).
-- Interface en allemand, espagnol, italien et néerlandais. Édition expérimentale des meubles et rideaux (modèles compatibles). Limites connues dans le README.
-- Carte Lovelace : onglets fixes, seul le contenu de l'onglet défile ; hauteur automatique (sans hauteur fixée) : la carte s'agrandit selon son contenu ; un doigt fait défiler la page, deux doigts déplacent / zooment la carte (Ctrl + molette sur PC) ; bouton cadenas ; le bouton de localisation centre sur le robot (nouvel appui : toute la carte). Nouvelle carte tuile (état et boutons) qui ouvre la vue complète dans une fenêtre.
-- Nouvelle disposition façon appli pour la page Dreame Control et la fenêtre de la tuile : en-tête d'état (robot avec anneau de batterie, état, prochain et dernier nettoyage, alertes d'entretien), grande carte, contenu de l'onglet dans un panneau qui monte depuis le bas (poignée à glisser ou toucher), barre d'onglets en bas ; cartes Home Assistant séparées, toute la largeur. La carte Lovelace garde sa disposition.
-- La page Dreame Control devient une console de contrôle : onglets de pages en haut (Contrôle, Carte & zones, Planning, Réglages, Entretien, Historique) ; sur grand écran, une colonne de cartes (état avec batterie / surface / durée, nettoyage, réglages du nettoyage, agenda, entretien) à côté d'une grande carte avec son en-tête ; sur téléphone, une colonne, la carte d'abord ; Réglages et Entretien en grille de cartes. Remplace la disposition façon appli.

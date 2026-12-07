@@ -2,7 +2,7 @@
 // Une version choisie s'affiche sur la carte principale (événement « preview »)
 // avant d'être restaurée.
 
-import { LitElement, html, nothing } from "lit";
+import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import {
   errorText,
@@ -22,7 +22,13 @@ import { localize, type StringKey } from "../i18n";
 import { MapModel, type RawMap } from "../map/model";
 import { formatDateTime } from "./format";
 import { sectionStyles } from "./styles";
-import { onActivateKey } from "./widgets";
+
+/** Libellé du type de version de récupération (« backup » : sauvegarde faite par le robot à la demande). */
+const RECOVERY_LABELS: Record<string, StringKey> = {
+  original: "recovery_original",
+  edited: "recovery_edited",
+  backup: "recovery_backup",
+};
 
 /** États de l'aspirateur pendant une tâche (restauration et cartographie impossibles). */
 const RUNNING_STATES = ["cleaning", "paused", "returning"];
@@ -108,7 +114,7 @@ export class DcMapsPanel extends LitElement {
     this._busy = true;
     this._message = undefined;
     try {
-      const ev = await fetchRecoveryMap(this.hass!, this.device!.entry_id, map.map_id, rec.index);
+      const ev = await fetchRecoveryMap(this.hass!, this.device!.entry_id, map.map_id, rec.index, rec.name);
       // Réponse d'un aperçu déjà remplacé par un autre : ignorée.
       if (this._preview?.mapId !== map.map_id || this._preview.index !== rec.index) return;
       this._emitPreview({
@@ -122,6 +128,8 @@ export class DcMapsPanel extends LitElement {
       if (this._preview?.mapId !== map.map_id || this._preview.index !== rec.index) return;
       this._preview = undefined;
       this._message = { text: this._t("error_prefix", { error: errorText(err, this.hass) }), error: true };
+      // Liste des versions changée sur le robot : on la relit (numéros et noms à jour).
+      if ((err as { code?: string }).code === "recovery_changed") await this._reload();
     } finally {
       this._busy = false;
     }
@@ -175,7 +183,7 @@ export class DcMapsPanel extends LitElement {
         // l'utilisateur décide de continuer sans, ou non.
         const code = (err as { code?: string }).code;
         if (action.op !== "restore" || code !== "backup_failed") throw err;
-        if (!confirm(this._t("restore_without_backup_confirm", { error: errorText(err, this.hass) }))) return;
+        if (!confirm(this._t("restore_without_backup_confirm", { error: errorText(err) }))) return;
         await mapAction(this.hass!, this.device!.entry_id, { ...action, skip_backup: true });
       }
       this._message = { text: success ?? this._t("room_sent") };
@@ -184,6 +192,10 @@ export class DcMapsPanel extends LitElement {
       await this._reload();
     } catch (err) {
       this._message = { text: this._t("error_prefix", { error: errorText(err, this.hass) }), error: true };
+      if ((err as { code?: string }).code === "recovery_changed") {
+        this.clearPreview();
+        await this._reload();
+      }
     } finally {
       this._busy = false;
     }
@@ -196,7 +208,13 @@ export class DcMapsPanel extends LitElement {
       <div class="item">
         <div class="grow">
           ${this._renaming === map.map_id
-            ? html`<input type="text" style="width:100%;box-sizing:border-box" .value=${this._name} @input=${(e: Event) => (this._name = (e.target as HTMLInputElement).value)} />`
+            ? html`<input
+                type="text"
+                aria-label=${this._t("rename")}
+                style="width:100%;box-sizing:border-box"
+                .value=${this._name}
+                @input=${(e: Event) => (this._name = (e.target as HTMLInputElement).value)}
+              />`
             : html`<div class="title">${name}</div>`}
           ${map.selected ? html`<div class="sub">${this._t("map_active")}</div>` : nothing}
         </div>
@@ -221,25 +239,23 @@ export class DcMapsPanel extends LitElement {
             <div class="list">
               ${map.recovery.map((rec) => {
                 const active = this._preview?.mapId === map.map_id && this._preview.index === rec.index;
-                return html`<div
-                  class="item clickable ${active ? "active" : ""}"
-                  role="button"
-                  tabindex="0"
-                  aria-pressed=${active ? "true" : "false"}
-                  @click=${() => this._togglePreview(map, rec)}
-                  @keydown=${(e: KeyboardEvent) => e.target === e.currentTarget && onActivateKey(() => this._togglePreview(map, rec))(e)}
-                >
-                  <div class="grow">
+                // Ligne : un bouton d'aperçu et, à côté (jamais dedans), le bouton Restaurer.
+                return html`<div class="item ${active ? "active" : ""}">
+                  <button class="grow row-button" aria-pressed=${active ? "true" : "false"} @click=${() => this._togglePreview(map, rec)}>
                     <div class="title">${this._date(rec.ts)}</div>
-                    <div class="sub">${this._t(rec.type === "original" ? "recovery_original" : rec.type === "edited" ? "recovery_edited" : "recovery_auto")}</div>
-                  </div>
+                    <div class="sub">${this._t(RECOVERY_LABELS[rec.type] ?? "recovery_auto")}</div>
+                  </button>
                   ${active
                     ? html`<button
                         class="btn primary"
                         ?disabled=${this._busy || running}
                         @click=${(e: Event) => {
                           e.stopPropagation();
-                          this._do({ op: "restore", map_id: map.map_id, index: rec.index }, this._t("restore_map_confirm"), this._t("map_restored"));
+                          this._do(
+                            { op: "restore", map_id: map.map_id, index: rec.index, ...(rec.name ? { name: rec.name } : {}) },
+                            this._t("restore_map_confirm"),
+                            this._t("map_restored"),
+                          );
                         }}
                       >
                         ${this._t("restore")}
@@ -273,9 +289,28 @@ export class DcMapsPanel extends LitElement {
       ${this.device?.entities.button?.start_mapping
         ? html`<button class="btn outline" ?disabled=${this._busy || running} @click=${this._fullMapping}>${this._t("full_mapping")}</button>`
         : nothing}
-      ${this._message?.text ? html`<div class="message ${this._message.error ? "error" : ""}">${this._message.text}</div>` : nothing}
+      ${this._message?.text ? html`<div role="status" aria-live="polite" class="message ${this._message.error ? "error" : ""}">${this._message.text}</div>` : nothing}
     `;
   }
 
-  static styles = sectionStyles;
+  static styles = [
+    sectionStyles,
+    css`
+      .row-button {
+        background: none;
+        border: none;
+        padding: 0;
+        margin: 0;
+        text-align: start;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+        border-radius: 8px;
+      }
+      .row-button:focus-visible {
+        outline: 2px solid var(--primary-color);
+        outline-offset: 2px;
+      }
+    `,
+  ];
 }

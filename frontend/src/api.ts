@@ -122,6 +122,18 @@ export const roomNamesFor = (map: RawMap, serverNames: Record<string, string>, v
   return sameFloor ? { ...serverNames, ...roomNamesOf(vacuum) } : serverNames;
 };
 
+/**
+ * L'étage affiché est-il celui sélectionné sur le robot ? Les réglages de pièce amont
+ * (pièces masquées, sols) s'appliquent à l'étage sélectionné, et basculeraient le robot
+ * d'étage si on leur passait un autre map_id : on refuse plutôt côté interface.
+ * Étage sélectionné inconnu (attribut absent) : rien à comparer.
+ */
+export const isDisplayedFloorSelected = (floorId: number | undefined, vacuum?: HassEntity): boolean => {
+  const selected = vacuum?.attributes.selected_map_id;
+  if (floorId === undefined || selected == null || selected === "") return true;
+  return Number(selected) === floorId;
+};
+
 export const callVacuum = (hass: HomeAssistant, service: string, entityId: string) =>
   hass.callService("vacuum", service, { entity_id: entityId });
 
@@ -149,12 +161,35 @@ export interface Snapshot {
 }
 
 /** @param mapId carte sur laquelle les zones ont été dessinées (refus du serveur si elle a changé). */
+/** `confirmed` : le robot a renvoyé les zones (sinon envoyées sans confirmation pour l'instant). */
 export const saveRestrictions = (hass: HomeAssistant, entryId: string, data: Restrictions, mapId?: number) =>
-  hass.callWS<void>({
+  hass.callWS<{ confirmed?: boolean } | null>({
     type: `${DOMAIN}/restrictions/save`,
     entry_id: entryId,
     ...data,
     ...(mapId !== undefined ? { map_id: mapId } : {}),
+  });
+
+/** Éléments de carte enregistrés par le serveur (verrou, étage, sauvegarde du robot). */
+export interface MapObjects {
+  carpets?: unknown[];
+  deleted_carpets?: unknown[];
+  virtual_thresholds?: unknown[];
+  furnitures?: unknown[];
+  curtains?: unknown[];
+}
+
+/**
+ * Tapis, seuils, meubles et rideaux : une seule commande serveur (même protection que les
+ * zones). Erreur `partial` : une partie a été appliquée (détail dans le message).
+ */
+export const saveMapObjects = (hass: HomeAssistant, entryId: string, objects: MapObjects, mapId?: number, skipBackup = false) =>
+  hass.callWS<{ applied: string[] }>({
+    type: `${DOMAIN}/map_objects/save`,
+    entry_id: entryId,
+    ...objects,
+    ...(mapId !== undefined ? { map_id: mapId } : {}),
+    ...(skipBackup ? { skip_backup: true } : {}),
   });
 
 export const listHistory = (hass: HomeAssistant, entryId: string) =>
@@ -164,8 +199,9 @@ export const listHistory = (hass: HomeAssistant, entryId: string) =>
 export const importHistory = (hass: HomeAssistant, entryId: string, snapshots: Snapshot[]) =>
   hass.callWS<{ added: number }>({ type: `${DOMAIN}/history/import`, entry_id: entryId, snapshots });
 
+/** Restauration d'une version de zones ; `confirmed: false` = envoyée sans accusé de réception du robot. */
 export const restoreSnapshot = (hass: HomeAssistant, entryId: string, snapshotId: string) =>
-  hass.callWS<void>({ type: `${DOMAIN}/history/restore`, entry_id: entryId, snapshot_id: snapshotId });
+  hass.callWS<{ confirmed?: boolean } | null>({ type: `${DOMAIN}/history/restore`, entry_id: entryId, snapshot_id: snapshotId });
 
 export type RoomEdit =
   | { op: "merge"; segments: number[] }
@@ -192,6 +228,7 @@ const ERROR_KEYS: Record<string, StringKey> = {
   other_map: "error_other_map",
   other_floor: "error_other_floor",
   recovery_gone: "error_recovery_gone",
+  recovery_changed: "error_recovery_changed",
   running: "error_running",
   already_running: "error_already_running",
   unauthorized: "admin_only",
@@ -230,9 +267,20 @@ export const forgetWearThreshold = (entryId: string) => {
   if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(WEAR_THRESHOLD_CHANGED, { detail: entryId }));
 };
 
-export const errorText = (err: unknown, hass?: HomeAssistant): string => {
-  const key = ERROR_KEYS[(err as { code?: string })?.code ?? ""];
-  if (key && hass) return localize(hass, key);
+/**
+ * Codes dont le message du serveur apporte un détail utile (motif de l'échec, éléments
+ * déjà appliqués…) : phrase traduite suivie de ce détail.
+ */
+const DETAIL_KEYS: Record<string, StringKey> = {
+  backup_failed: "error_backup_failed",
+  partial: "error_partial",
+  failed: "error_failed",
+  invalid_format: "error_invalid_format",
+  not_found: "error_not_found",
+};
+
+/** Texte brut d'une erreur (WebSocket, hass.callApi, exception). */
+const rawText = (err: unknown): string => {
   // hass.callApi rejette avec { error, status_code, body } (sans message).
   const e = err as { message?: string; error?: unknown; body?: { message?: string } | null } | null;
   if (typeof e?.message === "string") return e.message;
@@ -241,12 +289,26 @@ export const errorText = (err: unknown, hass?: HomeAssistant): string => {
   return typeof err === "string" ? err : JSON.stringify(err);
 };
 
+export const errorText = (err: unknown, hass?: HomeAssistant): string => {
+  const code = (err as { code?: string })?.code ?? "";
+  const key = ERROR_KEYS[code];
+  if (key && hass) return localize(hass, key);
+  const detailKey = DETAIL_KEYS[code];
+  if (detailKey && hass) {
+    const detail = rawText(err);
+    return detail && detail !== code ? `${localize(hass, detailKey)} (${detail})` : localize(hass, detailKey);
+  }
+  return rawText(err);
+};
+
 // --- Gestion des cartes -------------------------------------------------------
 
 export interface RecoveryInfo {
   index: number;
   ts: number | null;
-  type: "edited" | "original" | "unknown";
+  type: "edited" | "original" | "backup" | "unknown";
+  /** Fichier de la version : désigne la version sans dépendre de sa position (qui change). */
+  name?: string | null;
 }
 
 export interface RobotMap {
@@ -267,11 +329,12 @@ export interface MapsInfo {
 export const listMaps = (hass: HomeAssistant, entryId: string) =>
   hass.callWS<MapsInfo>({ type: `${DOMAIN}/maps/list`, entry_id: entryId });
 
-export const fetchRecoveryMap = (hass: HomeAssistant, entryId: string, mapId: number, index: number) =>
-  hass.callWS<MapEvent>({ type: `${DOMAIN}/map/recovery`, entry_id: entryId, map_id: mapId, index });
+/** `name` : fichier de la version ; le serveur refuse (recovery_changed) si la liste a changé. */
+export const fetchRecoveryMap = (hass: HomeAssistant, entryId: string, mapId: number, index: number, name?: string | null) =>
+  hass.callWS<MapEvent>({ type: `${DOMAIN}/map/recovery`, entry_id: entryId, map_id: mapId, index, ...(name ? { name } : {}) });
 
 export type MapAction =
-  | { op: "restore"; map_id: number; index: number; skip_backup?: boolean }
+  | { op: "restore"; map_id: number; index: number; name?: string; skip_backup?: boolean }
   | { op: "rename"; map_id: number; name: string }
   | { op: "delete"; map_id: number }
   | { op: "select"; map_id: number }

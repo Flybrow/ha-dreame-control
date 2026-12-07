@@ -9,6 +9,7 @@ import type { HassEntity } from "../ha-types";
 import { icon, mdiHomeImportOutline, mdiStop } from "../icons";
 import type { Variant } from "./sections";
 import { mapLayerStyles, ViewBase } from "./view-base";
+import { onTabKeys } from "../tab-keys";
 
 export { SECTIONS, type Section, type Variant } from "./sections";
 
@@ -48,16 +49,23 @@ export class DcVacuumView extends ViewBase {
     const vac = this._vacuum;
     return html`<div class="controls">
       ${this._sections.length > 1
-        ? html`<nav class="tabs" role="tablist">
+        ? html`<nav class="tabs" role="tablist" @keydown=${onTabKeys}>
             ${this._sections.map((s) => {
               const on = this._currentSection === s.id;
-              return html`<button role="tab" aria-selected=${on ? "true" : "false"} class=${on ? "on" : ""} @click=${() => this._goSection(s.id)}>
+              return html`<button
+                role="tab"
+                aria-selected=${on ? "true" : "false"}
+                aria-controls="panel"
+                tabindex=${on ? 0 : -1}
+                class=${on ? "on" : ""}
+                @click=${() => this._goSection(s.id)}
+              >
                 ${icon(s.icon, 18)}<span>${this._t(s.label)}</span>
               </button>`;
             })}
           </nav>`
         : nothing}
-      <div class="scroll">${vac ? this._renderSection() : nothing}</div>
+      <div class="scroll" id="panel" role="tabpanel">${vac ? this._renderSection() : nothing}</div>
     </div>`;
   }
 

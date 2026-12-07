@@ -106,13 +106,6 @@ export class DreameControlTileCard extends LitElement {
     this._popup = popup;
   }
 
-  /** Clavier : Entrée ou Espace sur la tuile ouvre la fenêtre (pas sur ses boutons). */
-  private _onKey(ev: KeyboardEvent): void {
-    if ((ev.key !== "Enter" && ev.key !== " ") || ev.target !== ev.currentTarget) return;
-    ev.preventDefault();
-    this._open();
-  }
-
   private _press(ev: Event, service: string, vacuum: string): void {
     ev.stopPropagation();
     // Le temps que le robot change d'état : pas de double appui.
@@ -169,16 +162,13 @@ export class DreameControlTileCard extends LitElement {
     };
     const buttons = (this._config?.buttons ?? ["start_pause", "stop", "dock", "locate"]).filter((b) => defs[b]?.state.visible);
     return html`
-      <ha-card
-        role="button"
-        tabindex="0"
-        aria-label=${this._config?.name || device!.name}
-        @click=${this._open}
-        @keydown=${this._onKey}
-        class=${cleaning ? "active" : error ? "error" : ""}
-      >
+      <ha-card @click=${this._open} class=${cleaning ? "active" : error ? "error" : ""}>
         <div class="head">
-          <div class="badge">${icon(mdiRobotVacuum, 22)}</div>
+          <!-- Ouverture au clavier : un vrai bouton (la tuile contient d'autres boutons et une
+               liste ; elle ne peut pas être elle-même un bouton). -->
+          <button class="badge" aria-label=${this._config?.name || device!.name} aria-haspopup="dialog">
+            ${icon(mdiRobotVacuum, 22)}
+          </button>
           <div class="text">
             ${this._renderName(device!)}
             <div class="state">${this._status(vac, device!)}</div>
@@ -203,7 +193,7 @@ export class DreameControlTileCard extends LitElement {
   }
 
   static styles = css`
-    ha-card:focus-visible {
+    .badge:focus-visible {
       outline: 2px solid var(--primary-color);
       outline-offset: 2px;
     }
@@ -226,6 +216,10 @@ export class DreameControlTileCard extends LitElement {
       gap: 12px;
     }
     .badge {
+      border: none;
+      padding: 0;
+      cursor: pointer;
+      font: inherit;
       display: flex;
       align-items: center;
       justify-content: center;

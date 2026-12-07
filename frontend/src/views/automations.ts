@@ -56,6 +56,23 @@ export const resavedConfig = (
   knownFloors?: readonly number[],
 ): Record<string, any> => mergeConfig(config, buildConfig({ ...simple, mapId: scheduleFloor(simple.mapId, live, knownFloors) }, targets, id, name));
 
+/**
+ * Automatisation à réenregistrer : écrite par une version précédente avec l'ancien gabarit
+ * d'attente (démarre si la présence est inconnue). Corrigée seulement quand l'utilisateur
+ * réenregistre (jamais d'écriture automatique).
+ */
+export const hasLegacyWait = (config?: Record<string, any>): boolean => {
+  const actions = (config?.actions ?? config?.action ?? []) as Array<Record<string, any>>;
+  return Array.isArray(actions) && actions.some((a) => a?.alias === "dc:wait_away" && a.wait_template === LEGACY_WAIT_AWAY_TEMPLATE);
+};
+
+/** Programmation à réenregistrer (étage hérité de la v1.0.0 ou ancien gabarit d'attente). */
+export const needsResave = (
+  item: { simple?: SimpleSchedule; config?: Record<string, any> },
+  live?: LiveFloor,
+  knownFloors?: readonly number[],
+): boolean => !!item.simple && (hasLegacyFloor(item.simple, live, knownFloors) || hasLegacyWait(item.config));
+
 /** Identifiants des étages du robot (attribut `maps` de l'aspirateur). */
 export const knownFloorsOf = (vacuum?: { attributes: Record<string, unknown> }): number[] =>
   ((vacuum?.attributes.maps as Array<{ id?: unknown }> | undefined) ?? [])
@@ -125,13 +142,25 @@ export const targetsOf = (device: DeviceInfo, vacuum: string): Targets => ({
   history: device.entities.sensor?.cleaning_history,
 });
 
+/** Heure valide pour un déclencheur HA (« HH:MM » ou « HH:MM:SS ») : sinon HA refuse l'automatisation. */
+export const isValidTime = (time: string) => /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(time);
+
+/**
+ * « Attendre que la maison soit vide » : présence inconnue (zone.home « unknown ») = on ne
+ * démarre pas, comme la condition « seulement si personne » (numeric_state, fausse si inconnue).
+ * L'ancien gabarit traitait « unknown » comme 0 personne et démarrait.
+ */
+export const WAIT_AWAY_TEMPLATE = "{{ states('zone.home') | int(-1) == 0 }}";
+export const LEGACY_WAIT_AWAY_TEMPLATE = "{{ states('zone.home') | int(0) == 0 }}";
+
 const pad = (n: number) => String(n).padStart(2, "0");
 
 /** Données de l'action de nettoyage gérées par l'éditeur simple (les autres viennent de HA). */
 const EDITOR_CLEAN_KEYS = ["segments", "zone", "repeats"];
 
 export const buildConfig = (s: SimpleSchedule, t: Targets, id: string, fallbackName: string): Record<string, unknown> => {
-  const trigger: Record<string, unknown> = { trigger: "time", at: `${s.time}:00` };
+  // « HH:MM:SS » conservé tel quel (heure réglée à la seconde dans HA).
+  const trigger: Record<string, unknown> = { trigger: "time", at: s.time.length > 5 ? s.time : `${s.time}:00` };
   if (s.days.length && s.days.length < 7) trigger.weekday = [...s.days].sort().map((d) => WEEKDAYS[d]);
 
   const conditions: Record<string, unknown>[] = [];
@@ -159,7 +188,7 @@ export const buildConfig = (s: SimpleSchedule, t: Targets, id: string, fallbackN
   if (s.presence === "wait") {
     actions.push({
       alias: "dc:wait_away",
-      wait_template: "{{ states('zone.home') | int(0) == 0 }}",
+      wait_template: WAIT_AWAY_TEMPLATE,
       timeout: `${pad(s.waitHours)}:00:00`,
       continue_on_timeout: false,
     });
@@ -211,7 +240,8 @@ export const mergeConfig = (original: Record<string, any> | undefined, built: Re
     if (!o) return a;
     switch (a.alias) {
       case "dc:wait_away":
-        return { ...o, timeout: a.timeout };
+        // Ancien gabarit (présence inconnue = maison vide) remplacé ; un gabarit modifié dans HA est gardé.
+        return { ...o, timeout: a.timeout, ...(o.wait_template === LEGACY_WAIT_AWAY_TEMPLATE ? { wait_template: a.wait_template } : {}) };
       case "dc:suction":
         return { ...o, data: { ...o.data, option: a.data.option } };
       case "dc:clean": {
@@ -250,7 +280,8 @@ export const parseConfig = (config: Record<string, any>): SimpleSchedule | undef
 
   const s = newSchedule();
   s.name = config.alias ?? "";
-  s.time = tr.at.slice(0, 5);
+  // Secondes gardées si elles ne sont pas nulles (réglées dans HA) : sinon un nouvel enregistrement les perdrait.
+  s.time = tr.at.length > 5 && !tr.at.endsWith(":00") ? tr.at : tr.at.slice(0, 5);
   s.days = tr.weekday ? (Array.isArray(tr.weekday) ? tr.weekday : [tr.weekday]).map((d: string) => WEEKDAYS.indexOf(d)) : [0, 1, 2, 3, 4, 5, 6];
   if (s.days.includes(-1)) return undefined;
 
@@ -434,7 +465,9 @@ export const saveAutomation = async (
 export const deleteAutomation = (hass: HomeAssistant, id: string) =>
   hass.callApi("DELETE", `config/automation/config/${encodeURIComponent(id)}`);
 
-export const newAutomationId = () => `dreame_control_${Date.now().toString(36)}`;
+/** Compteur : deux identifiants créés dans la même milliseconde (import) restent distincts. */
+let idSeq = 0;
+export const newAutomationId = () => `dreame_control_${Date.now().toString(36)}_${(idSeq++).toString(36)}`;
 
 /** Ouvre l'éditeur d'automatisations de HA. */
 export const openInHa = (id?: string) => {

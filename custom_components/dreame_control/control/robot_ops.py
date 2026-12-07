@@ -51,6 +51,12 @@ def edit_lock(hass: HomeAssistant, entry_id: str) -> asyncio.Lock:
     return locks.setdefault(entry_id, asyncio.Lock())
 
 
+def forget_edit_lock(hass: HomeAssistant, entry_id: str) -> None:
+    """Appareil déchargé (rechargement) : verrou oublié. Une tâche de l'ancien appareil qui le
+    tiendrait encore (sauvegarde en attente) ne bloque plus le nouvel appareil (« busy »)."""
+    hass.data.get(f"{DOMAIN}_edit_locks", {}).pop(entry_id, None)
+
+
 @asynccontextmanager
 async def map_change(hass: HomeAssistant, entry_id: str, device) -> AsyncIterator[None]:
     """Modification de carte : robot joignable, une seule à la fois (sinon refus « busy »)."""

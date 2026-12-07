@@ -3,7 +3,7 @@
 
 import { LitElement, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { DEVICES_CHANGED, DOMAIN, errorText, type DeviceInfo } from "../api";
+import { DEVICES_CHANGED, DOMAIN, errorText, isAdmin, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import { sectionStyles } from "./styles";
@@ -33,7 +33,8 @@ export class DcMigrationCard extends LitElement {
 
   connectedCallback(): void {
     super.connectedCallback();
-    if (this.hass && this.device) {
+    // Bascule réservée aux administrateurs (le serveur refuse les autres).
+    if (this.hass && this.device && isAdmin(this.hass)) {
       this.hass
         .callWS<Plan>({ type: `${DOMAIN}/migration/plan`, entry_id: this.device.entry_id })
         .then((plan) => (this._plan = plan))
@@ -68,9 +69,11 @@ export class DcMigrationCard extends LitElement {
 
   render() {
     const plan = this._plan;
-    if (this._message) return html`<div class="message ${this._message.error ? "error" : ""}">${this._message.text}</div>`;
+    if (this._message) return html`<div role="status" aria-live="polite" class="message ${this._message.error ? "error" : ""}">${this._message.text}</div>`;
     if (!plan?.available) return nothing;
     const renames = plan.renames ?? [];
+    // Entités de Dreame Vacuum sans équivalent : elles disparaîtront avec lui.
+    const unmatched = plan.unmatched ?? [];
     return html`
       <h3 class="block-title">${this._t("migration_title")}</h3>
       <div class="item" style="flex-direction:column;align-items:stretch">
@@ -79,6 +82,12 @@ export class DcMigrationCard extends LitElement {
             ? this._t("migration_resume", { count: renames.length })
             : this._t("migration_text", { source: plan.source_title ?? "Dreame Vacuum", count: renames.length })}
         </div>
+        ${unmatched.length
+          ? html`<div role="status" aria-live="polite" class="message error" style="margin-top:8px">${this._t("migration_unmatched", { count: unmatched.length })}</div>
+              <div class="sub" style="max-height:120px;overflow:auto;font-family:monospace;font-size:12px">
+                ${unmatched.map((key) => html`<div>${key}</div>`)}
+              </div>`
+          : nothing}
         <button class="btn" style="align-self:flex-start;margin-top:8px" @click=${() => (this._details = !this._details)}>
           ${this._t(this._details ? "migration_hide" : "migration_show")}
         </button>

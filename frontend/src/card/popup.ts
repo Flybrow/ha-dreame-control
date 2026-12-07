@@ -9,6 +9,23 @@ import { icon, mdiClose } from "../icons";
 import { localize } from "../i18n";
 import "../views/console-view";
 
+const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
+
+/** Éléments atteignables au clavier, y compris dans les shadow DOM imbriqués (ordre du document). */
+const deepFocusables = (root: Element | ShadowRoot): HTMLElement[] => {
+  const out: HTMLElement[] = [];
+  const visit = (node: Element | ShadowRoot) => {
+    for (const el of Array.from(node.children) as HTMLElement[]) {
+      // tabindex="-1" (onglet inactif, élément retiré de l'ordre) et désactivés : pas atteignables.
+      if (el.matches(FOCUSABLE) && el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled && el.getClientRects().length) out.push(el);
+      if (el.shadowRoot) visit(el.shadowRoot);
+      visit(el);
+    }
+  };
+  visit(root);
+  return out;
+};
+
 @customElement("dc-popup")
 export class DcPopup extends LitElement {
   @property({ attribute: false }) hass?: HomeAssistant;
@@ -57,6 +74,17 @@ export class DcPopup extends LitElement {
     this._opener = null;
   }
 
+  // Focus retenu dans la fenêtre (aria-modal) : Tab depuis le dernier élément revient au
+  // premier, Maj+Tab depuis le premier va au dernier. Les sentinelles aux deux bords
+  // reçoivent le focus qui sortirait et le renvoient.
+  private _focusFirst = () => this.renderRoot.querySelector<HTMLElement>(".close")?.focus();
+
+  private _focusLast = () => {
+    const dialog = this.renderRoot.querySelector(".dialog");
+    const all = dialog ? deepFocusables(dialog).filter((el) => !el.classList.contains("sentinel")) : [];
+    (all[all.length - 1] ?? this.renderRoot.querySelector<HTMLElement>(".close"))?.focus();
+  };
+
   protected firstUpdated(): void {
     // Focus dans la fenêtre dès l'ouverture (clavier, lecteurs d'écran).
     this.renderRoot.querySelector<HTMLElement>(".close")?.focus();
@@ -66,11 +94,15 @@ export class DcPopup extends LitElement {
     return html`
       <div class="backdrop" @click=${() => this._requestClose()}></div>
       <div class="dialog" role="dialog" aria-modal="true" aria-label=${this.heading}>
+        <span class="sentinel" tabindex="0" @focus=${this._focusLast}></span>
         <div class="head">
-          <button class="close" title=${localize(this.hass, "close")} @click=${() => this._requestClose()}>${icon(mdiClose)}</button>
+          <button class="close" title=${localize(this.hass, "close")} aria-label=${localize(this.hass, "close")} @click=${() => this._requestClose()}>
+            ${icon(mdiClose)}
+          </button>
           <div class="title">${this.heading}</div>
         </div>
         <dc-console-view .hass=${this.hass} .device=${this.device}></dc-console-view>
+        <span class="sentinel" tabindex="0" @focus=${this._focusFirst}></span>
       </div>
     `;
   }
@@ -126,6 +158,13 @@ export class DcPopup extends LitElement {
       background: transparent;
       color: var(--primary-text-color);
       cursor: pointer;
+    }
+    .sentinel {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      opacity: 0;
     }
     dc-console-view {
       flex: 1;

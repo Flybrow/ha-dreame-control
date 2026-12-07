@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Night audit, round 1:
+  - Zones only reported "saved" with the robot's acknowledgement; carpets, thresholds, furniture and curtains go through the server (lock, floor, backup, refused while cleaning when carpets are involved); merge, split, room rename/type and map switch refused while cleaning; restore by the version's file (refused if the list changed).
+  - Import from another robot: full cleans only; old file from another robot recognised; duplicates avoided even when the ID disappeared; two schedules imported in the same millisecond no longer overwrite each other.
+  - "Wait until the home is empty" no longer starts when presence is unknown (new or saved-again schedules; older ones are flagged in Schedules with a "Save again" button); seconds of a time set in HA kept; Save disabled without a valid time.
+  - Switch: entities without an equivalent listed before confirming. 0.9 beta schedules (not migrated by 1.0.0) reported once at startup by a notification listing them in detail (time, days, rooms or zones, passes, suction, presence), so they can be recreated.
+  - Map and gestures: see the map fixes (3D on a rotated map, obstacle photos, refused canvas on iPhone, accessibility of the pop-up and tabs).
+  - Assist no longer reacts to "lave…" (French "wash"). Licences (project, upstream) included in the installed package.
+  - Tooling: CI check that the generated upstream code matches the sync script; wider contract test; post-update check with certificate verification by default.
 - **Important fixes**
   - Room or zone schedules: they compared the wrong map identifier (live map instead of the floor) and never ran. A schedule saved with the old identifier is flagged in Schedules, with a "Save again" button (nothing changes without your click).
   - Room merge and split: the wrong map identifier was sent to the robot (likely failure on a single floor).
@@ -19,6 +27,22 @@
 ## 1.0.0 — 2026-12-06
 
 First stable release. Everything below was added or fixed since the 0.9.0 beta.
+
+**Breaking change since 0.9.0**: beta schedules (internal scheduler, `dreame_control_schedule` event) are replaced by real Home Assistant automations; old ones are not migrated automatically, recreate them in Schedules.
+
+Added between the beta and 1.0.0:
+
+- After a mapping, a banner asks to keep the new map or go back to the previous one (the robot waits for this choice). The fast mapping confirmation now warns that the new map replaces the current one.
+- Robot shown on its dock when docked and the map has no position (e.g. after restoring a map). Remote control: note that the robot does not report its position while driven by hand.
+- Schedules are now real Home Assistant automations (category and label "Dreame Control"): visible in the automation list, every automation option, traces. The Planning tab lists every automation of the robot; simple editor with presence (skip / wait until home is empty) and "skip if already cleaned today"; custom automations open in the Home Assistant editor. The internal scheduler is removed.
+- Switch assistant (Settings): replaces Dreame Vacuum and gives its entity IDs and customizations to Dreame Control, so automations and dashboards keep working.
+- Lovelace card editor (robot, layout, tabs, height) with compact and map-only variants. Point mode (go here, clean around). Quick cleaning modes. Advanced rooms (room type, hide, floor type and board direction, cleaning order on the map). Activity chart (week / month). Export / import. Phone notifications (finished with map, errors with Resume / Dock buttons, worn consumables), worn parts added to a to-do list. Assist voice commands (FR / EN). Wi-Fi coverage map (supported models).
+- Interface in German, Spanish, Italian and Dutch. Experimental furniture and curtain editing (supported models). Known limitations in the README.
+- Lovelace card: tabs stay fixed while the tab content scrolls; automatic height (no height set) makes the card grow with its content; one finger scrolls the page, two fingers move / zoom the map (Ctrl + wheel on desktop); lock button; the locate button centres on the robot (tap again: whole map). New tile card (state and buttons) opening the full view in a pop-up.
+- New app-style layout for the Dreame Control page and the tile pop-up: status header (robot with battery ring, state, next and last cleaning, maintenance alerts), large map, tab content in a bottom sheet (drag or tap the handle), bottom navigation bar; separate Home Assistant cards, full width. The Lovelace card keeps its layout.
+- The Dreame Control page becomes a control console: page tabs at the top (Control, Map & zones, Planning, Settings, Care, History); on large screens a column of cards (status with battery / area / time, cleaning, cleaning settings, agenda, maintenance) next to a large map card with its own header; on phones one column, map first; Settings and Care as a grid of cards. Replaces the app-style layout.
+
+1.0.0 fixes and additions:
 
 - App features added (equipped models; not tested on the D10 Plus): type and cleaning of each carpet; wrongly detected obstacle can be ignored (or not); per-room mop settings (humidity, route, pressure, temperature); shortcuts renamed or deleted; new map by full mapping; router position on the Wi-Fi map; settings search.
 - End of the audit:
@@ -57,19 +81,10 @@ First public beta.
 - Smooth robot movement: interpolated between positions at the measured update rate, path follows the robot.
 - Map editor: no-go zones, no-mop zones, virtual walls (add, move, resize, delete, save); every save keeps the previous version in Home Assistant, restorable from the history.
 - Rooms: rename, split (dashed line), merge two rooms; map backup by the robot first when supported.
-- Schedules run by Home Assistant: time, days or once, full / rooms / zones, passes, suction, "only when nobody is home"; run now, enable / disable. Event `dreame_control_schedule` after each run.
+- Schedules run by Home Assistant: time, days or once, full / rooms / zones, passes, suction, "only when nobody is home"; run now, enable / disable. Event `dreame_control_schedule` after each run (removed in 1.0.0).
 - Interface in tabs: Clean, Map, Schedules. Bundle served with no-cache (updates without clearing the browser cache).
 - Automated tests (config flow, schedules, history) in CI.
 - Settings tab (grouped, adapts to each model), Care tab (consumables with wear bars and reset, statistics), History tab (each cleaning with its map and path shown on the main map).
 - Per-room settings (custom suction / passes per room, cleaning order) and floor selection for multi-floor maps, in Map → Rooms.
 - Map management (recovery versions with preview and restore, rename, delete, select, fast mapping), remote control, shortcuts, carpets / thresholds / furniture / AI obstacles with photo (supported models). Smooth map rendering (rounded outlines, clean diagonals), redrawn only when the map really changes.
 - Errors and warnings: banner on the map with the translated explanation, the illustration of the fix and actions (resume, dock, clear warning). Integration icon (brand).
-- After a mapping, a banner asks to keep the new map or go back to the previous one (the robot waits for this choice). The fast mapping confirmation now warns that the new map replaces the current one.
-- Robot shown on its dock when docked and the map has no position (e.g. after restoring a map). Remote control: note that the robot does not report its position while driven by hand.
-- Schedules are now real Home Assistant automations (category and label "Dreame Control"): visible in the automation list, every automation option, traces. The Planning tab lists every automation of the robot; simple editor with presence (skip / wait until home is empty) and "skip if already cleaned today"; custom automations open in the Home Assistant editor. The internal scheduler is removed.
-- Switch assistant (Settings): replaces Dreame Vacuum and gives its entity IDs and customizations to Dreame Control, so automations and dashboards keep working.
-- Lovelace card editor (robot, layout, tabs, height) with compact and map-only variants. Point mode (go here, clean around). Quick cleaning modes. Advanced rooms (room type, hide, floor type and board direction, cleaning order on the map). Activity chart (week / month). Export / import. Phone notifications (finished with map, errors with Resume / Dock buttons, worn consumables), worn parts added to a to-do list. Assist voice commands (FR / EN). Wi-Fi coverage map (supported models).
-- Interface in German, Spanish, Italian and Dutch. Experimental furniture and curtain editing (supported models). Known limitations in the README.
-- Lovelace card: tabs stay fixed while the tab content scrolls; automatic height (no height set) makes the card grow with its content; one finger scrolls the page, two fingers move / zoom the map (Ctrl + wheel on desktop); lock button; the locate button centres on the robot (tap again: whole map). New tile card (state and buttons) opening the full view in a pop-up.
-- New app-style layout for the Dreame Control page and the tile pop-up: status header (robot with battery ring, state, next and last cleaning, maintenance alerts), large map, tab content in a bottom sheet (drag or tap the handle), bottom navigation bar; separate Home Assistant cards, full width. The Lovelace card keeps its layout.
-- The Dreame Control page becomes a control console: page tabs at the top (Control, Map & zones, Planning, Settings, Care, History); on large screens a column of cards (status with battery / area / time, cleaning, cleaning settings, agenda, maintenance) next to a large map card with its own header; on phones one column, map first; Settings and Care as a grid of cards. Replaces the app-style layout.

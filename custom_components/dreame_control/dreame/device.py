@@ -6586,7 +6586,7 @@ class DreameVacuumDevice:
             if map_id is not None:
                 return self.update_map_data_async({"smra": {map_id: {"ra": rotation}}})
 
-    def set_restricted_zone(self, walls=None, zones=None, no_mops=None) -> dict[str, Any] | None:
+    def set_restricted_zone(self, walls=None, zones=None, no_mops=None, cb=None) -> dict[str, Any] | None:
         """Set restricted zones on current saved map."""
         if walls is None or walls == "":
             walls = []
@@ -6603,7 +6603,7 @@ class DreameVacuumDevice:
         if current_map and current_map.saved_map_status != 2:  # and self.capability.lidar_navigation:
             payload["temp"] = {}
 
-        return self.update_map_data_async({"vw": payload})
+        return self.update_map_data_async({"vw": payload}, cb)
 
     def set_carpet_area(self, carpets=None, deleted_carpets=None) -> dict[str, Any] | None:
         """Set carpet areas on current saved map."""

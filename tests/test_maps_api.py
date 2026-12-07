@@ -65,3 +65,51 @@ async def test_restore_other_floor_backs_up_first(hass):
         await maps_api._restore(hass, device, {"index": 1, "map_id": 3, "skip_backup": False})
     assert backups == [3]
     assert restored == [(1, 3)]
+
+
+async def test_restore_end_to_end_by_name(hass, hass_ws_client):
+    # Liste relue entre l'affichage et le clic : la version vue (« b ») est visée par son
+    # fichier, plus par son numéro ; la réponse du robot (une liste) est vérifiée.
+    device, map_data, restored = _device(["a", "b"], backup=False)
+    device.device_connected = True
+    device.status.started = False
+    device.restore_map = lambda index, map_id: restored.append((index, map_id)) or [{"code": 0}]
+    maps_api.register(hass)
+    client = await hass_ws_client(hass)
+    with patch.object(maps_api, "get_coordinator", return_value=SimpleNamespace(device=device)):
+        map_data.recovery_map_list.insert(0, SimpleNamespace(object_name="new"))
+        await client.send_json(
+            {"id": 1, "type": "dreame_control/maps/action", "entry_id": "e", "op": "restore", "map_id": 3, "index": 2, "name": "b"}
+        )
+        msg = await client.receive_json()
+        assert msg["success"], msg
+        assert restored == [(3, 3)]
+        # Version disparue : refus explicite, aucune restauration.
+        await client.send_json(
+            {"id": 2, "type": "dreame_control/maps/action", "entry_id": "e", "op": "restore", "map_id": 3, "index": 1, "name": "gone"}
+        )
+        msg = await client.receive_json()
+        assert msg["error"]["code"] == "recovery_changed"
+        # Robot qui refuse (réponse liste avec code ≠ 0) : erreur « refused ».
+        device.restore_map = lambda index, map_id: [{"code": -1}]
+        await client.send_json(
+            {"id": 3, "type": "dreame_control/maps/action", "entry_id": "e", "op": "restore", "map_id": 3, "index": 1, "name": "new"}
+        )
+        msg = await client.receive_json()
+        assert msg["error"]["code"] == "refused"
+    assert restored == [(3, 3)]
+
+
+def test_maps_list_gives_version_names():
+    device, _, _ = _device(["a", "b"])
+    device.status.map_data_list[3].map_id = 3
+    device.status.map_data_list[3].map_index = 1
+    device.status.map_data_list[3].custom_name = None
+    for info in device.status.map_data_list[3].recovery_map_list:
+        info.date = None
+        info.map_type = None
+    device.status.multi_map = False
+    device.status.map_recovery_status = 0
+    device.status.started = False
+    described = maps_api._describe_maps(device)
+    assert [v["name"] for v in described["maps"][0]["recovery"]] == ["a", "b"]

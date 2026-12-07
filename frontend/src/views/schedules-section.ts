@@ -13,12 +13,14 @@ import {
   deleteAutomation,
   listRobotAutomations,
   mergeConfig,
+  isValidTime,
   newAutomationId,
   newSchedule,
   notifySchedulesChanged,
   openInHa,
   saveAutomation,
   hasLegacyFloor,
+  needsResave,
   knownFloorsOf,
   resavedConfig,
   scheduleFloor,
@@ -36,6 +38,11 @@ const EMPTY_SHAPES: Shape[] = [];
 
 interface Draft {
   schedule: SimpleSchedule;
+  /**
+   * Identifiant fixé à l'ouverture : un nouvel essai après une réponse perdue réécrit la
+   * même automatisation au lieu d'en créer une seconde.
+   */
+  id: string;
   /** Automatisation modifiée (absente pour une nouvelle). */
   source?: RobotAutomation;
 }
@@ -147,7 +154,7 @@ export class DcSchedulesSection extends SectionBase {
   private _edit(item?: RobotAutomation): void {
     this._message = undefined;
     const schedule = item?.simple ? { ...item.simple, days: [...item.simple.days] } : newSchedule();
-    this._draft = { schedule, source: item };
+    this._draft = { schedule, source: item, id: item?.id ?? newAutomationId() };
     this._changed = false;
     this._rooms = new Set(schedule.rooms);
     this._zones = schedule.zones.map(
@@ -209,7 +216,7 @@ export class DcSchedulesSection extends SectionBase {
           zones: draft.schedule.mode === "zone" ? this._zones.map(normalized) : [],
           mapId: draft.schedule.mode === "all" ? null : (this.model?.floorId ?? draft.schedule.mapId),
         };
-    const id = draft.source?.id ?? newAutomationId();
+    const id = draft.id;
     const built = buildConfig(schedule, targetsOf(this.device, vacuum), id, `${this.t("robot_name")} ${schedule.time}`);
     // Une programmation existante garde ce qui a été ajouté ou modifié dans l'éditeur de HA.
     const config = mergeConfig(draft.source?.config, built);
@@ -275,15 +282,17 @@ export class DcSchedulesSection extends SectionBase {
   private _summary(s: SimpleSchedule): string {
     const names = this._dayNames();
     const days = s.days.length === 7 ? this.t("every_day") : s.days.map((d) => names[d]).join(", ");
+    // Pièces ou zones d'un autre étage : la programmation ne part que sur cette carte-là.
+    const floor = scheduleFloor(s.mapId, this.model, this._floors);
+    const otherFloor = s.mode !== "all" && floor != null && !!this.model && floor !== this.model.floorId;
+    const otherMap = otherFloor ? this.t("schedule_other_map") : "";
     const what =
       s.mode === "rooms"
-        ? s.rooms.map((id) => this.model?.rooms.find((r) => r.id === id)?.name ?? `#${id}`).join(", ")
+        ? // Autre étage : les numéros de pièce y désignent d'autres pièces, pas de noms trompeurs.
+          s.rooms.map((id) => (otherFloor ? undefined : this.model?.rooms.find((r) => r.id === id)?.name) ?? `#${id}`).join(", ")
         : s.mode === "zone"
           ? this.t("zones_count", { count: s.zones.length })
           : this.t("mode_all");
-    // Pièces ou zones d'un autre étage : la programmation ne part que sur cette carte-là.
-    const floor = scheduleFloor(s.mapId, this.model, this._floors);
-    const otherMap = s.mode !== "all" && floor != null && this.model && floor !== this.model.floorId ? this.t("schedule_other_map") : "";
     const extra = [s.presence === "skip" ? this.t("cond_away") : s.presence === "wait" ? this.t("cond_wait") : "", s.notToday ? this.t("cond_not_today") : "", otherMap]
       .filter(Boolean)
       .join(" · ");
@@ -298,22 +307,22 @@ export class DcSchedulesSection extends SectionBase {
       <div class="grow">
         <div class="title">${s ? `${s.time} · ` : ""}${item.name}</div>
         <div class="sub">${s ? this._summary(s) : this.t("advanced_automation")}</div>
-        ${s && hasLegacyFloor(s, this.model, this._floors)
+        ${s && needsResave(item, this.model, this._floors)
           ? html`<div class="sub legacy" role="alert">
-              ${this.t("schedule_legacy_floor")}
+              ${this.t(hasLegacyFloor(s, this.model, this._floors) ? "schedule_legacy_floor" : "schedule_legacy_wait")}
               ${admin
                 ? html`<button class="btn outline" ?disabled=${this._busy} @click=${() => this._resave(item)}>${this.t("schedule_resave")}</button>`
                 : nothing}
             </div>`
           : nothing}
       </div>
-      <button class="icon-button" title=${this.t("run_now")} @click=${() => this._run(item)}>${icon(mdiPlayCircleOutline)}</button>
+      <button class="icon-button" title=${this.t("run_now")} aria-label=${this.t("label_value", { label: this.t("run_now"), value: item.name })} @click=${() => this._run(item)}>${icon(mdiPlayCircleOutline)}</button>
       ${!admin
         ? nothing
         : s
-        ? html`<button class="icon-button" title=${this.t("edit")} @click=${() => this._edit(item)}>${icon(mdiPencil)}</button>`
+        ? html`<button class="icon-button" title=${this.t("edit")} aria-label=${this.t("label_value", { label: this.t("edit"), value: item.name })} @click=${() => this._edit(item)}>${icon(mdiPencil)}</button>`
         : item.id
-          ? html`<button class="icon-button" title=${this.t("open_in_ha")} @click=${() => openInHa(item.id)}>${icon(mdiOpenInNew)}</button>`
+          ? html`<button class="icon-button" title=${this.t("open_in_ha")} aria-label=${this.t("label_value", { label: this.t("open_in_ha"), value: item.name })} @click=${() => openInHa(item.id)}>${icon(mdiOpenInNew)}</button>`
           : nothing}
     </div>`;
   }
@@ -411,6 +420,7 @@ export class DcSchedulesSection extends SectionBase {
         <button
           class="btn primary big"
           ?disabled=${this._busy ||
+          !isValidTime(d.time) ||
           !d.days.length ||
           (!locked && d.mode === "rooms" && !this._rooms.size) ||
           (!locked && d.mode === "zone" && !this._zones.length)}
@@ -433,7 +443,7 @@ export class DcSchedulesSection extends SectionBase {
   render() {
     return html`<div class="block">
       ${this._draft ? this._renderEditor(this._draft) : this._renderList()}
-      ${this._message?.text ? html`<div class="message ${this._message.error ? "error" : ""}">${this._message.text}</div>` : nothing}
+      ${this._message?.text ? html`<div role="status" aria-live="polite" class="message ${this._message.error ? "error" : ""}">${this._message.text}</div>` : nothing}
     </div>`;
   }
 

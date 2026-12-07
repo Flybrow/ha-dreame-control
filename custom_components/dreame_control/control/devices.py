@@ -32,27 +32,45 @@ def get_coordinator(hass: HomeAssistant, entry_id: str):
     return coordinator
 
 
-def floor_id(map_data) -> int | None:
+def floor_id(map_data, device=None) -> int | None:
     """Étage d'une carte : identifiant de la carte ENREGISTRÉE.
 
     La carte en direct a son propre map_id (ex. 17) ; saved_map_id (ex. 3) est celui de la
     carte enregistrée, le même que l'attribut selected_map_id de l'aspirateur et que les clés
     de map_data_list attendues par les commandes de carte (fusion, division, sauvegarde…).
+    Sans saved_map_id : la carte sélectionnée du robot (`device`), jamais l'identifiant en
+    direct, que les commandes de carte refusent (« carte introuvable »).
     """
     if map_data is None:
         return None
-    return getattr(map_data, "saved_map_id", None) or map_data.map_id
+    saved = getattr(map_data, "saved_map_id", None)
+    if saved:
+        return saved
+    selected = getattr(getattr(device, "status", None), "selected_map", None) if device is not None else None
+    if selected is not None and getattr(selected, "map_id", None):
+        return selected.map_id
+    return map_data.map_id
 
 
-def same_floor(map_data, map_id: int | None) -> bool:
+def same_floor(map_data, map_id: int | None, device=None, legacy: bool = False) -> bool:
     """`map_id` désigne-t-il l'étage de `map_data` ?
 
-    Les anciennes interfaces et les anciens instantanés envoient l'identifiant de la carte en
-    direct : il est encore accepté. Sans identifiant ou sans carte, rien à comparer.
+    `legacy=True` (anciens instantanés et anciennes sauvegardes, qui notaient l'identifiant
+    de la carte en direct) : cet identifiant est aussi accepté. Jamais pour une nouvelle
+    requête : l'identifiant en direct d'un étage peut valoir l'identifiant enregistré d'un autre.
+    Carte sans saved_map_id (temporaire) : son identifiant en direct est accepté, comme
+    l'interface l'envoie. Sans identifiant ou sans carte, rien à comparer.
     """
     if map_id is None or map_data is None:
         return True
-    return map_id in (floor_id(map_data), map_data.map_id)
+    # Carte sans identifiant enregistré (carte temporaire après une cartographie) :
+    # l'interface la désigne par son identifiant en direct (saved_map_id || map_id), et
+    # seulement par lui — pas par l'étage sélectionné avant la cartographie.
+    if not getattr(map_data, "saved_map_id", None):
+        return map_id == map_data.map_id
+    if map_id == floor_id(map_data, device):
+        return True
+    return legacy and map_id == map_data.map_id
 
 
 def entities_of(hass: HomeAssistant, entry_id: str, mac: str) -> dict[str, dict[str, str]]:

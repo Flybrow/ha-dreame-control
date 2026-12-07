@@ -34,7 +34,7 @@ CHECKED_ACTIONS = {"restore": "restore map", "delete": "delete map", "select": "
 REQUIRED = {"restore": ("index",), "rename": ("map_id",), "delete": ("map_id",), "select": ("map_id",)}
 # Actions qui effacent ou remplacent une carte : refusées d'avance pendant un nettoyage
 # (l'amont les refuse aussi, mais après la sauvegarde, qui peut changer l'étage actif).
-NOT_WHILE_RUNNING = ("restore", "delete", "fast_mapping")
+NOT_WHILE_RUNNING = ("restore", "delete", "fast_mapping", "select")
 
 
 def register(hass: HomeAssistant) -> None:
@@ -66,6 +66,9 @@ def _describe_maps(device) -> dict[str, Any]:
                         "index": i + 1,
                         "ts": info.date.timestamp() if info.date else None,
                         "type": info.map_type.name.lower() if info.map_type else "unknown",
+                        # Fichier de la version : l'interface le renvoie pour viser celle-ci
+                        # même si la liste a changé entre l'affichage et le clic.
+                        "name": info.object_name,
                     }
                     for i, info in enumerate(map_data.recovery_map_list or [])
                 ],
@@ -93,6 +96,8 @@ async def ws_maps_list(hass, connection, msg) -> None:
         vol.Required("entry_id"): str,
         vol.Required("map_id"): int,
         vol.Required("index"): vol.All(int, vol.Range(min=1)),
+        # Fichier de la version vue par l'utilisateur (voir resolve_version).
+        vol.Optional("name"): str,
     }
 )
 @websocket_api.async_response
@@ -104,8 +109,14 @@ async def ws_recovery_map(hass, connection, msg) -> None:
     entry = hass.config_entries.async_get_entry(msg["entry_id"])
     icon_set = entry.options.get(CONF_ICON_SET, 0) if entry else 0
 
+    try:
+        index = resolve_version(device, msg["map_id"], msg["index"], msg.get("name"))
+    except RobotError as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+
     def build() -> str | None:
-        map_data = device.recovery_map(msg["map_id"], msg["index"])
+        map_data = device.recovery_map(msg["map_id"], index)
         return build_payload(device, device.get_map_for_render(map_data), icon_set) if map_data else None
 
     payload = await hass.async_add_executor_job(build)
@@ -122,6 +133,7 @@ async def ws_recovery_map(hass, connection, msg) -> None:
         vol.Required("op"): vol.In(["restore", "rename", "delete", "select", "fast_mapping"]),
         vol.Optional("map_id"): int,
         vol.Optional("index"): vol.All(int, vol.Range(min=1)),
+        # Nouveau nom (rename) ; pour restore : fichier de la version visée (voir resolve_version).
         vol.Optional("name"): str,
         # Continuer même si la sauvegarde préalable échoue (confirmé par l'utilisateur).
         vol.Optional("skip_backup", default=False): bool,
@@ -170,6 +182,19 @@ def _recovery_list(device, map_id) -> list:
     return (map_data.recovery_map_list or []) if map_data else []
 
 
+def resolve_version(device, map_id, index: int, name: str | None) -> int:
+    """Numéro de la version visée. `name` (fichier vu par l'utilisateur) prime : si la liste a
+    changé depuis l'affichage, la version est retrouvée par son fichier ; disparue → refus."""
+    if not name:
+        return index
+    names = [info.object_name for info in _recovery_list(device, map_id)]
+    if 0 < index <= len(names) and names[index - 1] == name:
+        return index
+    if name in names:
+        return names.index(name) + 1
+    raise RobotError("recovery_changed", "This version is no longer available: reopen the list")
+
+
 async def _restore(hass: HomeAssistant, device, msg: dict[str, Any]):
     """Restaure une version de récupération, après sauvegarde de la carte actuelle si possible.
 
@@ -179,7 +204,8 @@ async def _restore(hass: HomeAssistant, device, msg: dict[str, Any]):
     map_id = msg.get("map_id")
     if map_id is None and device.status.selected_map:
         map_id = device.status.selected_map.map_id
-    index = msg["index"]
+    # Restauration : `name` est le fichier de la version (le schéma le partage avec rename).
+    index = resolve_version(device, map_id, msg["index"], msg.get("name"))
     if device.capability.backup_map and not msg["skip_backup"]:
         versions = _recovery_list(device, map_id)
         if index > len(versions):

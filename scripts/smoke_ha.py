@@ -1,8 +1,12 @@
-"""Contrôle après déploiement d'un Home Assistant réel — LECTURE SEULE.
+"""Contrôle après déploiement d'un Home Assistant réel — sans rien modifier.
 
-N'exécute aucune action : lit l'état de Dreame Control et signale ce qui ne va pas.
+N'exécute aucune action ni aucune écriture. Seule interaction avec le robot : s'abonner à
+la carte en direct (comme l'interface) déclenche une demande de carte au robot, sans
+changer son état.
 
     HA_URL=https://ha.local:8123 HA_TOKEN=<jeton longue durée> python scripts/smoke_ha.py
+
+Certificat vérifié par défaut ; HA_INSECURE=1 pour un certificat auto-signé (réseau local).
 
 Vérifie, pour chaque robot :
 - la liste des appareils et la réception d'une carte en direct ;
@@ -52,7 +56,7 @@ class Client:
 
 async def run(url: str, token: str) -> list[str]:
     problems: list[str] = []
-    ssl = False if os.environ.get("HA_INSECURE", "1") == "1" else None
+    ssl = False if os.environ.get("HA_INSECURE") == "1" else None
     async with aiohttp.ClientSession() as session, session.ws_connect(
         url.replace("http", "ws", 1) + "/api/websocket", ssl=ssl, max_msg_size=0
     ) as ws:
@@ -71,6 +75,8 @@ async def run(url: str, token: str) -> list[str]:
             name = device["name"]
             vacuum = next(iter(device["entities"].get("vacuum", {}).values()), None)
             selected = (states.get(vacuum) or {}).get("attributes", {}).get("selected_map_id") if vacuum else None
+            if selected is None:
+                problems.append(f"{name} : aspirateur sans selected_map_id (étage non vérifiable)")
             try:
                 event = await ha.first_event({"type": "dreame_control/map/subscribe", "entry_id": device["entry_id"]})
                 live = event.get("map") or {}
@@ -89,7 +95,10 @@ async def run(url: str, token: str) -> list[str]:
                 if isinstance(cond, dict) and cond.get("alias") == "dc:map":
                     try:
                         event = await ha.first_event({"type": "render_template", "template": cond["value_template"], "report_errors": True})
-                        print(f"{config.get('alias', entity_id)} : condition d'étage = {event.get('result')}")
+                        if "error" in event or "result" not in event:
+                            problems.append(f"{entity_id} : condition d'étage en erreur ({event.get('error')})")
+                        else:
+                            print(f"{config.get('alias', entity_id)} : condition d'étage = {event.get('result')}")
                     except Exception as err:  # noqa: BLE001
                         problems.append(f"{entity_id} : condition d'étage non évaluable ({err})")
 

@@ -4,11 +4,14 @@
 import "../src/index";
 import type { HassEntity, HomeAssistant } from "../src/ha-types";
 import { buildConfig, newSchedule } from "../src/views/automations";
-import { fakeMap, ROOMS, roomNames } from "./fake-map";
+import { fakeMap, ROOMS, roomName, roomNamesIn } from "./fake-map";
 
 const params = new URLSearchParams(location.search);
 const dark = params.get("dark") !== "0";
 const lang = params.get("lang") ?? "fr";
+/** Texte du logement fictif : français, sinon anglais (captures du README anglais). */
+const tr = (fr: string, en: string): string => (lang === "fr" ? fr : en);
+const roomNames = roomNamesIn(lang);
 const tab = Number(params.get("tab") ?? 0);
 const selectRooms = params.get("rooms");
 
@@ -21,14 +24,14 @@ const ent = (entity_id: string, state: string, attributes: Record<string, unknow
 });
 
 const LABELS: Record<string, string> = {
-  cleaning: "Nettoyage",
-  quiet: "Silencieuse",
-  standard: "Classique",
-  strong: "Forte",
+  cleaning: tr("Nettoyage", "Cleaning"),
+  quiet: tr("Silencieuse", "Quiet"),
+  standard: tr("Classique", "Standard"),
+  strong: tr("Forte", "Strong"),
   turbo: "Turbo",
-  "1x": "Après chaque tâche",
-  "2x": "Après deux nettoyages",
-  "3x": "Après trois nettoyages",
+  "1x": tr("Après chaque tâche", "After every task"),
+  "2x": tr("Après deux nettoyages", "After two cleanings"),
+  "3x": tr("Après trois nettoyages", "After three cleanings"),
 };
 
 const history = Object.fromEntries(
@@ -45,33 +48,33 @@ const states: Record<string, HassEntity> = Object.fromEntries(
       battery_level: 76,
       cleaned_area: 18,
       cleaning_time: 14,
-      rooms: { "Carte 1": ROOMS.map((r) => ({ id: r.id, name: r.name })) },
+      rooms: { [tr("Carte 1", "Map 1")]: ROOMS.map((r) => ({ id: r.id, name: roomName(r, lang) })) },
       water_volume: "medium",
     }),
-    ent("select.robot_suction_level", "standard", { options: ["quiet", "standard", "strong", "turbo"], name: "Aspiration" }),
-    ent("select.robot_auto_empty_frequency", "1x", { options: ["1x", "2x", "3x"], name: "Fréquence de vidage automatique" }),
-    ent("switch.robot_dnd", "on", { name: "Ne pas déranger" }),
-    ent("time.robot_dnd_start", "22:00:00", { name: "Début ne pas déranger" }),
-    ent("time.robot_dnd_end", "08:00:00", { name: "Fin ne pas déranger" }),
-    ent("switch.robot_auto_dust_collecting", "on", { name: "Vidage automatique" }),
-    ent("switch.robot_carpet_boost", "on", { name: "Booster tapis" }),
-    ent("switch.robot_child_lock", "off", { name: "Verrouillage enfant" }),
+    ent("select.robot_suction_level", "standard", { options: ["quiet", "standard", "strong", "turbo"], name: tr("Aspiration", "Suction") }),
+    ent("select.robot_auto_empty_frequency", "1x", { options: ["1x", "2x", "3x"], name: tr("Fréquence de vidage automatique", "Auto-empty frequency") }),
+    ent("switch.robot_dnd", "on", { name: tr("Ne pas déranger", "Do not disturb") }),
+    ent("time.robot_dnd_start", "22:00:00", { name: tr("Début ne pas déranger", "Do not disturb start") }),
+    ent("time.robot_dnd_end", "08:00:00", { name: tr("Fin ne pas déranger", "Do not disturb end") }),
+    ent("switch.robot_auto_dust_collecting", "on", { name: tr("Vidage automatique", "Auto-empty") }),
+    ent("switch.robot_carpet_boost", "on", { name: tr("Booster tapis", "Carpet boost") }),
+    ent("switch.robot_child_lock", "off", { name: tr("Verrouillage enfant", "Child lock") }),
     ent("number.robot_volume", "60", { min: 0, max: 100, step: 1, unit_of_measurement: "%", name: "Volume" }),
-    ent("sensor.robot_main_brush_left", "82", { name: "Brosse principale" }),
-    ent("sensor.robot_main_brush_time_left", "246", { name: "Temps restant brosse principale" }),
-    ent("sensor.robot_side_brush_left", "41", { name: "Brosse latérale" }),
-    ent("sensor.robot_side_brush_time_left", "82", { name: "Temps restant brosse latérale" }),
-    ent("sensor.robot_filter_left", "9", { name: "Filtre" }),
-    ent("sensor.robot_filter_time_left", "14", { name: "Temps restant filtre" }),
-    ent("sensor.robot_total_cleaned_area", "4210", { name: "Surface totale" }),
-    ent("sensor.robot_total_cleaning_time", "5130", { name: "Durée totale" }),
-    ent("sensor.robot_cleaning_count", "127", { name: "Nettoyages" }),
-    ent("sensor.robot_first_cleaning_date", "2026-03-01T08:00:00+00:00", { name: "Premier nettoyage" }),
-    ent("sensor.robot_cleaning_history", "", { ...history, name: "Historique" }),
-    ent("sensor.robot_error", "no_error", { name: "Erreur" }),
-    ent("button.robot_reset_main_brush", "unknown", { name: "Réinitialiser brosse principale" }),
-    ent("button.robot_reset_side_brush", "unknown", { name: "Réinitialiser brosse latérale" }),
-    ent("button.robot_reset_filter", "unknown", { name: "Réinitialiser filtre" }),
+    ent("sensor.robot_main_brush_left", "82", { name: tr("Brosse principale", "Main brush") }),
+    ent("sensor.robot_main_brush_time_left", "246", { name: tr("Temps restant brosse principale", "Main brush time left") }),
+    ent("sensor.robot_side_brush_left", "41", { name: tr("Brosse latérale", "Side brush") }),
+    ent("sensor.robot_side_brush_time_left", "82", { name: tr("Temps restant brosse latérale", "Side brush time left") }),
+    ent("sensor.robot_filter_left", "9", { name: tr("Filtre", "Filter") }),
+    ent("sensor.robot_filter_time_left", "14", { name: tr("Temps restant filtre", "Filter time left") }),
+    ent("sensor.robot_total_cleaned_area", "4210", { name: tr("Surface totale", "Total area") }),
+    ent("sensor.robot_total_cleaning_time", "5130", { name: tr("Durée totale", "Total time") }),
+    ent("sensor.robot_cleaning_count", "127", { name: tr("Nettoyages", "Cleanings") }),
+    ent("sensor.robot_first_cleaning_date", "2026-03-01T08:00:00+00:00", { name: tr("Premier nettoyage", "First cleaning") }),
+    ent("sensor.robot_cleaning_history", "", { ...history, name: tr("Historique", "History") }),
+    ent("sensor.robot_error", "no_error", { name: tr("Erreur", "Error") }),
+    ent("button.robot_reset_main_brush", "unknown", { name: tr("Réinitialiser brosse principale", "Reset main brush") }),
+    ent("button.robot_reset_side_brush", "unknown", { name: tr("Réinitialiser brosse latérale", "Reset side brush") }),
+    ent("button.robot_reset_filter", "unknown", { name: tr("Réinitialiser filtre", "Reset filter") }),
   ].map((e) => [e.entity_id, e]),
 );
 
@@ -87,13 +90,13 @@ const device = { entry_id: "demo", name: "Robot", model: "demo", firmware: "1", 
 // Automatisations d'exemple : trois générées par le Planning, une personnalisée.
 const targets = { vacuum: "vacuum.robot", suction: "select.robot_suction_level", history: "sensor.robot_cleaning_history" };
 const automations: Record<string, Record<string, unknown>> = {
-  "automation.robot_semaine": buildConfig({ ...newSchedule(), name: "Semaine", presence: "wait" }, targets, "a", ""),
+  "automation.robot_semaine": buildConfig({ ...newSchedule(), name: tr("Semaine", "Weekdays"), presence: "wait" }, targets, "a", ""),
   "automation.robot_cuisine": buildConfig(
-    { ...newSchedule(), name: "Cuisine après le dîner", time: "21:30", days: [0, 1, 2, 3, 4, 5, 6], mode: "rooms", rooms: [2], repeats: 2, suction: "strong" },
+    { ...newSchedule(), name: tr("Cuisine après le dîner", "Kitchen after dinner"), time: "21:30", days: [0, 1, 2, 3, 4, 5, 6], mode: "rooms", rooms: [2], repeats: 2, suction: "strong" },
     targets, "b", "",
   ),
-  "automation.robot_week_end": buildConfig({ ...newSchedule(), name: "Week-end", time: "14:00", days: [5], mode: "rooms", rooms: [4, 5], notToday: true }, targets, "c", ""),
-  "automation.robot_depart": { id: "d", alias: "Nettoyer au départ de tout le monde", triggers: [{ trigger: "state", entity_id: "zone.home", to: "0" }], actions: [{ action: "vacuum.start" }] },
+  "automation.robot_week_end": buildConfig({ ...newSchedule(), name: tr("Week-end", "Weekend"), time: "14:00", days: [5], mode: "rooms", rooms: [4, 5], notToday: true }, targets, "c", ""),
+  "automation.robot_depart": { id: "d", alias: tr("Nettoyer au départ de tout le monde", "Clean when everyone leaves"), triggers: [{ trigger: "state", entity_id: "zone.home", to: "0" }], actions: [{ action: "vacuum.start" }] },
 };
 for (const [entityId, config] of Object.entries(automations)) {
   states[entityId] = ent(entityId, entityId === "automation.robot_week_end" ? "off" : "on", { name: config.alias, id: config.id });
@@ -126,7 +129,7 @@ const hass: HomeAssistant = {
     switch (msg.type) {
       case "dreame_control/devices":
         // ?robots=2 : deux robots (sélecteurs).
-        return (params.get("robots") === "2" ? [device, { ...device, entry_id: "demo2", name: "Robot étage" }] : [device]) as T;
+        return (params.get("robots") === "2" ? [device, { ...device, entry_id: "demo2", name: tr("Robot étage", "Upstairs robot") }] : [device]) as T;
       case "search/related":
         return { automation: Object.keys(automations) } as T;
       case "automation/config":
@@ -136,7 +139,7 @@ const hass: HomeAssistant = {
       case "dreame_control/map/history":
         return { map: fakeMap(true, 20), names: roomNames } as T;
       case "dreame_control/maps/list":
-        return { maps: [{ map_id: 1, map_index: 1, custom_name: "Rez-de-chaussée", selected: true, recovery: [] }], multi_map: false, can_recover: true, running: false } as T;
+        return { maps: [{ map_id: 1, map_index: 1, custom_name: tr("Rez-de-chaussée", "Ground floor"), selected: true, recovery: [] }], multi_map: false, can_recover: true, running: false } as T;
       default:
         return undefined as T;
     }

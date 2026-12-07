@@ -61,7 +61,8 @@ in your Home Assistant theme.
   and import again.
 - **Switch from Dreame Vacuum**: a wizard takes over the original entity IDs
   (`vacuum.xxx`, `sensor.xxx`…) and their customisations, so your automations
-  and dashboards keep working.
+  and dashboards keep working. Entities without an equivalent are listed before
+  confirming.
 - Interface in English, French, German, Spanish, Italian and Dutch.
 
 | Map editor | Schedules | Phone |
@@ -95,8 +96,9 @@ Dreame Control has its own domain (`dreame_control`): it can run next to
 the switch, removing Dreame Control is enough, Dreame Vacuum is untouched.
 **The switch itself is final**: it removes the Dreame Vacuum entry to take over
 its IDs; going back to Dreame Vacuum then means setting it up again. Schedules
-created by Dreame Control are automations (category "Dreame Control"): remove
-them too if you uninstall.
+created by Dreame Control are automations (category and label "Dreame
+Control"): remove them too if you uninstall, and the category and label if you
+no longer need them.
 
 ## Good to know
 
@@ -120,13 +122,24 @@ them too if you uninstall.
   Plus); without a real confirmation of that backup, you choose whether to go
   on. Deleting a map or mapping again cannot be undone (the recovery versions of
   that map go with it): a confirmation says so, and these actions are refused
-  while cleaning.
+  while cleaning, like merging, splitting, renaming or typing a room and
+  switching maps. Carpets, thresholds, furniture and curtains also go through the server
+  (one change at a time, floor checked, robot backup first when the model
+  supports it), but the robot does not acknowledge them. Zones are only reported "saved" once the robot
+  acknowledges them; otherwise the interface says they were sent but not yet
+  confirmed. A recovery version is restored by its file: if the list changed
+  since it was shown, the restore is refused.
 - **Voice commands**: only rooms of the selected map are recognised. "Start /
   stop the vacuum" and "send it home" only work when Home Assistant has a single
   vacuum.
 - **Backup file**: import lists the schedules before confirming, updates
   without duplicates, brings the zone versions back into the history and
-  refuses zones from another robot or another map.
+  refuses zones from another robot or another map. From another robot, only
+  full-clean schedules are taken over (room numbers and zones make no sense
+  elsewhere).
+- **Updating from the 0.9 beta**: beta schedules are not migrated
+  automatically; a notification lists them once so you can recreate them in
+  Schedules.
 - **Several floors**: a room or zone schedule only runs when its map is
   selected on the robot; its rooms can only be changed from that floor.
 - **Wall tablet**: the map pauses when the tab has been hidden for 30 s and
@@ -161,15 +174,17 @@ them too if you uninstall.
   bundle is committed in `custom_components/dreame_control/control/www/`.
 - **Checks**: `scripts/check.sh` runs everything (types, interface tests with
   Vitest, bundle up to date, ruff static analysis, pytest). CI does the same,
-  with the Python tests on the latest Home Assistant and on the minimum version
-  (2026.10). A contract test checks that every command and action called by the
+  with the Python tests on the announced minimum version (2026.10) and on the
+  newest one the Home Assistant test tooling offers, and checks that the
+  generated upstream code matches the sync script. A contract test checks that every command and action called by the
   interface exists on the server.
 - Demo with a fictional home: `npm run build`, then serve `frontend/demo/` and
   open `index.html?dark=1` (`&narrow=1`, `&tab=1`, `&lang=en`…).
   `BROWSER=<path to Chrome or Edge> npm run shots` regenerates the README
   screenshots (French and English) and reports any JavaScript error.
 - `scripts/smoke_ha.py`: **read-only** check of a Home Assistant after an
-  update (map, floor, schedule conditions, log).
+  update (map, floor, schedule conditions, log); `HA_INSECURE=1` for a
+  self-signed certificate.
 
 ## Credits
 

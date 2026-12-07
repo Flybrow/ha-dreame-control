@@ -87,8 +87,8 @@ def test_history_index_by_timestamp():
     device = SimpleNamespace(status=SimpleNamespace(_cleaning_history=[item(base + 300), item(base + 200), item(base + 100)]))
     assert history_index(device, 1, base + 100) == 3
     assert history_index(device, 2, None) == 2
-    # Date inconnue : position demandée.
-    assert history_index(device, 2, base + 999) == 2
+    # Date inconnue : aucun repli sur la position (ce serait la carte d'un autre nettoyage).
+    assert history_index(device, 2, base + 999) is None
 
 
 async def test_failed_subscription_leaves_nothing_behind(hass):
@@ -104,3 +104,19 @@ async def test_failed_subscription_leaves_nothing_behind(hass):
         async_subscribe(hass, "e", coordinator, 1, 0, lambda _p: None)
     assert not listeners
     assert not hass.data.get(DATA_MAP_STREAMS)
+
+
+async def test_subscribe_unknown_map_index_refused(hass, hass_ws_client):
+    from unittest.mock import patch
+
+    from custom_components.dreame_control.control import websocket_api as ws
+
+    coordinator, _map_data, listeners = _coordinator()
+    coordinator.device.get_map = lambda index: None if index == 9 else _map_data
+    ws.async_setup_websocket(hass)
+    client = await hass_ws_client(hass)
+    with patch.object(ws, "get_coordinator", return_value=coordinator):
+        await client.send_json({"id": 1, "type": "dreame_control/map/subscribe", "entry_id": "e", "map_index": 9})
+        msg = await client.receive_json()
+    assert msg["error"]["code"] == "not_found"
+    assert not listeners

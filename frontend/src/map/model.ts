@@ -112,6 +112,29 @@ export const isCleaningPath = (type: number | null | undefined): boolean => type
 
 /** Surface maximale du canvas de la carte (pixels). */
 const MAX_CANVAS_PIXELS = 12_000_000;
+/** Plancher du budget réduit : en dessous, la carte deviendrait illisible. */
+const MIN_CANVAS_PIXELS = 1_500_000;
+let canvasBudget = MAX_CANVAS_PIXELS;
+
+/**
+ * Un canvas a été refusé (mémoire, iOS) : les cartes suivantes sont dessinées plus
+ * petites (budget divisé par deux, jusqu'à un plancher). Renvoie le nouveau budget.
+ */
+export const reduceCanvasBudget = (): number => (canvasBudget = Math.max(MIN_CANVAS_PIXELS, Math.floor(canvasBudget / 2)));
+
+/** Budget de pixels courant (tests). */
+export const currentCanvasBudget = (): number => canvasBudget;
+
+/** Budget remis au maximum (tests : chaque test part d'un état connu). */
+export const resetCanvasBudget = (): number => (canvasBudget = MAX_CANVAS_PIXELS);
+
+/** Pixels de canvas par case pour une zone utile de w × h cases et un budget donné (1 à 6). */
+export const scaleForBudget = (w: number, h: number, budget: number): number =>
+  Math.max(1, Math.min(6, Math.floor(Math.sqrt(budget / (w * h)))));
+
+/** La carte affichée dépasse le budget courant : à reconstruire (plus petite) pour être dessinée. */
+export const exceedsCanvasBudget = (model: { scale: number; bounds: { w: number; h: number } }): boolean =>
+  model.scale > scaleForBudget(model.bounds.w, model.bounds.h, canvasBudget);
 
 export const PX_WALL = 255;
 export const PX_FLOOR = 254;
@@ -242,7 +265,7 @@ export class MapModel {
     this.bounds = { x: cl, y: ct, w: Math.max(1, width - cl - cr), h: Math.max(1, height - ct - cb) };
     this.wifi = wifi;
     // Au moins 1 px par case : au-delà de 3 M cases, 2 px dépasseraient la limite.
-    this.scale = Math.max(1, Math.min(6, Math.floor(Math.sqrt(MAX_CANVAS_PIXELS / (this.bounds.w * this.bounds.h)))));
+    this.scale = scaleForBudget(this.bounds.w, this.bounds.h, canvasBudget);
     this.mapId = raw.map_id ?? 0;
     this.floorId = raw.saved_map_id || raw.map_id || 0;
     this.frameId = raw.frame_id ?? 0;
@@ -309,7 +332,8 @@ export class MapModel {
       x: Number(o[1]),
       y: Number(o[2]),
       type: Number(o[3]),
-      hasPicture: Number(o[6] ?? 0) > 0,
+      // Photo servie par le serveur seulement si elle est envoyée (statut 2 : map.py get_obstacle_image).
+      hasPicture: Number(o[6]) === 2,
       ignoreStatus: o[5] == null ? null : Number(o[5]),
     }));
     this.carpets = raw.carpets ? raw.carpets.map((c) => toPolygon(c.slice(0, 8))) : null;

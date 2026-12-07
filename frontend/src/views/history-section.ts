@@ -86,7 +86,7 @@ export class DcHistorySection extends SectionBase {
     if (!entries.length) return html`<div class="hint center">${this.t("history_none")}</div>`;
     return html`<div class="block">
       <div class="hint">${this.t("history_tap")}</div>
-      ${this._error ? html`<div class="message error">${this._error}</div>` : nothing}
+      ${this._error ? html`<div role="status" aria-live="polite" class="message error">${this._error}</div>` : nothing}
       <div class="list">
         ${entries.map(
           (e) => html`<div

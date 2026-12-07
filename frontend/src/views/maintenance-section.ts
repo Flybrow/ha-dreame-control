@@ -51,7 +51,8 @@ export class DcMaintenanceSection extends SectionBase {
   private _sensor(key: string) {
     const id = this.device?.entities.sensor?.[key];
     const obj = id ? this.hass?.states[id] : undefined;
-    return isUsable(obj) ? obj : undefined;
+    // Mesure pas encore connue (« unknown ») : rien plutôt que « NaN » ou « Invalid Date ».
+    return isUsable(obj) && obj.state !== "unknown" ? obj : undefined;
   }
 
   /** Bouton de remise à zéro (ex. capteur « sensor_dirty » → bouton « reset_sensor »). */
@@ -73,7 +74,7 @@ export class DcMaintenanceSection extends SectionBase {
     const items = prefixes
       .map((prefix) => ({ prefix, pct: this._sensor(`${prefix}_left`), time: this._sensor(`${prefix}_time_left`) }))
       // Seulement l'usure en % (pas les minutes de séchage « drying_left »).
-      .filter((c) => c.pct?.attributes.unit_of_measurement === "%");
+      .filter((c) => c.pct?.attributes.unit_of_measurement === "%" && Number.isFinite(Number(c.pct.state)));
     if (!items.length) return nothing;
     return html`
       <div class="block">
@@ -104,13 +105,17 @@ export class DcMaintenanceSection extends SectionBase {
     // Unité d'affichage du capteur respectée (minutes par défaut, heures si l'utilisateur l'a changée).
     const minutes = durationMinutes(time);
     const count = this._sensor("cleaning_count");
-    const first = this._sensor("first_cleaning_date");
+    const firstSensor = this._sensor("first_cleaning_date");
+    const firstDate = firstSensor ? new Date(firstSensor.state) : undefined;
+    const first = firstDate && !Number.isNaN(firstDate.getTime()) ? firstDate : undefined;
+    const areaValue = Number(area?.state);
+    const countValue = Number(count?.state);
     const stats = [
       // Unité du capteur (m² ou ft² selon le choix de l'utilisateur).
-      area && { label: this.t("total_area"), value: `${Number(area.state).toLocaleString(lang)} ${area.attributes.unit_of_measurement ?? "m²"}` },
+      area && Number.isFinite(areaValue) && { label: this.t("total_area"), value: `${areaValue.toLocaleString(lang)} ${area.attributes.unit_of_measurement ?? "m²"}` },
       minutes !== undefined && { label: this.t("total_time"), value: this.t("hours_short", { count: Math.round(minutes / 60).toLocaleString(lang) }) },
-      count && { label: this.t("total_count"), value: Number(count.state).toLocaleString(lang) },
-      first && { label: this.t("first_clean"), value: formatDateTime(this.hass, new Date(first.state), { dateStyle: "medium" }) },
+      count && Number.isFinite(countValue) && { label: this.t("total_count"), value: countValue.toLocaleString(lang) },
+      first && { label: this.t("first_clean"), value: formatDateTime(this.hass, first, { dateStyle: "medium" }) },
     ].filter(Boolean) as Array<{ label: string; value: string }>;
     if (!stats.length) return nothing;
     return html`

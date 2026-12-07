@@ -9,19 +9,15 @@ import { localize, type StringKey } from "../i18n";
 import type { MapModel, Polygon } from "../map/model";
 import {
   buildConfig,
-  isSafeId,
+  knownFloorsOf,
   listRobotAutomations,
   mergeConfig,
   newAutomationId,
   notifySchedulesChanged,
-  parseConfig,
   saveAutomation,
   targetsOf,
-  type SimpleSchedule,
-  knownFloorsOf,
-  scheduleFloor,
 } from "./automations";
-import { keepSuction, zonesFloor } from "./backup-rules";
+import { importablesOf, isOtherRobot, planImport, zonesBlocked, zonesFloor } from "./backup-rules";
 import { formatDateTime } from "./format";
 import { sectionStyles } from "./styles";
 
@@ -48,25 +44,6 @@ const validBackup = (d: Partial<Backup> | null): d is Backup =>
   isList(d.automations) &&
   isList(d.history ?? []) &&
   (d.restrictions == null || (isList(d.restrictions.walls) && isList(d.restrictions.zones) && isList(d.restrictions.no_mops)));
-
-/** Programmation importable : identifiant sûr et modèle de l'éditeur simple reconnu. */
-interface Importable {
-  id: string;
-  schedule: SimpleSchedule;
-}
-
-/** Programmations du fichier qu'on sait relire ; les autres sont ignorées (et comptées). */
-const importablesOf = (automations: unknown[]): Importable[] =>
-  automations.flatMap((a) => {
-    if (!a || typeof a !== "object") return [];
-    const config = a as Record<string, unknown>;
-    const schedule = isSafeId(config.id) ? parseConfig(config) : undefined;
-    return schedule ? [{ id: config.id as string, schedule }] : [];
-  });
-
-/** Empreinte d'une programmation : même heure, mêmes jours, même nettoyage = doublon. */
-const signature = (s: SimpleSchedule) =>
-  JSON.stringify([s.time, [...s.days].sort(), s.mode, [...s.rooms].sort((a, b) => a - b), s.zones, s.mapId]);
 
 const bbox = (p: Polygon) => {
   const xs = p.map((q) => q[0]);
@@ -136,17 +113,21 @@ export class DcBackupCard extends LitElement {
     }
   }
 
-  /** Sauvegarde d'un autre robot (identifiant connu et différent). */
-  private _otherRobot(p: Backup): boolean {
-    return p.entry_id ? p.entry_id !== this.device?.entry_id : p.device !== this.device?.name;
+  /** Étages connus du robot (pour reconnaître une valeur de la v1.0.0). */
+  private get _floors(): number[] {
+    const vacuum = this.device && vacuumEntityOf(this.device);
+    return knownFloorsOf(vacuum ? this.hass?.states[vacuum] : undefined);
   }
 
-  /** Zones dessinées sur une autre carte, ou sur un autre robot : pas d'import. */
+  /** Sauvegarde d'un autre robot (identifiant différent, ou ancien fichier d'un autre nom). */
+  private _otherRobot(p: Backup): boolean {
+    return !this.device || isOtherRobot(p, this.device);
+  }
+
+  /** Zones (et historique) d'un autre robot ou d'un autre étage : pas d'import. */
   private _zonesBlocked(p: Backup): StringKey | undefined {
-    if (p.entry_id && p.entry_id !== this.device?.entry_id) return "import_zones_other_robot";
-    // Les sauvegardes antérieures notaient l'identifiant de la carte en direct : accepté aussi.
-    if (p.map_id != null && this.model && p.map_id !== this.model.floorId && p.map_id !== this.model.mapId) return "import_zones_other_map";
-    return undefined;
+    if (!this.device) return "import_zones_other_robot";
+    return zonesBlocked(p, this.device, this.model, this._floors);
   }
 
   private async _restoreZones(): Promise<void> {
@@ -157,10 +138,12 @@ export class DcBackupCard extends LitElement {
     if (!confirm(this._t("import_zones_confirm"))) return;
     this._busy = true;
     try {
-      await saveRestrictions(this.hass, this.device.entry_id, data.restrictions, zonesFloor(this.model?.floorId, data.map_id));
+      const res = await saveRestrictions(this.hass, this.device.entry_id, data.restrictions, zonesFloor(data.map_id, this.model, this._floors));
       // Versions sauvegardées du fichier : reprises dans l'historique (même robot uniquement).
       const added = data.history?.length ? (await importHistory(this.hass, this.device.entry_id, data.history)).added : 0;
-      this._message = { text: added ? this._t("import_done_history", { count: added }) : this._t("import_done") };
+      const done = added ? this._t("import_done_history", { count: added }) : this._t("import_done");
+      // Zones envoyées sans accusé de réception du robot : le préciser.
+      this._message = { text: res?.confirmed === false ? `${done} ${this._t("saved_unconfirmed")}` : done };
     } catch (err) {
       // Zones d'un autre étage refusées par le serveur : ce n'est pas « la carte a changé ».
       const code = (err as { code?: string }).code;
@@ -183,7 +166,6 @@ export class DcBackupCard extends LitElement {
     const vacuum = this.device && vacuumEntityOf(this.device);
     if (!data || !this.hass || !this.device || !vacuum || !confirm(this._t("import_automations_confirm"))) return;
     const items = importablesOf(data.automations);
-    const sameRobot = !this._otherRobot(data);
     const targets = targetsOf(this.device, vacuum);
     // Puissance d'aspiration inconnue de ce robot : l'action échouerait et le nettoyage ne partirait pas.
     const suctionSelect = targets.suction ? this.hass.states[targets.suction] : undefined;
@@ -194,21 +176,21 @@ export class DcBackupCard extends LitElement {
     const warnings: string[] = [];
     try {
       const existing = await listRobotAutomations(this.hass, this.device);
-      const present = new Set(existing.filter((a) => a.simple).map((a) => signature(a.simple!)));
-      for (const { id, schedule: original } of items) {
-        const schedule = {
-          ...original,
-          suction: keepSuction(original.suction, suctions),
-          // Sauvegarde de la v1.0.0 : étage noté avec l'identifiant de la carte en direct (même robot).
-          mapId: sameRobot ? scheduleFloor(original.mapId, this.model, knownFloorsOf(this.hass.states[vacuum])) : original.mapId,
-        };
-        const current = sameRobot ? existing.find((a) => a.id === id) : undefined;
-        if ((current && !current.simple) || (!sameRobot && present.has(signature(schedule)))) {
+      const steps = planImport(items, {
+        otherRobot: this._otherRobot(data),
+        existing,
+        suctions,
+        live: this.model,
+        knownFloors: this._floors,
+        newId: newAutomationId,
+      });
+      for (const step of steps) {
+        if (step.action === "skip") {
           skipped++;
           continue;
         }
-        const built = buildConfig(schedule, targets, sameRobot ? id : newAutomationId(), `${this._t("robot_name")} ${schedule.time}`);
-        const config = mergeConfig(current?.config, built);
+        const built = buildConfig(step.schedule, targets, step.id, `${this._t("robot_name")} ${step.schedule.time}`);
+        const config = mergeConfig(step.current?.config, built);
         const warning = await saveAutomation(this.hass, config, () => this.hass);
         if (warning) warnings.push(warning);
         done++;
@@ -230,6 +212,8 @@ export class DcBackupCard extends LitElement {
     const importables = p ? importablesOf(p.automations) : [];
     const skipped = p ? p.automations.length - importables.length : 0;
     const blocked = p ? this._zonesBlocked(p) : undefined;
+    // Autre robot : seuls les nettoyages complets sont importés (pièces et zones n'y correspondent pas).
+    const otherRooms = p && this._otherRobot(p) ? importables.filter((i) => i.schedule.mode !== "all").length : 0;
     return html`
       <h3 class="block-title">${this._t("backup_title")}</h3>
       <div class="hint">${this._t("backup_hint")}</div>
@@ -250,7 +234,8 @@ export class DcBackupCard extends LitElement {
       ${p
         ? html`<div class="item" style="flex-direction:column;align-items:stretch;gap:8px">
             <div class="sub">${this._t("import_summary", { date: formatDateTime(this.hass, new Date(p.created), { dateStyle: "medium", timeStyle: "short" }), device: p.device })}</div>
-            ${this._otherRobot(p) ? html`<div class="message error">${this._t("import_other_device")}</div>` : nothing}
+            ${this._otherRobot(p) ? html`<div role="status" aria-live="polite" class="message error">${this._t("import_other_device")}</div>` : nothing}
+            ${otherRooms ? html`<div class="hint">${this._t("import_other_robot_rooms", { count: otherRooms })}</div>` : nothing}
             ${importables.length
               ? html`<div class="list">
                   ${importables.map(
@@ -274,7 +259,7 @@ export class DcBackupCard extends LitElement {
             </div>
           </div>`
         : nothing}
-      ${this._message ? html`<div class="message ${this._message.error ? "error" : ""}">${this._message.text}</div>` : nothing}
+      ${this._message ? html`<div role="status" aria-live="polite" class="message ${this._message.error ? "error" : ""}">${this._message.text}</div>` : nothing}
     `;
   }
 

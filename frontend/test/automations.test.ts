@@ -3,7 +3,24 @@
 // les programmations des utilisateurs sans aucun message.
 
 import { describe, expect, it } from "vitest";
-import { buildConfig, hasLegacyFloor, isSafeId, knownFloorsOf, resavedConfig, mergeConfig, newSchedule, parseConfig, scheduleFloor, timeoutHours, type SimpleSchedule } from "../src/views/automations";
+import {
+  buildConfig,
+  hasLegacyFloor,
+  hasLegacyWait,
+  needsResave,
+  isSafeId,
+  isValidTime,
+  knownFloorsOf,
+  LEGACY_WAIT_AWAY_TEMPLATE,
+  mergeConfig,
+  newSchedule,
+  parseConfig,
+  resavedConfig,
+  scheduleFloor,
+  timeoutHours,
+  WAIT_AWAY_TEMPLATE,
+  type SimpleSchedule,
+} from "../src/views/automations";
 
 const targets = { vacuum: "vacuum.robot", suction: "select.robot_suction_level", history: "sensor.robot_cleaning_history" };
 
@@ -39,20 +56,80 @@ describe("aller-retour buildConfig → parseConfig", () => {
   const cases: Array<[string, SimpleSchedule]> = [
     ["pièces sur l'étage 3", rooms(3)],
     ["zones", { ...rooms(5), mode: "zone", rooms: [], zones: [[0, 0, 1000, 1000]] }],
-    ["complet, tous les jours", { ...newSchedule(), time: "08:00", days: [0, 1, 2, 3, 4, 5, 6] }],
+    ["complet, tous les jours", { ...newSchedule(), name: "Matin", time: "08:00", days: [0, 1, 2, 3, 4, 5, 6] }],
     ["attendre que la maison soit vide 3 h", { ...rooms(3), presence: "wait", waitHours: 3 }],
     ["absent + pas deux fois par jour", { ...rooms(3), presence: "skip", notToday: true }],
+    ["puissance d'aspiration", { ...rooms(3), suction: "turbo" }],
+    ["heure réglée à la seconde dans HA", { ...newSchedule(), name: "Matin", time: "07:45:30" }],
   ];
   for (const [name, schedule] of cases) {
     it(name, () => {
       const parsed = parseConfig(buildConfig(schedule, targets, "dreame_control_x", "Robot"));
       expect(parsed).toBeDefined();
-      for (const key of ["time", "days", "mode", "rooms", "zones", "repeats", "presence", "notToday", "mapId"] as const) {
+      for (const key of ["name", "time", "days", "mode", "rooms", "zones", "repeats", "suction", "presence", "notToday", "mapId"] as const) {
         expect(parsed![key], key).toEqual(schedule[key]);
       }
       if (schedule.presence === "wait") expect(parsed!.waitHours).toBe(schedule.waitHours);
     });
   }
+});
+
+describe("heure", () => {
+  it("HH:MM et HH:MM:SS valides ; vide ou hors plage refusée", () => {
+    expect(isValidTime("08:00")).toBe(true);
+    expect(isValidTime("23:59:59")).toBe(true);
+    expect(isValidTime("")).toBe(false);
+    expect(isValidTime("24:00")).toBe(false);
+    expect(isValidTime("8:00")).toBe(false);
+  });
+
+  it("une heure sans secondes reste « HH:MM » (le déclencheur reçoit « :00 »)", () => {
+    const config = buildConfig({ ...newSchedule(), time: "08:15" }, targets, "a", "R") as Record<string, any>;
+    expect(config.triggers[0].at).toBe("08:15:00");
+    expect(parseConfig(config)!.time).toBe("08:15");
+  });
+});
+
+describe("attendre que la maison soit vide", () => {
+  it("présence inconnue = on ne démarre pas (comme « seulement si personne »)", () => {
+    const config = buildConfig({ ...rooms(3), presence: "wait" }, targets, "a", "R") as Record<string, any>;
+    const wait = config.actions.find((a: any) => a.alias === "dc:wait_away");
+    expect(wait.wait_template).toBe(WAIT_AWAY_TEMPLATE);
+    // states('zone.home') vaut « unknown » : | int(-1) donne -1, donc pas « == 0 ».
+    expect(wait.wait_template).toContain("int(-1)");
+  });
+
+  it("ancien gabarit remplacé au réenregistrement, gabarit modifié dans HA conservé", () => {
+    const old = buildConfig({ ...rooms(3), presence: "wait" }, targets, "a", "R") as Record<string, any>;
+    old.actions.find((a: any) => a.alias === "dc:wait_away").wait_template = LEGACY_WAIT_AWAY_TEMPLATE;
+    expect(parseConfig(old)).toBeDefined();
+    const built = buildConfig({ ...rooms(3), presence: "wait" }, targets, "a", "R");
+    const merged = mergeConfig(old, built);
+    expect(merged.actions.find((a: any) => a.alias === "dc:wait_away").wait_template).toBe(WAIT_AWAY_TEMPLATE);
+
+    const custom = JSON.parse(JSON.stringify(old));
+    custom.actions.find((a: any) => a.alias === "dc:wait_away").wait_template = "{{ is_state('group.famille', 'not_home') }}";
+    const kept = mergeConfig(custom, built);
+    expect(kept.actions.find((a: any) => a.alias === "dc:wait_away").wait_template).toContain("group.famille");
+  });
+});
+
+describe("changement de mode et de jours au réenregistrement", () => {
+  it("pièces → zones : plus de segments, les zones sont envoyées", () => {
+    const original = buildConfig(rooms(3), targets, "id1", "R");
+    const merged = mergeConfig(original, buildConfig({ ...rooms(3), mode: "zone", rooms: [], zones: [[0, 0, 500, 500]] }, targets, "id1", "R"));
+    const clean = merged.actions.find((a: any) => a.alias === "dc:clean");
+    expect(clean.action).toBe("dreame_control.vacuum_clean_zone");
+    expect(clean.data.segments).toBeUndefined();
+    expect(parseConfig(merged)!.zones).toEqual([[0, 0, 500, 500]]);
+  });
+
+  it("passage à « tous les jours » : le filtre des jours disparaît", () => {
+    const original = buildConfig(rooms(3), targets, "id1", "R");
+    const merged = mergeConfig(original, buildConfig({ ...rooms(3), days: [0, 1, 2, 3, 4, 5, 6] }, targets, "id1", "R"));
+    expect(merged.triggers[0].weekday).toBeUndefined();
+    expect(parseConfig(merged)!.days).toEqual([0, 1, 2, 3, 4, 5, 6]);
+  });
 });
 
 describe("mergeConfig garde ce qui a été ajouté dans HA", () => {
@@ -174,5 +251,40 @@ describe("resavedConfig (bouton « Réenregistrer », action explicite)", () => 
     const original = buildConfig(rooms(5), targets, "id2", "Chambre");
     const config = resavedConfig(original, parseConfig(original)!, targets, "id2", "Chambre", live, [3, 5]);
     expect(conditionsOf(config).find((c) => c.alias === "dc:map")!.value_template).toContain("== 5");
+  });
+});
+
+describe("needsResave (ancien gabarit d'attente)", () => {
+  const live = { mapId: 17, floorId: 3 };
+  const waiting = () => buildConfig({ ...rooms(3), presence: "wait" }, targets, "id1", "R") as Record<string, any>;
+
+  it("signale l'ancien gabarit int(0), pas le nouveau", () => {
+    const old = waiting();
+    old.actions.find((a: any) => a.alias === "dc:wait_away").wait_template = LEGACY_WAIT_AWAY_TEMPLATE;
+    expect(hasLegacyWait(old)).toBe(true);
+    expect(needsResave({ simple: parseConfig(old)!, config: old }, live, [3])).toBe(true);
+    const current = waiting();
+    expect(hasLegacyWait(current)).toBe(false);
+    expect(needsResave({ simple: parseConfig(current)!, config: current }, live, [3])).toBe(false);
+  });
+
+  it("un gabarit modifié dans HA n'est pas signalé (il sera gardé)", () => {
+    const custom = waiting();
+    custom.actions.find((a: any) => a.alias === "dc:wait_away").wait_template = "{{ is_state('group.family', 'not_home') }}";
+    expect(hasLegacyWait(custom)).toBe(false);
+  });
+
+  it("réenregistrer corrige le gabarit (action explicite)", () => {
+    const old = waiting();
+    old.actions.find((a: any) => a.alias === "dc:wait_away").wait_template = LEGACY_WAIT_AWAY_TEMPLATE;
+    const saved = resavedConfig(old, parseConfig(old)!, targets, "id1", "R", live, [3]);
+    expect(hasLegacyWait(saved)).toBe(false);
+    expect(saved.actions.find((a: any) => a.alias === "dc:wait_away").wait_template).toBe(WAIT_AWAY_TEMPLATE);
+  });
+
+  it("étage hérité : aussi à réenregistrer ; automatisation avancée : jamais", () => {
+    const legacyFloor = buildConfig(rooms(17), targets, "id1", "R") as Record<string, any>;
+    expect(needsResave({ simple: parseConfig(legacyFloor)!, config: legacyFloor }, live, [3])).toBe(true);
+    expect(needsResave({ config: legacyFloor }, live, [3])).toBe(false);
   });
 });

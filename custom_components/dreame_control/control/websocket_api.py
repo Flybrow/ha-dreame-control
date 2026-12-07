@@ -51,6 +51,10 @@ def ws_subscribe_map(hass: HomeAssistant, connection: websocket_api.ActiveConnec
         return
 
     msg_id = msg["id"]
+    if msg["map_index"] and not _map_exists(coordinator.device, msg["map_index"]):
+        # Sinon l'abonnement serait accepté mais n'enverrait jamais rien.
+        connection.send_error(msg_id, ERR_NOT_FOUND, "Unknown map")
+        return
     entry = hass.config_entries.async_get_entry(msg["entry_id"])
     icon_set = entry.options.get(CONF_ICON_SET, 0) if entry else 0
 
@@ -106,8 +110,14 @@ async def ws_history_map(hass: HomeAssistant, connection: websocket_api.ActiveCo
     entry = hass.config_entries.async_get_entry(msg["entry_id"])
     icon_set = entry.options.get(CONF_ICON_SET, 0) if entry else 0
 
+    index = history_index(device, msg["index"], msg.get("ts"))
+    if index is None:
+        # Nettoyage daté qui n'est plus dans la liste : ne pas montrer la carte d'un autre.
+        connection.send_error(msg["id"], ERR_NOT_FOUND, "This cleaning is no longer in the history")
+        return
+
     def build() -> str | None:
-        map_data = device.history_map(history_index(device, msg["index"], msg.get("ts")))
+        map_data = device.history_map(index)
         if not map_data:
             return None
         return build_payload(device, device.get_map_for_render(map_data), icon_set)
@@ -119,14 +129,26 @@ async def ws_history_map(hass: HomeAssistant, connection: websocket_api.ActiveCo
     connection.send_message('{"id":%d,"type":"result","success":true,"result":%s}' % (msg["id"], payload))
 
 
-def history_index(device, index: int, ts: float | None) -> int:
-    """Position (1 = le plus récent) du nettoyage daté `ts`, sinon `index`."""
+def history_index(device, index: int, ts: float | None) -> int | None:
+    """Position (1 = le plus récent) du nettoyage daté `ts` ; sans `ts`, `index`.
+
+    `ts` fourni mais introuvable : None (jamais de repli sur la position, qui désignerait
+    un autre nettoyage).
+    """
     if ts is None:
         return index
     for position, item in enumerate(getattr(device.status, "_cleaning_history", None) or [], 1):
         if item.date is not None and abs(item.date.timestamp() - ts) < 1:
             return position
-    return index
+    return None
+
+
+def _map_exists(device, map_index: int) -> bool:
+    """Carte n° `map_index` (1, 2…) connue de l'appareil (même règle que le flux de carte)."""
+    try:
+        return device.get_map(map_index) is not None
+    except Exception:  # noqa: BLE001 - carte illisible = inexistante pour l'abonnement
+        return False
 
 
 @websocket_api.websocket_command({vol.Required("type"): "dreame_control/error", vol.Required("entry_id"): str})

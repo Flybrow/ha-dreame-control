@@ -14,6 +14,7 @@ import puppeteer from "puppeteer-core";
 
 const DEMO = fileURLToPath(new URL(".", import.meta.url));
 const ASSETS = resolve(DEMO, "../../assets");
+const BUNDLE_DIR = resolve(DEMO, "../../custom_components/dreame_control/control/www");
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".png": "image/png", ".json": "application/json" };
 
 // nom, paramètres de la démo, largeur, hauteur, vue 3D
@@ -27,8 +28,30 @@ const SHOTS = [
   ["tile-light", "dark=0&tile=1", 420, 140],
 ];
 
+/** Dans la page : vrai quand la carte est peinte (canvas non vide), la tuile affichée, ou
+ *  un onglet sans carte (Réglages, Entretien) affiché. */
+function rendered(tile) {
+  const find = (root, selector) => {
+    const hit = root.querySelector(selector);
+    if (hit) return hit;
+    for (const el of root.querySelectorAll("*")) {
+      const inner = el.shadowRoot && find(el.shadowRoot, selector);
+      if (inner) return inner;
+    }
+    return null;
+  };
+  if (tile) return !!find(document, "ha-card .head");
+  const canvas = find(document, "canvas.base");
+  if (canvas) return canvas.width > 1;
+  return !!find(document, ".content.no-map");
+}
+
 const server = createServer(async (req, res) => {
-  const path = join(DEMO, decodeURIComponent(new URL(req.url, "http://x").pathname.replace(/^\/$/, "/index.html")));
+  const url = decodeURIComponent(new URL(req.url, "http://x").pathname);
+  // Bundle de l'intégration, servi comme par Home Assistant (vérification de mise à jour).
+  const path = url.startsWith("/dreame_control_static/")
+    ? join(BUNDLE_DIR, url.slice("/dreame_control_static/".length))
+    : join(DEMO, url.replace(/^\/$/, "/index.html"));
   let body;
   try {
     body = await readFile(path);
@@ -51,9 +74,23 @@ for (const lang of ["fr", "en"]) {
     await page.setViewport({ width, height, deviceScaleFactor: 2 });
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
+    // Fichier manquant (demo.js non construit…) ou requête refusée : capture invalide.
+    page.on("requestfailed", (r) => {
+      // Vérification de mise à jour : seul l'ETag est lu, le transfert est annulé exprès.
+      if (r.failure()?.errorText === "net::ERR_ABORTED" && r.url().includes("/dreame_control_static/")) return;
+      errors.push(`requête en échec : ${r.url()} (${r.failure()?.errorText})`);
+    });
+    page.on("response", (r) => r.status() >= 400 && !r.url().endsWith("/favicon.ico") && errors.push(`HTTP ${r.status()} : ${r.url()}`));
     await page.evaluateOnNewDocument((t) => localStorage.setItem("dreame_control.tilt.demo", t ? "1" : "0"), !!tilt);
     await page.goto(`http://localhost:${port}/index.html?static=1&lang=${lang}&${query}`, { waitUntil: "networkidle0" });
-    await new Promise((r) => setTimeout(r, 3000));
+    // Attendre que l'interface soit réellement dessinée (carte peinte, ou tuile affichée).
+    try {
+      await page.waitForFunction(rendered, { timeout: 15_000, polling: 200 }, query.includes("tile=1"));
+    } catch {
+      errors.push("interface non dessinée après 15 s");
+    }
+    // Onglet, outil et sélection demandés par la démo (appliqués après un court délai).
+    await new Promise((r) => setTimeout(r, 1500));
     await page.screenshot({ path: join(dir, `${name}.png`) });
     await page.close();
     if (errors.length) {

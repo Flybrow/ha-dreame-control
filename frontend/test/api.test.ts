@@ -1,7 +1,7 @@
 // Fonctions d'accès partagées : noms de pièces selon l'étage, messages d'erreur.
 
 import { describe, expect, it } from "vitest";
-import { errorText, forgetWearThreshold, roomNamesFor, wearThreshold } from "../src/api";
+import { errorText, forgetWearThreshold, isDisplayedFloorSelected, roomNamesFor, wearThreshold } from "../src/api";
 import type { HassEntity, HomeAssistant } from "../src/ha-types";
 
 const vacuum = {
@@ -56,6 +56,20 @@ describe("errorText", () => {
   it("codes connus traduits quand hass est fourni", () => {
     expect(errorText({ code: "offline", message: "The robot is offline" }, hass)).not.toBe("The robot is offline");
   });
+
+  it("écriture partielle : phrase traduite ET détail du serveur (ce qui est déjà appliqué)", () => {
+    const text = errorText({ code: "partial", message: "applied: carpets; failed: furnitures" }, hass);
+    expect(text).toContain("partie");
+    expect(text).toContain("applied: carpets; failed: furnitures");
+  });
+
+  it("échec de sauvegarde : motif du robot gardé", () => {
+    expect(errorText({ code: "backup_failed", message: "map_backup_in_progress" }, hass)).toContain("map_backup_in_progress");
+  });
+
+  it("liste des versions changée : message traduit", () => {
+    expect(errorText({ code: "recovery_changed", message: "Recovery list changed" }, hass)).not.toBe("Recovery list changed");
+  });
 });
 
 describe("wearThreshold", () => {
@@ -87,5 +101,24 @@ describe("wearThreshold", () => {
     forgetWearThreshold("e2");
     expect(await wearThreshold(hass, "e2")).toBe(30);
     expect(calls).toBe(2);
+  });
+});
+
+describe("isDisplayedFloorSelected", () => {
+  const vac = (selected: unknown) => ({ entity_id: "vacuum.r", state: "docked", attributes: { selected_map_id: selected } }) as unknown as HassEntity;
+
+  it("étage affiché = étage sélectionné : autorisé", () => {
+    expect(isDisplayedFloorSelected(3, vac(3))).toBe(true);
+    expect(isDisplayedFloorSelected(3, vac("3"))).toBe(true);
+  });
+
+  it("autre étage sélectionné sur le robot : refusé (l'amont basculerait le robot)", () => {
+    expect(isDisplayedFloorSelected(3, vac(5))).toBe(false);
+  });
+
+  it("étage sélectionné ou affiché inconnu : rien à comparer", () => {
+    expect(isDisplayedFloorSelected(3, vac(undefined))).toBe(true);
+    expect(isDisplayedFloorSelected(undefined, vac(5))).toBe(true);
+    expect(isDisplayedFloorSelected(3, undefined)).toBe(true);
   });
 });

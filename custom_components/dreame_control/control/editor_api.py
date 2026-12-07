@@ -4,11 +4,18 @@
 - Pièces (fusion, division) : sauvegarde de la carte par le robot quand le
   modèle le permet ; le robot garde aussi ses propres cartes de récupération.
 - Robot hors ligne refusé, une modification à la fois, réponse du robot vérifiée
-  (voir robot_ops).
+  (voir robot_ops) ; modifications de structure refusées pendant un nettoyage.
+- Zones : confirmées seulement si le robot accuse réception (rappel de l'envoi amont).
+- Tapis, seuils, meubles, rideaux (map_objects/save) : verrou, étage vérifié, refus
+  pendant un nettoyage s'il y a des tapis, sauvegarde du robot avant (modèles
+  compatibles), application dans l'ordre. « appliqué » veut dire envoyé : l'amont les
+  envoie sans accusé de réception, et l'écriture partielle ne couvre que les erreurs
+  levées avant l'envoi, pas un refus du robot.
 """
 
 from __future__ import annotations
 
+import asyncio
 import functools
 from typing import Any
 
@@ -31,22 +38,48 @@ RESTRICTIONS = {
 
 
 def register(hass: HomeAssistant) -> None:
-    for handler in (ws_save_restrictions, ws_history_list, ws_history_restore, ws_history_import, ws_rooms_edit):
+    for handler in (
+        ws_save_restrictions,
+        ws_history_list,
+        ws_history_restore,
+        ws_history_import,
+        ws_rooms_edit,
+        ws_map_objects_save,
+    ):
         websocket_api.async_register_command(hass, handler)
 
 
-async def _apply(hass: HomeAssistant, entry_id: str, data: Restrictions, reason: str) -> None:
-    """Sauvegarde l'état actuel puis envoie le nouvel état au robot."""
+# Attente de l'accusé de réception du robot après l'envoi des zones (s).
+ZONES_CONFIRM_TIMEOUT = 15
+
+
+async def _apply(hass: HomeAssistant, entry_id: str, data: Restrictions, reason: str) -> bool:
+    """Sauvegarde l'état actuel puis envoie le nouvel état au robot.
+
+    Renvoie True si le robot a accusé réception. L'éditeur amont applique les zones
+    localement AVANT l'envoi : relire la carte ne prouverait rien. Seul le rappel de
+    l'envoi asynchrone (appelé par l'amont uniquement sur une réponse « code 0 ») le prouve.
+    """
     device = get_coordinator(hass, entry_id).device
     async with map_change(hass, entry_id, device):
         previous = current_restrictions(device)
         if previous is not None:
             map_data = device.status.current_map
-            await get_history(hass, entry_id).async_add(floor_id(map_data), previous, reason)
-        # Envoi asynchrone côté amont : pas de réponse à vérifier ici.
+            await get_history(hass, entry_id).async_add(floor_id(map_data, device), previous, reason)
+        accepted = asyncio.Event()
+
+        def on_accepted() -> None:
+            # Appelé dans un fil de l'amont : retour dans la boucle de HA.
+            hass.loop.call_soon_threadsafe(accepted.set)
+
         await hass.async_add_executor_job(
-            device.set_restricted_zone, data["walls"], data["zones"], data["no_mops"]
+            device.set_restricted_zone, data["walls"], data["zones"], data["no_mops"], on_accepted
         )
+        try:
+            await asyncio.wait_for(accepted.wait(), ZONES_CONFIRM_TIMEOUT)
+        except TimeoutError:
+            return False
+        return True
 
 
 def _guard(handler):
@@ -68,6 +101,7 @@ def _guard(handler):
 
 
 OTHER_MAP = "The map changed while editing: reload it and try again."
+NOT_WHILE_RUNNING = "Not available while the robot is cleaning"
 
 
 @websocket_api.websocket_command(
@@ -84,13 +118,13 @@ OTHER_MAP = "The map changed while editing: reload it and try again."
 @_guard
 async def ws_save_restrictions(hass, connection, msg) -> None:
     device = get_coordinator(hass, msg["entry_id"]).device
-    if not same_floor(device.status.current_map, msg.get("map_id")):
+    if not same_floor(device.status.current_map, msg.get("map_id"), device):
         # La carte a changé pendant l'édition : ne pas écrire ces zones sur un autre étage.
         connection.send_error(msg["id"], "other_map", OTHER_MAP)
         return
     data = {k: msg[k] for k in ("walls", "zones", "no_mops")}
-    await _apply(hass, msg["entry_id"], data, "edit")
-    connection.send_result(msg["id"])
+    confirmed = await _apply(hass, msg["entry_id"], data, "edit")
+    connection.send_result(msg["id"], {"confirmed": confirmed})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "dreame_control/history/list", vol.Required("entry_id"): str})
@@ -117,13 +151,14 @@ async def ws_history_restore(hass, connection, msg) -> None:
     if snapshot is None:
         connection.send_error(msg["id"], "not_found", "Unknown snapshot")
         return
-    if not same_floor(device.status.current_map, snapshot.get("map_id")):
+    # Anciens instantanés : ils notaient l'identifiant de la carte en direct (legacy).
+    if not same_floor(device.status.current_map, snapshot.get("map_id"), device, legacy=True):
         # Les zones d'un étage ne doivent pas être écrites sur un autre.
         # Code distinct de « other_map » (carte changée pendant l'édition).
         connection.send_error(msg["id"], "other_floor", "This version belongs to another floor: select that floor on the robot first.")
         return
-    await _apply(hass, msg["entry_id"], snapshot["data"], "restore")
-    connection.send_result(msg["id"])
+    confirmed = await _apply(hass, msg["entry_id"], snapshot["data"], "restore")
+    connection.send_result(msg["id"], {"confirmed": confirmed})
 
 
 SNAPSHOT = vol.Schema(
@@ -183,14 +218,18 @@ async def ws_rooms_edit(hass, connection, msg) -> None:
     if missing or (op == "merge" and len(msg["segments"]) != 2):
         connection.send_error(msg["id"], "invalid_format", f"Missing or invalid: {', '.join(missing) or 'segments (2 rooms)'}")
         return
-    if not same_floor(device.status.current_map, msg.get("map_id")):
+    if device.status.started:
+        # L'amont ne refuse pas une fusion ou une division en plein nettoyage.
+        connection.send_error(msg["id"], "running", NOT_WHILE_RUNNING)
+        return
+    if not same_floor(device.status.current_map, msg.get("map_id"), device):
         # Les numéros de pièce sont propres à chaque étage : ne pas fusionner ceux d'un autre.
         connection.send_error(msg["id"], "other_map", OTHER_MAP)
         return
     async with map_change(hass, msg["entry_id"], device):
         # Identifiant de la carte enregistrée : celui qu'attendent fusion, division, type et
         # sauvegarde (avec celui de la carte en direct, l'amont lève « carte introuvable »).
-        map_id = floor_id(device.status.current_map)
+        map_id = floor_id(device.status.current_map, device)
 
         # Les modifications de structure passent d'abord par une sauvegarde du robot.
         if op in ("merge", "split") and device.capability.backup_map and not msg["skip_backup"]:
@@ -213,3 +252,99 @@ async def ws_rooms_edit(hass, connection, msg) -> None:
                 device.set_segment_type, {msg["segment"]: msg["room_type"]}, map_id
             )
     connection.send_result(msg["id"])
+
+
+def _numbers(width: int, floats: tuple[int, ...] = (), nullable: tuple[int, ...] = ()):
+    """Liste de lignes de `width` nombres (comme les schémas des actions amont)."""
+
+    def item(index: int):
+        if index in floats:
+            return vol.Coerce(float)
+        if index in nullable:
+            return vol.Any(None, vol.Coerce(int))
+        return vol.Coerce(int)
+
+    return vol.All(list, [vol.ExactSequence([item(i) for i in range(width)])])
+
+
+def _uniform_lists(widths, optional_from: int | None = None):
+    """Liste d'éléments de même longueur (une des `widths`), comme le schéma amont :
+    4 coordonnées entières, puis (à partir de `optional_from`) entiers ou None."""
+
+    def item(width: int):
+        return vol.ExactSequence(
+            [
+                vol.Any(vol.Coerce(int), None) if optional_from is not None and i >= optional_from else vol.Coerce(int)
+                for i in range(width)
+            ]
+        )
+
+    return vol.Any(*(vol.All(list, [item(w)]) for w in widths))
+
+
+# Tapis (comme vacuum_set_carpet_area) : 4 coordonnées entières, puis 0 à 3 valeurs
+# entières ou nulles ; tapis supprimés : 4 ou 5 entiers. Même longueur pour tous.
+CARPET = _uniform_lists((4, 5, 6, 7), optional_from=4)
+DELETED_CARPET = _uniform_lists((4, 5))
+# Éléments de carte : clé du message → (méthode de l'appareil, libellé du compte rendu).
+MAP_OBJECTS = (
+    ("carpets", "set_carpet_area", "carpets"),
+    ("virtual_thresholds", "set_virtual_threshold", "thresholds"),
+    ("furnitures", "set_furniture", "furniture"),
+    ("curtains", "set_curtain", "curtains"),
+)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "dreame_control/map_objects/save",
+        vol.Required("entry_id"): str,
+        # Étage sur lequel l'utilisateur a dessiné (absent : rien à comparer).
+        vol.Optional("map_id"): vol.Any(None, int),
+        # Continuer même si la sauvegarde échoue (confirmé par l'utilisateur).
+        vol.Optional("skip_backup", default=False): bool,
+        vol.Optional("carpets"): CARPET,
+        vol.Optional("deleted_carpets"): DELETED_CARPET,
+        vol.Optional("virtual_thresholds"): _numbers(4),
+        # Meubles : 11 valeurs, la 9e est un facteur d'échelle (comme vacuum_set_furniture).
+        vol.Optional("furnitures"): _numbers(11, floats=(8,)),
+        vol.Optional("curtains"): _numbers(4),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_guard
+async def ws_map_objects_save(hass, connection, msg) -> None:
+    """Tapis, seuils, meubles et rideaux : verrou, étage, sauvegarde, application dans l'ordre."""
+    device = get_coordinator(hass, msg["entry_id"]).device
+    steps = [(key, method, label) for key, method, label in MAP_OBJECTS if key in msg]
+    if not steps and "deleted_carpets" not in msg:
+        connection.send_result(msg["id"], {"applied": []})
+        return
+    # L'amont refuse les tapis pendant un nettoyage (set_carpet_area) : refus d'avance,
+    # sans sauvegarde du robot inutile (elle prendrait une place de version de récupération).
+    if ("carpets" in msg or "deleted_carpets" in msg) and device.status.started:
+        connection.send_error(msg["id"], "running", NOT_WHILE_RUNNING)
+        return
+    if not same_floor(device.status.current_map, msg.get("map_id"), device):
+        connection.send_error(msg["id"], "other_map", OTHER_MAP)
+        return
+    applied: list[str] = []
+    async with map_change(hass, msg["entry_id"], device):
+        if device.capability.backup_map and not msg["skip_backup"]:
+            await backup_map(hass, device, floor_id(device.status.current_map, device))
+        if "deleted_carpets" in msg and not any(key == "carpets" for key, _, _ in steps):
+            steps.insert(0, ("carpets", "set_carpet_area", "carpets"))
+        for key, method, label in steps:
+            args = (msg.get("carpets", []), msg.get("deleted_carpets", [])) if key == "carpets" else (msg[key],)
+            try:
+                await hass.async_add_executor_job(getattr(device, method), *args)
+            except Exception as err:
+                if not applied:
+                    raise
+                # Une partie est déjà écrite : le dire précisément plutôt qu'un échec global.
+                raise RobotError(
+                    "partial", f"Applied: {', '.join(applied)}. Failed: {label} ({str(err) or type(err).__name__})"
+                ) from err
+            applied.append(label)
+    connection.send_result(msg["id"], {"applied": applied})

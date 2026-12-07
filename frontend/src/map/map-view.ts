@@ -7,7 +7,7 @@
 import { guard } from "lit/directives/guard.js";
 import { LitElement, css, html, nothing, svg } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
-import { isCleaningPath, MapModel, type Polygon, type Pose } from "./model";
+import { exceedsCanvasBudget, isCleaningPath, MapModel, reduceCanvasBudget, type Polygon, type Pose } from "./model";
 import type { Palette } from "./palette";
 import { canvasPadding, renderMap, renderSelection } from "./renderer";
 import { robotIcon, chargerIcon, routerIcon } from "./markers";
@@ -61,6 +61,8 @@ const TILT = 42;
 const TILT_SCALE = 0.86;
 /** Hauteur affichée des murs en 3D (mm) : décorative, pas la hauteur réelle. */
 const WALL_RELIEF_MM = 220;
+/** Délai avant de retenter un rendu refusé (canvas refusé par le navigateur). */
+const RENDER_RETRY_MS = 1000;
 /** Largeur nettoyée de part et d'autre du trajet (mm, brosse + aspiration). */
 const CLEAN_WIDTH_MM = 240;
 
@@ -88,6 +90,8 @@ export class DcMapView extends LitElement {
 
   /** Hauteur (px) masquée en bas par un panneau : le cadrage l'évite. */
   @property({ type: Number }) insetBottom = 0;
+  /** Carte d'aperçu (historique, récupération, Wi-Fi) : pas d'animation du robot. */
+  @property({ type: Boolean }) preview = false;
 
   @state() private _hint?: string;
   private _hintTimer?: number;
@@ -114,6 +118,8 @@ export class DcMapView extends LitElement {
   private _resize?: ResizeObserver;
   private _drawnKey = "";
   private _selectionKey = "";
+  /** Nouvel essai programmé après un canvas refusé. */
+  private _retryTimer?: number;
   /** Numéro de la palette dessinée : un thème change toutes ses couleurs, pas seulement deux. */
   private _paletteRef?: Palette;
   private _paletteSerial = 0;
@@ -139,6 +145,9 @@ export class DcMapView extends LitElement {
     }
     this._resize = new ResizeObserver(() => this._refit(!this._userMoved));
     this._resize.observe(this);
+    // Canvas vidés au départ (mémoire) : redessinés tout de suite au retour, même si
+    // aucune nouvelle carte n'arrive (réabonnement raté, robot hors ligne).
+    this.requestUpdate();
   }
 
   disconnectedCallback(): void {
@@ -147,6 +156,8 @@ export class DcMapView extends LitElement {
     cancelAnimationFrame(this._raf);
     window.clearTimeout(this._hintTimer);
     window.clearTimeout(this._holdTimer);
+    window.clearTimeout(this._retryTimer);
+    this._retryTimer = undefined;
     this._pointers.clear();
     this._touch = undefined;
     // Mémoire des canvas rendue tout de suite (iOS limite la mémoire totale des canvas).
@@ -165,9 +176,11 @@ export class DcMapView extends LitElement {
     const scale = Math.max(this._scale, this._fit * 2.5);
     this._scale = scale;
     // Place le robot au centre : on recalcule la translation à partir de sa position projetée.
+    // En 3D, le centre visible correspond à un autre point du plan à plat (_toFlat).
     const [x, y] = this._project(this._matrix(), pose.x, pose.y);
-    this._tx += this.clientWidth / 2 - x;
-    this._ty += (this.clientHeight + TOP_RESERVED) / 2 - y;
+    const target = this._toFlat(this.clientWidth / 2, (this.clientHeight + TOP_RESERVED) / 2);
+    this._tx += target.x - x;
+    this._ty += target.y - y;
     this._userMoved = true;
     this._located = true;
   }
@@ -180,7 +193,9 @@ export class DcMapView extends LitElement {
 
   /** Point (mm) au centre de la vue : position d'une nouvelle forme. */
   centerMm(): [number, number] {
-    const [sx, sy] = this._unproject(this.clientWidth / 2, this.clientHeight / 2);
+    // En 3D, le centre visible correspond à un autre point du plan à plat.
+    const c = this._toFlat(this.clientWidth / 2, this.clientHeight / 2);
+    const [sx, sy] = this._unproject(c.x, c.y);
     return this.model ? this.model.toMm(sx, sy) : [0, 0];
   }
 
@@ -469,6 +484,8 @@ export class DcMapView extends LitElement {
   @property({ attribute: false }) hintWheel = "Ctrl + scroll to zoom the map";
   /** Libellé accessible des obstacles détectés. */
   @property({ attribute: false }) obstacleLabel = "Obstacle";
+  /** Nom d'un type d'obstacle (« Chaussure », « Câble »…) ; sinon obstacleLabel. */
+  @property({ attribute: false }) obstacleName?: (type: number) => string;
   /** Libellé accessible de la croix de suppression d'une forme. */
   @property({ attribute: false }) deleteLabel = "Delete";
 
@@ -584,7 +601,9 @@ export class DcMapView extends LitElement {
     if (changed.has("model") && this.model) {
       const prev = changed.get("model") as MapModel | undefined;
       const model = this.model;
-      const sameMap = !!prev && prev.mapId === model.mapId && prev.rotation === model.rotation;
+      // Même étage (carte enregistrée) : l'identifiant de la carte en direct peut changer
+      // d'un nettoyage à l'autre sans que la vue de l'utilisateur doive être perdue.
+      const sameMap = !!prev && prev.floorId === model.floorId && prev.rotation === model.rotation;
       const b = prev?.bounds;
       const moved =
         !!prev &&
@@ -599,7 +618,12 @@ export class DcMapView extends LitElement {
         if (this._userMoved) this._keepView(prev!, model);
         else this._refit(true);
       }
-      this._onRobot(model, sameMap ? prev : undefined);
+      // Aperçu, ou retour en direct depuis un aperçu : le robot est posé, pas animé
+      // (il glisserait entre deux cartes qui n'ont rien à voir).
+      const animate = sameMap && !this.preview && !changed.has("preview");
+      this._onRobot(model, animate ? prev : undefined);
+    } else if (changed.has("preview") && this.model) {
+      this._onRobot(this.model, undefined);
     }
   }
 
@@ -689,14 +713,34 @@ export class DcMapView extends LitElement {
     }
     const base = `${this.model.layersKey}:${this._paletteSerial}:${this.tilted}`;
     const key = `${base}:${this.model.rooms.map((r) => r.colorIndex).join(",")}`;
-    // Clés mémorisées seulement après un rendu réussi : un canvas refusé (mémoire iOS)
-    // sera retenté au prochain rendu au lieu de laisser la carte blanche.
+    // Canvas refusé (mémoire iOS) : nouvel essai après un délai, pas à chaque image
+    // (sinon chaque geste relance tout le dessin et la carte saccade).
+    if (this._retryTimer !== undefined) return;
+    // Clés mémorisées seulement après un rendu réussi : la carte n'est jamais laissée blanche.
+    let failed = false;
     if (key !== this._drawnKey || this._canvas.width <= 1) {
-      this._drawnKey = renderMap(this._canvas, this.model, this.palette, relief) ? key : "";
+      const ok = renderMap(this._canvas, this.model, this.palette, relief);
+      this._drawnKey = ok ? key : "";
+      failed ||= !ok;
     }
     const selectionKey = `${base}:${[...this.selected].join(",")}`;
     if (this._selectionCanvas && selectionKey !== this._selectionKey) {
-      this._selectionKey = renderSelection(this._selectionCanvas, this.model, this.palette, this.selected, relief) ? selectionKey : "";
+      const ok = renderSelection(this._selectionCanvas, this.model, this.palette, this.selected, relief);
+      this._selectionKey = ok ? selectionKey : "";
+      failed ||= !ok;
+    }
+    if (failed) {
+      // Les cartes suivantes seront dessinées plus petites (moins de mémoire) ; la carte
+      // affichée aussi : sa vue la reconstruit (sinon, robot à la base sans nouvelle carte,
+      // elle resterait blanche, retentée chaque seconde à la même taille).
+      reduceCanvasBudget();
+      if (this.model && exceedsCanvasBudget(this.model)) {
+        this.dispatchEvent(new CustomEvent("map-too-large", { bubbles: true, composed: true }));
+      }
+      this._retryTimer = window.setTimeout(() => {
+        this._retryTimer = undefined;
+        this.requestUpdate();
+      }, RENDER_RETRY_MS);
     }
   }
 
@@ -896,7 +940,7 @@ export class DcMapView extends LitElement {
       const [x, y] = this._project(m, o.x, o.y);
       return html`<button
         class="obstacle ${o.hasPicture ? "photo" : ""}"
-        aria-label=${this.obstacleLabel}
+        aria-label=${this.obstacleName?.(o.type) ?? this.obstacleLabel}
         style="transform:translate(${x}px, ${y}px) translate(-50%, -50%)"
         @pointerdown=${(e: Event) => e.stopPropagation()}
         @click=${() => this.dispatchEvent(new CustomEvent("obstacle-tap", { detail: o, bubbles: true, composed: true }))}

@@ -11,6 +11,8 @@ const TOP = -3250;
 interface RoomDef {
   id: number;
   name: string;
+  /** Nom anglais (démo en anglais). */
+  en: string;
   x0: number;
   y0: number;
   x1: number;
@@ -19,12 +21,12 @@ interface RoomDef {
 
 // Cases (x vers la droite, y vers le haut dans le repère du robot).
 export const ROOMS: RoomDef[] = [
-  { id: 1, name: "Salon", x0: 4, y0: 4, x1: 92, y1: 70 },
-  { id: 2, name: "Cuisine", x0: 94, y0: 40, x1: 140, y1: 70 },
-  { id: 3, name: "Couloir", x0: 94, y0: 4, x1: 140, y1: 38 },
-  { id: 4, name: "Chambre", x0: 142, y0: 4, x1: 196, y1: 60 },
-  { id: 5, name: "Bureau", x0: 4, y0: 72, x1: 70, y1: 126 },
-  { id: 6, name: "Salle de bain", x0: 142, y0: 62, x1: 196, y1: 100 },
+  { id: 1, name: "Salon", en: "Living room", x0: 4, y0: 4, x1: 92, y1: 70 },
+  { id: 2, name: "Cuisine", en: "Kitchen", x0: 94, y0: 40, x1: 140, y1: 70 },
+  { id: 3, name: "Couloir", en: "Hallway", x0: 94, y0: 4, x1: 140, y1: 38 },
+  { id: 4, name: "Chambre", en: "Bedroom", x0: 142, y0: 4, x1: 196, y1: 60 },
+  { id: 5, name: "Bureau", en: "Office", x0: 4, y0: 72, x1: 70, y1: 126 },
+  { id: 6, name: "Salle de bain", en: "Bathroom", x0: 142, y0: 62, x1: 196, y1: 100 },
 ];
 
 const toMm = (cx: number, cy: number): [number, number] => [LEFT + cx * GRID, TOP + cy * GRID];
@@ -113,4 +115,8 @@ export const fakeMap = (withPath: boolean, robotStep = 0): RawMap => {
   };
 };
 
-export const roomNames = Object.fromEntries(ROOMS.map((r) => [String(r.id), r.name]));
+/** Nom d'une pièce du logement fictif dans la langue de la démo (français, sinon anglais). */
+export const roomName = (r: RoomDef, lang: string): string => (lang === "fr" ? r.name : r.en);
+
+export const roomNamesIn = (lang: string): Record<string, string> =>
+  Object.fromEntries(ROOMS.map((r) => [String(r.id), roomName(r, lang)]));

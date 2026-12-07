@@ -68,6 +68,7 @@ Assistant.
 - **Bascule depuis Dreame Vacuum** : un assistant reprend les identifiants
   d'entités d'origine (`vacuum.xxx`, `sensor.xxx`…) et leurs personnalisations,
   pour que vos automatisations et tableaux de bord continuent de fonctionner.
+  Les entités sans équivalent sont listées avant de confirmer.
 - Interface en français, anglais, allemand, espagnol, italien et néerlandais.
 
 | Éditeur de carte | Planning | Téléphone |
@@ -103,8 +104,9 @@ vous n'avez pas lancé la bascule, supprimer Dreame Control suffit, Dreame
 Vacuum n'est pas touché. **La bascule, elle, est définitive** : elle supprime
 l'entrée Dreame Vacuum pour en reprendre les identifiants ; revenir ensuite à
 Dreame Vacuum demande de le reconfigurer. Les programmations créées par Dreame
-Control sont des automatisations (catégorie « Dreame Control ») : supprimez-les
-aussi si vous désinstallez.
+Control sont des automatisations (catégorie et étiquette « Dreame Control ») :
+supprimez-les aussi si vous désinstallez, ainsi que la catégorie et l'étiquette
+si vous n'en avez plus l'usage.
 
 ## Bon à savoir
 
@@ -131,13 +133,26 @@ aussi si vous désinstallez.
   choisissez de continuer ou non. Supprimer une carte ou relancer une
   cartographie est irréversible (les versions de récupération de cette carte
   disparaissent avec elle) : une confirmation le rappelle, et ces actions sont
-  refusées pendant un nettoyage.
+  refusées pendant un nettoyage, comme la fusion, la division, le renommage ou
+  le type d'une pièce et le changement de carte. Tapis, seuils, meubles et
+  rideaux passent aussi par le serveur (une modification à la fois, étage
+  vérifié, sauvegarde du robot avant quand le modèle le permet), mais le robot
+  n'en accuse pas réception. Les zones ne sont
+  annoncées « enregistrées » qu'avec l'accusé de réception du robot ; sinon
+  l'interface indique qu'elles sont envoyées mais pas encore confirmées. Une
+  version de récupération est restaurée d'après son fichier : si la liste a
+  changé depuis son affichage, la restauration est refusée.
 - **Commandes vocales** : seules les pièces de la carte sélectionnée sont
   reconnues. « Lance / arrête l'aspirateur » et « renvoie-le à la base » ne
   fonctionnent que s'il n'y a qu'un aspirateur dans Home Assistant.
 - **Sauvegarde dans un fichier** : l'import montre la liste des programmations
   avant de confirmer, met à jour sans doublon, reprend les versions de zones
   dans l'historique et refuse les zones d'un autre robot ou d'une autre carte.
+  Depuis un autre robot, seules les programmations de nettoyage complet sont
+  reprises (les numéros de pièce et les zones n'ont pas de sens ailleurs).
+- **Mise à jour depuis la bêta 0.9** : les programmations de la bêta ne sont
+  pas reprises automatiquement ; une notification les liste une fois, pour les
+  recréer dans le Planning.
 - **Plusieurs étages** : une programmation par pièces ou zones ne part que si
   sa carte est sélectionnée sur le robot ; ses pièces ne se modifient que
   depuis cet étage.
@@ -173,15 +188,17 @@ aussi si vous désinstallez.
   bundle est versionné dans `custom_components/dreame_control/control/www/`.
 - **Vérifications** : `scripts/check.sh` lance tout (types, tests de
   l'interface avec Vitest, bundle à jour, analyse statique ruff, tests pytest).
-  Le CI fait de même, avec les tests Python sur la dernière version de Home
-  Assistant et sur la version minimale (2026.10). Un test de contrat vérifie que
+  Le CI fait de même, avec les tests Python sur la version minimale annoncée
+  (2026.10) et sur la plus récente que l'outil de test de Home Assistant
+  propose, et vérifie que le code amont généré correspond au script de synchro. Un test de contrat vérifie que
   chaque commande et action appelée par l'interface existe côté serveur.
 - Démo avec un logement fictif : `npm run build`, puis servir `frontend/demo/`
   et ouvrir `index.html?dark=1` (`&narrow=1`, `&tab=1`, `&lang=en`…).
   `BROWSER=<chemin de Chrome ou Edge> npm run shots` régénère les captures du
   README (français et anglais) et signale toute erreur JavaScript.
 - `scripts/smoke_ha.py` : contrôle **en lecture seule** d'un Home Assistant
-  après une mise à jour (carte, étage, conditions des programmations, journal).
+  après une mise à jour (carte, étage, conditions des programmations, journal) ;
+  `HA_INSECURE=1` pour un certificat auto-signé.
 
 ## Crédits
 

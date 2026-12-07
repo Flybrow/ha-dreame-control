@@ -37,3 +37,20 @@ def test_no_paid_card_link_left():
     for name in ("coordinator.py", "flow_base.py"):
         text = (package / name).read_text(encoding="utf-8")
         assert "tasshack.com" not in text, name
+
+
+def test_restricted_zone_passes_acknowledgement_callback():
+    # Zones : le rappel d'accusé de réception est transmis à l'envoi asynchrone amont
+    # (sans lui, Dreame Control ne pourrait pas savoir si le robot a accepté les zones).
+    from custom_components.dreame_control.dreame.device import DreameVacuumDevice
+
+    sent = []
+    fake = SimpleNamespace(
+        _map_manager=None,
+        status=SimpleNamespace(current_map=None),
+        update_map_data_async=lambda payload, cb=None: sent.append((payload, cb)),
+    )
+    marker = object()
+    DreameVacuumDevice.set_restricted_zone(fake, [], [[0, 0, 1, 1]], [], marker)
+    assert sent and sent[0][1] is marker
+    assert sent[0][0] == {"vw": {"line": [], "rect": [[0, 0, 1, 1]], "mop": []}}

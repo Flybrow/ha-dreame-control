@@ -21,7 +21,8 @@ from .devices import loaded_coordinators
 
 ROOM_SENTENCES = [
     # Français
-    "(nettoie|nettoyer|aspire|aspirer|lave|laver) [la |le |les |l'|la pièce |le |dans la |dans le ]{rooms}",
+    # (« lave » retiré : « lave la vaisselle » était intercepté et répondait « pièce introuvable ».)
+    "(nettoie|nettoyer|aspire|aspirer) [la |le |les |l'|la pièce |le |dans la |dans le ]{rooms}",
     # English
     "(clean|vacuum|mop) [the ]{rooms}",
 ]
@@ -121,6 +122,42 @@ def _match_rooms(by_name: dict[str, tuple[int, str]], candidates: list[tuple[lis
     return None
 
 
+async def _call(hass: HomeAssistant, answers: dict[str, str], domain: str, service: str, data: dict, reply: str) -> str:
+    try:
+        await hass.services.async_call(domain, service, data, blocking=True)
+    except Exception as err:  # noqa: BLE001 - réponse vocale plutôt qu'une erreur muette
+        LOGGER.warning("Dreame Control : commande vocale %s.%s en échec : %s", domain, service, err)
+        return answers["failed"].format(error=str(err) or type(err).__name__)
+    return reply
+
+
+async def rooms_reply(hass: HomeAssistant, text: str, answers: dict[str, str]) -> str:
+    """Nettoyer les pièces nommées dans `text` ; réponse vocale.
+
+    Plusieurs robots ont ces pièces (deux étages, deux robots) : on ne devine pas lequel.
+    """
+    vacuums = _vacuums(hass)
+    if not vacuums:
+        return answers["none"]
+    # D'abord la phrase entière comme une seule pièce, puis découpée (« et », « puis »…).
+    candidates = [_parse_rooms(text, split=False), _parse_rooms(text)]
+    matches = []
+    for vacuum in vacuums:
+        state = hass.states.get(vacuum)
+        # Noms traduits par l'intégration (attribut « rooms » de l'aspirateur).
+        match = _match_rooms(_selected_rooms(state.attributes) if state else {}, candidates)
+        if match:
+            matches.append((vacuum, *match))
+    if len(matches) > 1:
+        return answers["several"]
+    if not matches:
+        return answers["unknown"].format(text=text)
+    vacuum, found, repeats = matches[0]
+    data = {"entity_id": vacuum, "segments": [i for i, _ in found], "repeats": repeats}
+    reply = answers["rooms"].format(rooms=", ".join(n for _, n in found))
+    return await _call(hass, answers, DOMAIN, "vacuum_clean_segment", data, reply)
+
+
 def async_setup_assist(hass: HomeAssistant) -> CALLBACK_TYPE | None:
     try:
         from homeassistant.components.conversation.agent_manager import get_agent_manager
@@ -128,32 +165,9 @@ def async_setup_assist(hass: HomeAssistant) -> CALLBACK_TYPE | None:
         LOGGER.info("Dreame Control : commandes vocales indisponibles sur cette version de Home Assistant")
         return None
 
-    async def call(answers: dict[str, str], domain: str, service: str, data: dict, reply: str) -> str:
-        try:
-            await hass.services.async_call(domain, service, data, blocking=True)
-        except Exception as err:  # noqa: BLE001 - réponse vocale plutôt qu'une erreur muette
-            LOGGER.warning("Dreame Control : commande vocale %s.%s en échec : %s", domain, service, err)
-            return answers["failed"].format(error=str(err) or type(err).__name__)
-        return reply
-
     async def on_rooms(user_input, result) -> str | None:
-        answers = ANSWERS[_lang(user_input)]
         text = str(result.entities["rooms"].value) if "rooms" in result.entities else ""
-        vacuums = _vacuums(hass)
-        if not vacuums:
-            return answers["none"]
-        # D'abord la phrase entière comme une seule pièce, puis découpée (« et », « puis »…).
-        candidates = [_parse_rooms(text, split=False), _parse_rooms(text)]
-        for vacuum in vacuums:
-            state = hass.states.get(vacuum)
-            # Noms traduits par l'intégration (attribut « rooms » de l'aspirateur).
-            match = _match_rooms(_selected_rooms(state.attributes) if state else {}, candidates)
-            if match:
-                found, repeats = match
-                data = {"entity_id": vacuum, "segments": [i for i, _ in found], "repeats": repeats}
-                reply = answers["rooms"].format(rooms=", ".join(n for _, n in found))
-                return await call(answers, DOMAIN, "vacuum_clean_segment", data, reply)
-        return answers["unknown"].format(text=text)
+        return await rooms_reply(hass, text, ANSWERS[_lang(user_input)])
 
     def simple(service: str, key: str):
         async def handler(user_input, result) -> str | None:
@@ -165,7 +179,7 @@ def async_setup_assist(hass: HomeAssistant) -> CALLBACK_TYPE | None:
             # aspirateur dans HA, même d'une autre marque.
             if len(vacuums) > 1 or len(hass.states.async_entity_ids("vacuum")) > 1:
                 return answers["several"]
-            return await call(answers, "vacuum", service, {"entity_id": vacuums[0]}, answers[key])
+            return await _call(hass, answers, "vacuum", service, {"entity_id": vacuums[0]}, answers[key])
 
         return handler
 

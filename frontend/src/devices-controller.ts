@@ -7,7 +7,13 @@ import type { HomeAssistant } from "./ha-types";
 import { watchUpdates } from "./update-check";
 
 /** Délai minimal entre deux rechargements dus à une liste périmée (ms). */
-const STALE_CHECK = 15_000;
+export const STALE_CHECK = 15_000;
+/** Délai maximal : un robot supprimé ou désactivé ne fait pas recharger la liste sans fin. */
+export const STALE_CHECK_MAX = 600_000;
+
+/** Délai avant le prochain rechargement : doublé tant que la liste reste périmée. */
+export const nextStaleDelay = (current: number, stillStale: boolean): number =>
+  stillStale ? Math.min(STALE_CHECK_MAX, current * 2) : STALE_CHECK;
 
 type Host = ReactiveControllerHost & HTMLElement & { hass?: HomeAssistant };
 
@@ -16,6 +22,8 @@ export class DevicesController implements ReactiveController {
   devices?: DeviceInfo[];
   private _loading = false;
   private _loadedAt = 0;
+  /** Délai courant entre deux rechargements dus à une liste périmée. */
+  private _staleDelay = STALE_CHECK;
   private _conn?: HomeAssistant["connection"];
 
   /** @param _wanted robot configuré (carte) : son absence rend la liste périmée. */
@@ -46,10 +54,12 @@ export class DevicesController implements ReactiveController {
       this._conn.addEventListener("ready", this._reload);
     }
     if (!hass || this._loading) return;
-    if (!this.devices || (Date.now() - this._loadedAt > STALE_CHECK && devicesStale(hass, this.devices, this._wanted?.()))) this._load();
+    if (!this.devices || (Date.now() - this._loadedAt > this._staleDelay && devicesStale(hass, this.devices, this._wanted?.()))) this._load();
   }
 
   private _reload = () => {
+    // Demande explicite (bascule, reconnexion) : on repart du délai court.
+    this._staleDelay = STALE_CHECK;
     if (!this._loading) this._load();
   };
 
@@ -63,6 +73,7 @@ export class DevicesController implements ReactiveController {
     this._loadedAt = Date.now();
     if (list) {
       this.devices = list;
+      this._staleDelay = nextStaleDelay(this._staleDelay, devicesStale(hass, list, this._wanted?.()));
       this._host.requestUpdate();
     }
   }

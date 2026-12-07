@@ -10,6 +10,7 @@ import { localize } from "../i18n";
 import "../views/vacuum-view";
 import type { Section, Variant } from "../views/sections";
 import "./card-editor";
+import { onTabKeys } from "../tab-keys";
 
 export interface CardConfig {
   type: string;
@@ -85,11 +86,13 @@ export class DreameControlCard extends LitElement {
     return html`
       <ha-card style=${config?.height ? `height:${config.height}` : ""}>
         ${selector
-          ? html`<div class="robots" role="tablist" aria-label=${localize(this.hass, "device")}>
+          ? html`<div class="robots" role="tablist" aria-label=${localize(this.hass, "device")} @keydown=${onTabKeys}>
               ${devices.map(
                 (d) => html`<button
                   role="tab"
                   aria-selected=${d === device}
+                  aria-controls="robot-panel"
+                  tabindex=${d === device ? 0 : -1}
                   class=${d === device ? "on" : ""}
                   @click=${() => this._chooseRobot(d.entry_id)}
                 >
@@ -99,6 +102,8 @@ export class DreameControlCard extends LitElement {
             </div>`
           : nothing}
         <dc-vacuum-view
+          id="robot-panel"
+          role="tabpanel"
           .hass=${this.hass}
           .device=${device}
           .variant=${variant}

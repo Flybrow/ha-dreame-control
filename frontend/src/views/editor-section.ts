@@ -7,12 +7,15 @@ import { html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import {
   callDreame,
+  isDisplayedFloorSelected,
   editRooms,
   errorText,
   isAdmin,
   listHistory,
   restoreSnapshot,
+  saveMapObjects,
   saveRestrictions,
+  type MapObjects,
   type Restrictions,
   type RoomEdit,
   type Snapshot,
@@ -297,25 +300,44 @@ export class DcEditorSection extends SectionBase {
     const data = toRestrictions(this._shapes);
     const before = this.model ? extrasOf(shapesFromModel(this.model)) : undefined;
     const extras = extrasOf(this._shapes);
-    const vac = this.vacuum?.entity_id;
     const changed = (k: keyof ReturnType<typeof extrasOf>) => !!before && JSON.stringify(before[k]) !== JSON.stringify(extras[k]);
     // Meubles et rideaux : fonction non testée sur un vrai robot, confirmation explicite.
     if ((changed("furnitures") || changed("curtains")) && !confirm(this.t("experimental_confirm"))) return;
-    const ok = await this._run(async () => {
-      await saveRestrictions(this.hass!, this.device!.entry_id, data, this._mapId);
-      if (vac && changed("furnitures")) await callDreame(this.hass!, "vacuum_set_furniture", vac, { furnitures: extras.furnitures });
-      if (vac && changed("curtains")) await callDreame(this.hass!, "vacuum_set_curtain", vac, { curtains: extras.curtains });
-      if (vac && before && JSON.stringify(before.carpets) !== JSON.stringify(extras.carpets)) {
-        await callDreame(this.hass!, "vacuum_set_carpet_area", vac, { carpets: extras.carpets });
-      }
-      if (vac && before && JSON.stringify(before.thresholds) !== JSON.stringify(extras.thresholds)) {
-        await callDreame(this.hass!, "vacuum_set_virtual_threshold", vac, { virtual_thresholds: extras.thresholds });
-      }
-    }, this.t("saved"));
-    if (ok) {
+    const objects: MapObjects = {
+      ...(changed("furnitures") ? { furnitures: extras.furnitures } : {}),
+      ...(changed("curtains") ? { curtains: extras.curtains } : {}),
+      ...(changed("carpets") ? { carpets: extras.carpets } : {}),
+      ...(changed("thresholds") ? { virtual_thresholds: extras.thresholds } : {}),
+    };
+    this._busy = true;
+    this._message = undefined;
+    let zonesSaved = false;
+    try {
+      const res = await saveRestrictions(this.hass, this.device.entry_id, data, this._mapId);
+      zonesSaved = true;
+      if (Object.keys(objects).length) await this._saveObjects(objects);
+      // Zones envoyées sans retour du robot pour l'instant : ce n'est pas une erreur.
+      this._message = { text: res?.confirmed === false ? this.t("saved_unconfirmed") : this.t("saved") };
       this._pending = { data, until: Date.now() + SYNC_TIMEOUT };
       this._dirty = false;
       this._history = undefined;
+    } catch (err) {
+      const text = errorText(err, this.hass);
+      // Écriture partielle : dire précisément ce qui est déjà sur le robot.
+      this._message = { text: zonesSaved ? this.t("saved_partial", { error: text }) : this.t("error_prefix", { error: text }), error: true };
+      if (zonesSaved) this._pending = { data, until: Date.now() + SYNC_TIMEOUT };
+    } finally {
+      this._busy = false;
+    }
+  }
+
+  /** Tapis, seuils, meubles, rideaux ; sauvegarde du robot impossible : l'utilisateur décide. */
+  private async _saveObjects(objects: MapObjects): Promise<void> {
+    try {
+      await saveMapObjects(this.hass!, this.device!.entry_id, objects, this._mapId);
+    } catch (err) {
+      if ((err as { code?: string }).code !== "backup_failed" || !confirm(this.t("backup_failed_confirm", { error: errorText(err) }))) throw err;
+      await saveMapObjects(this.hass!, this.device!.entry_id, objects, this._mapId, true);
     }
   }
 
@@ -334,8 +356,13 @@ export class DcEditorSection extends SectionBase {
   private async _restore(snapshot: Snapshot): Promise<void> {
     if (!this.hass || !this.device) return;
     if (this._dirty && !confirm(this.t("restore_discard_confirm"))) return;
-    const ok = await this._run(() => restoreSnapshot(this.hass!, this.device!.entry_id, snapshot.id), this.t("restored"));
+    let confirmed = true;
+    const ok = await this._run(async () => {
+      confirmed = (await restoreSnapshot(this.hass!, this.device!.entry_id, snapshot.id))?.confirmed !== false;
+    }, this.t("restored"));
     if (ok) {
+      // Zones envoyées mais sans accusé de réception du robot : le dire, pas « Restauré ».
+      if (!confirmed) this._message = { text: this.t("saved_unconfirmed") };
       this._pending = { data: snapshot.data, until: Date.now() + SYNC_TIMEOUT };
       this._dirty = false;
       this._history = undefined;
@@ -377,7 +404,7 @@ export class DcEditorSection extends SectionBase {
         await editRooms(this.hass!, this.device!.entry_id, edit!, false, this._mapId);
       } catch (err) {
         // Sauvegarde du robot impossible : l'utilisateur décide de continuer ou non.
-        if ((err as { code?: string }).code !== "backup_failed" || !confirm(this.t("backup_failed_confirm", { error: errorText(err, this.hass) }))) throw err;
+        if ((err as { code?: string }).code !== "backup_failed" || !confirm(this.t("backup_failed_confirm", { error: errorText(err) }))) throw err;
         await editRooms(this.hass!, this.device!.entry_id, edit!, true, this._mapId);
       }
     }, this.t("room_sent"));
@@ -403,7 +430,7 @@ export class DcEditorSection extends SectionBase {
           </div>`
         : nothing}
       ${action === "rename"
-        ? html`<input type="text" .value=${this._name} @input=${(e: Event) => (this._name = (e.target as HTMLInputElement).value)} />`
+        ? html`<input type="text" aria-label=${this.t("rename")} .value=${this._name} @input=${(e: Event) => (this._name = (e.target as HTMLInputElement).value)} />`
         : nothing}
       ${action === "split" ? html`<div class="hint">${this.t("split_hint")}</div>` : nothing}
       ${action === "merge" ? html`<div class="hint">${this.t("merge_hint", { rooms: names })}</div>` : nothing}
@@ -458,8 +485,20 @@ export class DcEditorSection extends SectionBase {
     };
   }
 
+  /**
+   * Réglage de pièce possible seulement si l'étage affiché est celui sélectionné sur le
+   * robot : les actions amont s'appliquent à l'étage sélectionné (et un map_id différent
+   * ferait basculer le robot d'étage). Sinon, message et rien n'est envoyé.
+   */
+  private _floorSelected(): boolean {
+    if (isDisplayedFloorSelected(this.model?.floorId, this.vacuum)) return true;
+    this._message = { text: this.t("floor_not_selected"), error: true };
+    return false;
+  }
+
   /** Masquer / afficher une pièce (liste complète des pièces masquées envoyée). */
   private _toggleHidden(room: number): void {
+    if (!this._floorSelected()) return;
     const state = this._roomState();
     const hidden = new Set(state.hidden);
     hidden.has(room) ? hidden.delete(room) : hidden.add(room);
@@ -468,6 +507,7 @@ export class DcEditorSection extends SectionBase {
 
   /** Type de sol d'une pièce ; les autres pièces gardent le leur. */
   private _setFloor(room: number, material: number, direction: number | null): void {
+    if (!this._floorSelected()) return;
     const state = this._roomState();
     const floors = new Map(state.floors);
     floors.set(room, [material, direction]);
@@ -692,7 +732,7 @@ export class DcEditorSection extends SectionBase {
         : this._tool === "rooms"
           ? this._renderRooms()
           : this._renderRestrictions()}
-      ${this._message?.text ? html`<div class="message ${this._message.error ? "error" : ""}">${this._message.text}</div>` : nothing}
+      ${this._message?.text ? html`<div role="status" aria-live="polite" class="message ${this._message.error ? "error" : ""}">${this._message.text}</div>` : nothing}
     </div>`;
   }
 

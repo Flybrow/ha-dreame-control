@@ -2,7 +2,7 @@
 
 import { LitElement, css, html, nothing, svg } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import type { DeviceInfo } from "../api";
+import { isAdmin, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 
@@ -55,14 +55,19 @@ export class DcStatsChart extends LitElement {
   private _loadLegacy(): void {
     if (this._legacyLoading || !this.hass || !this.device) return;
     this._legacyLoading = true;
+    // Plan de bascule réservé aux administrateurs : inutile de le demander pour les autres.
+    if (!isAdmin(this.hass)) {
+      this._legacy = {};
+      return;
+    }
     this.hass
       .callWS<{ available: boolean; renames?: Array<{ key: string; to: string }> }>({ type: "dreame_control/migration/plan", entry_id: this.device.entry_id })
       .then((plan) => (this._legacy = Object.fromEntries((plan.renames ?? []).map((r) => [r.key, r.to]))))
       .catch(() => (this._legacy = {}));
   }
 
-  private _t(key: StringKey) {
-    return localize(this.hass, key);
+  private _t(key: StringKey, vars?: Record<string, string | number>) {
+    return localize(this.hass, key, vars);
   }
 
   protected willUpdate(): void {
@@ -137,7 +142,7 @@ export class DcStatsChart extends LitElement {
         ${values.map((v, i) => {
           const bh = (v / max) * h;
           return svg`<g>
-            <rect x=${i * bw + 3} y=${h - bh} width=${bw - 6} height=${Math.max(bh, 1)} rx="3" class="bar"><title>${this._label(points[i].start)} : ${fmt(v)} ${unit}</title></rect>
+            <rect x=${i * bw + 3} y=${h - bh} width=${bw - 6} height=${Math.max(bh, 1)} rx="3" class="bar"><title>${this._t("label_value", { label: this._label(points[i].start), value: `${fmt(v)} ${unit}` })}</title></rect>
             ${i % 2 === 0 || points.length <= 6 ? svg`<text x=${i * bw + bw / 2} y=${h + 13} class="axis">${this._label(points[i].start)}</text>` : nothing}
           </g>`;
         })}

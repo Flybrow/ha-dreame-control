@@ -212,7 +212,7 @@ export class DcCleanSection extends SectionBase {
           </span>`;
         })}
       </div>
-      ${this._shortcutError ? html`<div class="message error">${this._shortcutError}</div>` : nothing}
+      ${this._shortcutError ? html`<div role="status" aria-live="polite" class="message error">${this._shortcutError}</div>` : nothing}
     `;
   }
 
@@ -303,9 +303,9 @@ export class DcCleanSection extends SectionBase {
         ${actions.main.service === "pause"
           ? html`<button class="btn primary big" ?disabled=${!actions.main.enabled} @click=${() => this._call("pause")}>${icon(mdiPause)} ${this.t("pause")}</button>`
           : html`<button class="btn primary big" ?disabled=${!ready || !actions.main.enabled} @click=${() => this._start().catch(() => undefined)}>${icon(mdiPlay)} ${startLabel}</button>`}
-        <button class="btn icon-only" title=${this.t("stop")} ?disabled=${!actions.stop.enabled} @click=${() => this._call("stop")}>${icon(mdiStop)}</button>
+        <button class="btn icon-only" title=${this.t("stop")} aria-label=${this.t("stop")} ?disabled=${!actions.stop.enabled} @click=${() => this._call("stop")}>${icon(mdiStop)}</button>
         ${actions.dock.visible
-          ? html`<button class="btn icon-only" title=${this.t("dock")} ?disabled=${!actions.dock.enabled} @click=${() => this._call("return_to_base")}>
+          ? html`<button class="btn icon-only" title=${this.t("dock")} aria-label=${this.t("dock")} ?disabled=${!actions.dock.enabled} @click=${() => this._call("return_to_base")}>
               ${icon(mdiHomeImportOutline)}
             </button>`
           : nothing}

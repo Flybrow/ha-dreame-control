@@ -230,3 +230,13 @@ async def test_backup_command_error():
         await backup_map(_HASS, device, 1)
     assert err.value.code == "backup_failed"
     assert "unavailable" in str(err.value)
+
+
+async def test_lock_forgotten_after_unload(hass):
+    # Une tâche de l'ancien appareil tient encore le verrou : après rechargement (oubli du
+    # verrou à l'unload), le nouvel appareil n'est plus bloqué par « busy ».
+    device = SimpleNamespace(device_connected=True)
+    async with map_change(hass, "e", device):
+        robot_ops.forget_edit_lock(hass, "e")
+        async with map_change(hass, "e", device):
+            pass

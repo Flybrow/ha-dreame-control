@@ -35,6 +35,16 @@ DOMAIN = "dreame_control"
 WORK = DEST.parent / f".{DOMAIN}.sync"
 OLD = DEST.parent / f".{DOMAIN}.old"
 
+# Contenu attendu de l'intégration amont (premier niveau). Un ajout ou un retrait amont
+# (par exemple de nouvelles ressources de la carte payante) arrête la synchro : à examiner
+# avant de l'accepter ici.
+EXPECTED_UPSTREAM = {
+    "__init__.py", "binary_sensor.py", "button.py", "camera.py", "config_flow.py", "const.py",
+    "coordinator.py", "diagnostics.py", "dreame", "entity.py", "frontend.py", "manifest.json",
+    "number.py", "recorder.py", "select.py", "sensor.py", "services.yaml", "strings.json",
+    "switch.py", "time.py", "translations", "vacuum.py",
+}
+
 # Fichiers et dossiers qui nous appartiennent : jamais écrasés par la synchro.
 OWN = {"control", "config_flow.py", "manifest.json", "brand"}
 # Dépendances facultatives propres à Dreame Control (gardées quoi que dise l'amont).
@@ -91,6 +101,12 @@ def check_commit(tag: str, repo: Path) -> str:
 
 
 def copy_upstream(src: Path) -> dict:
+    found = {item.name for item in src.iterdir() if item.name != "__pycache__"}
+    if found != EXPECTED_UPSTREAM:
+        fail(
+            "contenu amont inattendu : ajoutés "
+            f"{sorted(found - EXPECTED_UPSTREAM)}, retirés {sorted(EXPECTED_UPSTREAM - found)}"
+        )
     for item in WORK.iterdir():
         if item.name in OWN:
             continue
@@ -214,6 +230,28 @@ def patch_coordinator() -> None:
     edit(WORK / "coordinator.py", fn)
 
 
+def patch_device() -> None:
+    def fn(t: str) -> str:
+        # Zones : rappel facultatif sur accusé de réception du robot. L'éditeur amont applique
+        # les zones localement avant l'envoi asynchrone : relire la carte ne prouve rien ; seul
+        # ce rappel (appelé par update_map_data_async uniquement sur une réponse « code 0 ») le
+        # prouve. Sans rappel, comportement amont inchangé.
+        t = replace_once(
+            t,
+            "    def set_restricted_zone(self, walls=None, zones=None, no_mops=None) -> dict[str, Any] | None:\n",
+            "    def set_restricted_zone(self, walls=None, zones=None, no_mops=None, cb=None) -> dict[str, Any] | None:\n",
+            "dreame/device.py",
+        )
+        return replace_once(
+            t,
+            '        return self.update_map_data_async({"vw": payload})\n',
+            '        return self.update_map_data_async({"vw": payload}, cb)\n',
+            "dreame/device.py",
+        )
+
+    edit(WORK / "dreame" / "device.py", fn)
+
+
 def write_flow_base(upstream_src: Path) -> None:
     # Le flux amont devient une base ; notre config_flow.py l'étend (import Tasshack).
     shutil.copy2(upstream_src / "config_flow.py", WORK / "flow_base.py")
@@ -323,8 +361,12 @@ def main() -> None:
         patch_init()
         patch_services()
         patch_coordinator()
+        patch_device()
         patch_translations()
         write_manifest(upstream_manifest, tag)
+        # Avis de licence dans le paquet installé (HACS n'installe que ce dossier).
+        shutil.copy2(ROOT / "LICENSE", WORK / "LICENSE")
+        (WORK / "LICENSE.upstream").write_bytes(license_text)
         swap()
     finally:
         remove(WORK)
