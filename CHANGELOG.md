@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 — 2026-12-07
 
 - **Native map**: new button on the map (panel and Lovelace card, choice remembered per robot and per device). It shows the image drawn by the integration, the same as in notifications, in the Dreame app style, instead of Dreame Control's drawing. Room selection, zones, labels and long press still work on top. The 3D view, previews (history, recovery) and zone editing keep Dreame Control's drawing.
 
