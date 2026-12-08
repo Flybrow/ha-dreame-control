@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.0 — 2026-12-08
 
 - **Cleaning order**: in Map & zones › Rooms, "Set the order" lets you tap the rooms in the order you want, on the map or in the list; the numbers show on the map as you go. Rooms you skip follow in their current order. Sent through the same protected command as the other room settings (robot reachable, one change at a time, floor checked).
 - **History easier to read**: cleanings grouped by day ("Today", "Yesterday", then the date), totals of the last 7 days (cleanings, time, area), and starts cancelled right away (0 min, 0 m²) folded behind a button.

@@ -1,6 +1,6 @@
 # Journal des modifications
 
-## Non publié
+## 1.4.0 — 2026-12-08
 
 - **Ordre de nettoyage** : dans Carte & zones › Pièces, « Définir l'ordre » permet de toucher les pièces dans l'ordre voulu, sur la carte ou dans la liste ; les numéros s'affichent sur la carte au fur et à mesure. Les pièces non touchées suivent, dans leur ordre actuel. Envoi par la même commande protégée que les autres réglages de pièces (robot joignable, une modification à la fois, étage vérifié).
 - **Historique plus lisible** : nettoyages regroupés par jour (« Aujourd'hui », « Hier », puis la date), bilan des 7 derniers jours (nettoyages, durée, surface), et départs annulés tout de suite (0 min, 0 m²) repliés derrière un bouton.
