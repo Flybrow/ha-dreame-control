@@ -2,7 +2,7 @@
 // Liste de toutes les automatisations du robot ; éditeur simple pour celles
 // qui suivent le modèle Dreame Control, éditeur HA pour les autres.
 
-import { css, html, nothing } from "lit";
+import { html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { errorText, isAdmin, vacuumEntityOf } from "../api";
 import { icon, mdiDelete, mdiFan, mdiOpenInNew, mdiPencil, mdiPlayCircleOutline, mdiPlus, mdiRepeat } from "../icons";
@@ -23,10 +23,7 @@ import {
   openInHa,
   ORGANISE_ENTITY_NOT_FOUND,
   saveAutomation,
-  hasLegacyFloor,
-  needsResave,
   knownFloorsOf,
-  resavedConfig,
   scheduleFloor,
   targetsOf,
   type Presence,
@@ -250,16 +247,6 @@ export class DcSchedulesSection extends SectionBase {
     }
   }
 
-  /** Réenregistre une programmation de la v1.0.0 (étage corrigé) : action explicite. */
-  private async _resave(item: RobotAutomation): Promise<void> {
-    const vacuum = this.device && vacuumEntityOf(this.device);
-    if (!this.hass || !this.device || !vacuum || !item.id || !item.simple) return;
-    const config = resavedConfig(item.config, item.simple, targetsOf(this.device, vacuum), item.id, item.name, this.model, this._floors);
-    const ok = await this._act(() => saveAutomation(this.hass!, config, () => this.hass), this.t("saved_automation"));
-    if (ok) notifySchedulesChanged();
-    await this._reload();
-  }
-
   private async _toggle(item: RobotAutomation): Promise<void> {
     await this._act(() => this.hass!.callService("automation", this._enabled(item) ? "turn_off" : "turn_on", { entity_id: item.entityId }));
     notifySchedulesChanged();
@@ -331,14 +318,6 @@ export class DcSchedulesSection extends SectionBase {
       <div class="grow">
         <div class="title">${s ? `${s.time} · ` : ""}${item.name}</div>
         <div class="sub">${s ? this._summary(s) : this.t("advanced_automation")}</div>
-        ${s && needsResave(item, this.model, this._floors)
-          ? html`<div class="sub legacy" role="alert">
-              ${this.t(hasLegacyFloor(s, this.model, this._floors) ? "schedule_legacy_floor" : "schedule_legacy_wait")}
-              ${admin
-                ? html`<button class="btn outline" ?disabled=${this._busy} @click=${() => this._resave(item)}>${this.t("schedule_resave")}</button>`
-                : nothing}
-            </div>`
-          : nothing}
       </div>
       <button class="icon-button" title=${this.t("run_now")} aria-label=${this.t("label_value", { label: this.t("run_now"), value: item.name })} @click=${() => this._run(item)}>${icon(mdiPlayCircleOutline)}</button>
       ${!admin
@@ -475,17 +454,5 @@ export class DcSchedulesSection extends SectionBase {
     </div>`;
   }
 
-  static styles = [
-    sectionStyles,
-    css`
-      .legacy {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 8px;
-        margin-top: 4px;
-        color: var(--warning-color, #ffa600);
-      }
-    `,
-  ];
+  static styles = sectionStyles;
 }

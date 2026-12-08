@@ -649,6 +649,7 @@ export abstract class ViewBase extends LitElement {
             .shapes=${mapState.shapes}
             .hideRestrictions=${mapState.hideRestrictions}
             .showOrder=${this._showOrder}
+            .orderOverride=${mapState.order}
             .cooperative=${this.cooperative}
             .locked=${this._locked}
             .tilted=${this._tilted}

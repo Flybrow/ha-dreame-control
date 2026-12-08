@@ -16,7 +16,7 @@ export interface Shape {
 }
 
 /** Taille minimale d'un côté de rectangle (mm). */
-export const MIN_RECT = 400;
+const MIN_RECT = 400;
 
 let counter = 0;
 export const newShapeId = () => `s${Date.now().toString(36)}${(counter++).toString(36)}`;

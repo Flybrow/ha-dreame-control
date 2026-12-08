@@ -84,6 +84,7 @@ def test_map_edits_do_not_bypass_the_server_guards():
     bypass = {
         "vacuum_set_hidden_segments",
         "vacuum_set_floor_material",
+        "vacuum_set_cleaning_sequence",
         "vacuum_set_carpet_type",
         "vacuum_set_custom_carpet_cleaning",
         "vacuum_save_temporary_map",

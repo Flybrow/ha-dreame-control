@@ -29,17 +29,45 @@ const LABELS: Record<string, string> = {
   standard: tr("Classique", "Standard"),
   strong: tr("Forte", "Strong"),
   turbo: "Turbo",
+  brush: tr("Brosse principale emmêlée", "Main brush tangled"),
   "1x": tr("Après chaque tâche", "After every task"),
   "2x": tr("Après deux nettoyages", "After two cleanings"),
   "3x": tr("Après trois nettoyages", "After three cleanings"),
 };
 
+// Nettoyages des derniers jours, dont deux départs annulés tout de suite (0 min, 0 m²).
+const NOW_S = Date.now() / 1000;
+const HISTORY_ROWS: Array<[number, number, number, string, boolean]> = [
+    [0, 40, 58, "Room cleaning", true],
+    [0.15, 0, 0, "Cleaning", false],
+    [1, 41, 59, "Cleaning", false],
+    [2, 42, 60, "Cleaning", true],
+    [2.1, 0, 0, "Room cleaning", false],
+    [3, 43, 61, "Room cleaning", true],
+    [4, 44, 62, "Cleaning", true],
+    [5, 45, 63, "Cleaning", true],
+];
 const history = Object.fromEntries(
-  [0, 1, 2, 3, 4, 5].map((d) => [
-    `12-0${6 - d} 10:00`,
-    { timestamp: Date.now() / 1000 - d * 86400, cleaning_time: `${40 + d} min`, cleaned_area: `${58 + d} m²`, status: d % 3 ? "Cleaning" : "Room cleaning", completed: d !== 1 },
+  HISTORY_ROWS.map(([d, time, area, status, completed], i) => [
+    `entry ${i}`,
+    { timestamp: NOW_S - d * 86400, cleaning_time: `${time} min`, cleaned_area: `${area} m²`, status, completed },
   ]),
 );
+
+// Journal de bord de HA (qui a lancé, arrêté ; erreurs) pour les trois nettoyages les plus récents.
+const at = (row: number, after = 0) => NOW_S - HISTORY_ROWS[row][0] * 86400 + after;
+const byAlex = { context_user_id: "demo-alex", context_domain: "vacuum", context_event_type: "call_service" };
+const morning = { context_event_type: "automation_triggered", context_domain: "automation", context_name: tr("Ménage du matin", "Morning clean") };
+const logbook = [
+  { when: at(0, 2), state: "cleaning", entity_id: "vacuum.robot", ...byAlex, context_domain: "script", context_service: "robot_kitchen" },
+  { when: at(0, 2400), state: "returning", entity_id: "vacuum.robot" },
+  { when: at(1, 3), state: "cleaning", entity_id: "vacuum.robot", ...morning },
+  { when: at(1, 20), state: "returning", entity_id: "vacuum.robot", ...byAlex, context_service: "return_to_base" },
+  { when: at(2, 2), state: "cleaning", entity_id: "vacuum.robot", ...morning },
+  { when: at(2, 900), state: "error", entity_id: "vacuum.robot" },
+  { when: at(2, 900), state: "brush", entity_id: "sensor.robot_error" },
+  { when: at(2, 1500), state: "returning", entity_id: "vacuum.robot" },
+];
 
 const states: Record<string, HassEntity> = Object.fromEntries(
   [
@@ -59,6 +87,7 @@ const states: Record<string, HassEntity> = Object.fromEntries(
     ent("switch.robot_auto_dust_collecting", "on", { name: tr("Vidage automatique", "Auto-empty") }),
     ent("switch.robot_carpet_boost", "on", { name: tr("Booster tapis", "Carpet boost") }),
     ent("switch.robot_child_lock", "off", { name: tr("Verrouillage enfant", "Child lock") }),
+    ent("switch.robot_cleaning_sequence", "off", { name: tr("Ordre de nettoyage", "Cleaning sequence") }),
     ent("number.robot_volume", "60", { min: 0, max: 100, step: 1, unit_of_measurement: "%", name: "Volume" }),
     ent("sensor.robot_main_brush_left", "82", { name: tr("Brosse principale", "Main brush") }),
     ent("sensor.robot_main_brush_time_left", "246", { name: tr("Temps restant brosse principale", "Main brush time left") }),
@@ -72,6 +101,8 @@ const states: Record<string, HassEntity> = Object.fromEntries(
     ent("sensor.robot_first_cleaning_date", "2026-03-01T08:00:00+00:00", { name: tr("Premier nettoyage", "First cleaning") }),
     ent("sensor.robot_cleaning_history", "", { ...history, name: tr("Historique", "History") }),
     ent("sensor.robot_error", "no_error", { name: tr("Erreur", "Error") }),
+    ent("person.alex", "home", { friendly_name: "Alex", user_id: "demo-alex" }),
+    ent("script.robot_kitchen", "off", { friendly_name: tr("Aspirer la cuisine", "Vacuum the kitchen") }),
     ent("button.robot_reset_main_brush", "unknown", { name: tr("Réinitialiser brosse principale", "Reset main brush") }),
     ent("button.robot_reset_side_brush", "unknown", { name: tr("Réinitialiser brosse latérale", "Reset side brush") }),
     ent("button.robot_reset_filter", "unknown", { name: tr("Réinitialiser filtre", "Reset filter") }),
@@ -149,6 +180,10 @@ const hass: HomeAssistant = {
         return { config: automations[msg.entity_id as string] } as T;
       case "dreame_control/history/list":
         return [] as T;
+      case "logbook/get_events":
+        return logbook as T;
+      case "logbook/get_action_calls":
+        return [] as T;
       case "dreame_control/map/history":
         return { map: fakeMap(true, 20), names: roomNames } as T;
       case "dreame_control/maps/list":
@@ -164,6 +199,10 @@ const hass: HomeAssistant = {
     return Object.values(automations).find((c) => c.id === id) as T;
   },
   formatEntityState: (obj, state) => LABELS[state ?? obj.state] ?? state ?? obj.state,
+  formatEntityAttributeValue: (_obj, attribute, value) =>
+    attribute === "description" && value === "brush"
+      ? tr("Brosse principale emmêlée. Retirez la brosse et coupez les cheveux enroulés.", "Main brush tangled. Remove the brush and cut the wrapped hair.")
+      : String(value),
 };
 
 document.body.classList.toggle("dark", dark);

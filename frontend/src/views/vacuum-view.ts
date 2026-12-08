@@ -12,8 +12,6 @@ import { renderLinesSkeleton } from "./skeleton";
 import { mapLayerStyles, ViewBase } from "./view-base";
 import { onTabKeys } from "../tab-keys";
 
-export { SECTIONS, type Section, type Variant } from "./sections";
-
 @customElement("dc-vacuum-view")
 export class DcVacuumView extends ViewBase {
   /** full = tout ; map = carte seule ; compact = carte + boutons principaux. */

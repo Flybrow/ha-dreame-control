@@ -42,7 +42,6 @@ export {
   mdiRouterWireless,
   mdiEyeOff,
   mdiEye,
-  mdiMagnify,
   mdiImageOutline,
 } from "@mdi/js";
 

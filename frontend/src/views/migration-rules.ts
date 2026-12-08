@@ -226,7 +226,7 @@ export const migrationState = (opts: {
  */
 export type RetargetOutcome = "updated" | "unchanged" | "manual" | "failed";
 
-export const isNotFound = (err: unknown): boolean => (err as { status_code?: number } | null)?.status_code === 404;
+const isNotFound = (err: unknown): boolean => (err as { status_code?: number } | null)?.status_code === 404;
 
 /** Relit l'automatisation, la réécrit si besoin, et dit ce qui s'est passé (sans lever). */
 export const retargetAutomation = async (

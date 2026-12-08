@@ -19,6 +19,8 @@ export interface MapState {
   hideRestrictions: boolean;
   /** Carte affichée à la place du direct (ex. un nettoyage passé). */
   override?: { model: MapModel; label: string };
+  /** Rangs affichés sur les pièces à la place de ceux du robot (ordre en cours de choix). */
+  order?: ReadonlyMap<number, number>;
 }
 
 export const EMPTY_SELECTION: ReadonlySet<number> = new Set();
@@ -75,7 +77,7 @@ export abstract class SectionBase extends LitElement {
   stableMapState(): MapState {
     const state = this.mapState();
     const prev = this._lastState;
-    if (prev && sameShapes(prev.shapes, state.shapes) && prev.selected === state.selected && prev.hideRestrictions === state.hideRestrictions && prev.override === state.override) {
+    if (prev && sameShapes(prev.shapes, state.shapes) && prev.selected === state.selected && prev.hideRestrictions === state.hideRestrictions && prev.override === state.override && prev.order === state.order) {
       return prev;
     }
     this._lastState = state;

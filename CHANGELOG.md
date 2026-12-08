@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Cleaning order**: in Map & zones › Rooms, "Set the order" lets you tap the rooms in the order you want, on the map or in the list; the numbers show on the map as you go. Rooms you skip follow in their current order. Sent through the same protected command as the other room settings (robot reachable, one change at a time, floor checked).
+- **History easier to read**: cleanings grouped by day ("Today", "Yesterday", then the date), totals of the last 7 days (cleanings, time, area), and starts cancelled right away (0 min, 0 m²) folded behind a button.
+- **Why a cleaning stopped**: each cleaning shows who started it and, when interrupted, who stopped it (person, script, automation, or the robot / outside Home Assistant), the pauses, the errors met (translated, with their explanation when the cleaning is open) and the reason given by the robot on models that report it. Read from the Home Assistant logbook (kept 10 days by default). When the robot reports its state late, without the origin, the action called just before on this robot is used (administrators only, as Home Assistant restricts it); otherwise the origin is left out rather than guessed.
+- **Fix — "Cleaning finished" notifications**: when a cleaning started, phones could receive "Cleaning finished: 0 m² in 0 min" several times (the robot briefly reports its previous "task completed" state and the integration took it for the end of a task); and the real end was sometimes notified twice. Now one notification per cleaning, at its real end.
+- **Clean-up**: removed the notification for schedules from the 0.9 beta and the "Save again" banner for schedules saved by 1.0.0, along with unused code. A room or zone schedule saved by 1.0.0 is no longer flagged: save it again once from Schedules.
+
 ## 1.3.0 — 2026-12-07
 
 - **Lighter loading**: the file loaded on every HA page drops from 416 to 243 KB. Only the user's language is downloaded, and the Map & zones, Schedules, Settings and History tabs are loaded the first time they are opened. If one cannot be loaded (connection lost, or files replaced by an integration update), the interface says so and offers to reload the page.

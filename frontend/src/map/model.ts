@@ -187,9 +187,9 @@ export const renderFailureAction = (
 ): "rebuild" | "retry" | "give-up" | "selection-later" => (!mapFailed && decision === "give-up" ? "selection-later" : decision);
 
 export const PX_WALL = 255;
-export const PX_FLOOR = 254;
-export const PX_NEW_SEGMENT = 253;
-export const PX_UNKNOWN = 252;
+const PX_FLOOR = 254;
+const PX_NEW_SEGMENT = 253;
+const PX_UNKNOWN = 252;
 export const PX_OBSTACLE_WALL = 251;
 export const PX_CARPET = 512;
 

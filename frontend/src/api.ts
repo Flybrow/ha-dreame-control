@@ -26,7 +26,7 @@ export interface MapEvent {
   names: Record<string, string>;
 }
 
-export const fetchDevices = (hass: HomeAssistant) =>
+const fetchDevices = (hass: HomeAssistant) =>
   hass.callWS<DeviceInfo[]>({ type: `${DOMAIN}/devices` });
 
 /**
@@ -111,7 +111,7 @@ export const vacuumEntityOf = (device: DeviceInfo) => entityOf(device, "vacuum",
  * pour la carte SÉLECTIONNÉE seulement : les numéros de pièce se répètent d'un étage
  * à l'autre. Préférer `roomNamesFor`, qui choisit selon l'étage de la carte affichée.
  */
-export const roomNamesOf = (vacuum?: HassEntity): Record<string, string> => {
+const roomNamesOf = (vacuum?: HassEntity): Record<string, string> => {
   const rooms = vacuum?.attributes.rooms as Record<string, Array<{ id: number; name: string }>> | undefined;
   const maps = Object.entries(rooms ?? {});
   const selected = vacuum?.attributes.selected_map as string | undefined;
@@ -235,6 +235,7 @@ export const editRooms = (hass: HomeAssistant, entryId: string, edit: RoomEdit, 
 export type RoomSetting =
   | { setting: "hidden_segments"; segments: number[] }
   | { setting: "floor_material"; material: Record<string, number[]> }
+  | { setting: "cleaning_sequence"; segments: number[] }
   | { setting: "carpet_type" | "carpet_cleaning"; carpet_id: number; object_type: number; value: number };
 
 /**

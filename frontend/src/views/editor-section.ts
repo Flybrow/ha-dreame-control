@@ -1,7 +1,7 @@
 // <dc-editor-section> : édition de la carte du robot.
 // - Zones interdites, zones sans serpillière, murs virtuels : formes éditables,
 //   enregistrées en bloc (l'état précédent est sauvegardé dans HA).
-// - Pièces : renommer, fusionner, diviser.
+// - Pièces : renommer, fusionner, diviser, ordre de nettoyage.
 
 import { html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
@@ -39,6 +39,7 @@ import { entityLabel, isUsable, renderEntityControl } from "./entity-controls";
 import type { DcMapsPanel, PreviewDetail } from "./maps-panel";
 import "./maps-panel";
 import { formatDateTime } from "./format";
+import { completeOrder, orderApplied, orderMap, togglePick } from "./order-rules";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
 import { renderChoice, renderRoomButtons, renderSwitch } from "./widgets";
 import type { StringKey } from "../i18n";
@@ -84,6 +85,16 @@ export class DcEditorSection extends SectionBase {
   @state() private _name = "";
   @state() private _splitLine?: Shape;
   @state() private _preview?: PreviewDetail;
+  /** Ordre de nettoyage en cours de choix : pièces touchées, dans l'ordre. */
+  @state() private _ordering = false;
+  @state() private _picked: readonly number[] = [];
+  /** Ordre envoyé, affiché tant que la carte ne le reflète pas (comme les autres réglages). */
+  private _orderPending?: { ids: number[]; until: number };
+  /** Rangs et sélection d'une liste, mêmes objets tant que la liste ne change pas (carte non redessinée). */
+  private _orderMemo: { ids?: readonly number[]; map: ReadonlyMap<number, number>; set: ReadonlySet<number> } = {
+    map: new Map(),
+    set: EMPTY_SELECTION,
+  };
 
   /** Dernier état envoyé, en attente d'apparaître sur la carte. */
   private _pending?: { data: Restrictions; until: number };
@@ -112,6 +123,12 @@ export class DcEditorSection extends SectionBase {
       this._roomAction = undefined;
       this._splitLine = undefined;
       this._roomPending = undefined;
+      this._ordering = false;
+      this._picked = [];
+      this._orderPending = undefined;
+    }
+    if (changed.has("model") && this.model && this._orderPending && orderApplied(this._orderPending.ids, this.model.rooms)) {
+      this._orderPending = undefined;
     }
     if (changed.has("model") && this.model) this._mapId = this.model.floorId;
     if (changed.has("model") && this.model && !this._dirty) {
@@ -136,15 +153,31 @@ export class DcEditorSection extends SectionBase {
       return { shapes: NO_SHAPES, selected: EMPTY_SELECTION, hideRestrictions: false, override: this._preview };
     }
     if (this._tool === "rooms") {
+      if (this._ordering) {
+        const memo = this._memo(this._picked);
+        return { shapes: NO_SHAPES, selected: memo.set, hideRestrictions: false, order: memo.map };
+      }
       const line = this._splitLine;
       if (this._splitShapes.line !== line) this._splitShapes = { line, shapes: line ? [line] : NO_SHAPES };
-      return { shapes: this._splitShapes.shapes, selected: this._rooms, hideRestrictions: false };
+      const pending = this._orderPending && Date.now() < this._orderPending.until ? this._memo(this._orderPending.ids).map : undefined;
+      return { shapes: this._splitShapes.shapes, selected: this._rooms, hideRestrictions: false, order: pending };
     }
     return { shapes: this._shapes, selected: EMPTY_SELECTION, hideRestrictions: true };
   }
 
+  private _memo(ids: readonly number[]) {
+    if (this._orderMemo.ids !== ids) this._orderMemo = { ids, map: orderMap(ids), set: new Set(ids) };
+    return this._orderMemo;
+  }
+
   onMapTap(detail: MapTapDetail): void {
-    if (this._tool !== "rooms" || !detail.room || this._roomAction === "split") return;
+    if (this._tool !== "rooms" || !detail.room) return;
+    if (this._ordering) {
+      // Pièce masquée : sans rang (l'intégration l'exclut de l'ordre).
+      if (!this._room(detail.room)?.hidden) this._picked = togglePick(this._picked, detail.room);
+      return;
+    }
+    if (this._roomAction === "split") return;
     const next = new Set(this._rooms);
     if (next.has(detail.room)) next.delete(detail.room);
     else {
@@ -193,6 +226,8 @@ export class DcEditorSection extends SectionBase {
     this._roomAction = undefined;
     this._splitLine = undefined;
     this._message = undefined;
+    this._ordering = false;
+    this._picked = [];
   }
 
   @state() private _furnitureType = 4;
@@ -379,7 +414,69 @@ export class DcEditorSection extends SectionBase {
     }
   }
 
+  // --- Ordre de nettoyage -------------------------------------------------
+
+  /** Modèle qui gère un ordre de pièces (bascule « Ordre de nettoyage » ou rang par pièce). */
+  private get _orderSupported(): boolean {
+    const entities = this.device?.entities;
+    return !!entities?.switch?.cleaning_sequence || Object.keys(entities?.select ?? {}).some((k) => /^room_\d+_order$/.test(k));
+  }
+
+  private _startOrdering(): void {
+    if (!this._floorSelected()) return;
+    this._ordering = true;
+    this._picked = [];
+    this._rooms = EMPTY_SELECTION;
+    this._roomAction = undefined;
+    this._splitLine = undefined;
+    this._message = undefined;
+  }
+
+  private _cancelOrdering(): void {
+    this._ordering = false;
+    this._picked = [];
+  }
+
+  /** Toutes les pièces envoyées : celles touchées d'abord, les autres ensuite dans leur ordre actuel. */
+  private async _saveOrder(): Promise<void> {
+    if (!this.model || !this._picked.length || !this._floorSelected()) return;
+    const ids = completeOrder(this._picked, this.model.rooms);
+    if (!(await this._settingCall({ setting: "cleaning_sequence", segments: ids }))) return;
+    this._message = { text: this.t("order_saved") };
+    this._orderPending = { ids, until: Date.now() + SYNC_TIMEOUT };
+    this._ordering = false;
+    this._picked = [];
+  }
+
+  private _orderNames(ids: readonly number[]): string {
+    return ids.map((id, i) => `${i + 1}. ${this._room(id)?.name ?? `#${id}`}`).join(" → ");
+  }
+
+  private _renderOrdering() {
+    return html`
+      <div class="hint">${this.t("order_hint")}</div>
+      ${renderRoomButtons(this.model?.rooms ?? [], this._memo(this._picked).set, this.t("order_title"), (detail) => this.onMapTap(detail))}
+      <div class="title" role="status" aria-live="polite">${this._picked.length ? this._orderNames(this._picked) : nothing}</div>
+      <div class="actions">
+        <button class="btn primary big" ?disabled=${this._busy || !this._picked.length} @click=${this._saveOrder}>${this.t("save")}</button>
+        <button class="btn" @click=${this._cancelOrdering}>${this.t("cancel")}</button>
+      </div>
+    `;
+  }
+
+  /** Ordre actuel du robot (rangs de la carte) et bouton pour le changer. */
+  private _renderOrderSummary() {
+    const ranked = (this.model?.rooms ?? []).filter((r) => r.order > 0).sort((a, b) => a.order - b.order);
+    return html`<div class="row-label group">${this.t("order_title")}</div>
+      <div class="actions" style="align-items:center;justify-content:space-between">
+        <span class="hint">${ranked.length ? this._orderNames(ranked.map((r) => r.id)) : this.t("order_none")}</span>
+        <button class="btn outline" ?disabled=${this._busy} @click=${this._startOrdering}>${this.t("order_set")}</button>
+      </div>
+      ${this.device?.entities.switch?.cleaning_sequence ? html`<div class="list">${this._control("switch", "cleaning_sequence")}</div>` : nothing}`;
+  }
+
   private _renderRooms() {
+    if (this._ordering) return this._renderOrdering();
     const ids = [...this._rooms];
     const names = ids.map((id) => this._room(id)?.name ?? `#${id}`).join(" + ");
     const action = this._roomAction;
@@ -553,8 +650,9 @@ export class DcEditorSection extends SectionBase {
 
   /** Options générales des pièces : réglages personnalisés, ordre, étages. */
   private _renderRoomOptions() {
-    return html`<div class="list">
-      ${this._control("switch", "customized_cleaning")} ${this._control("switch", "cleaning_sequence")}
+    // La bascule « Ordre de nettoyage » est rangée avec l'ordre (elle suffit à le rendre disponible).
+    return html`${this._orderSupported ? this._renderOrderSummary() : nothing}<div class="list">
+      ${this._control("switch", "customized_cleaning")}
       ${this._control("select", "selected_map")}
     </div>`;
   }

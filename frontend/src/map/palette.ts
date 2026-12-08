@@ -75,7 +75,7 @@ export const cssColorToRgba = (ctx: CanvasRenderingContext2D, color: string): [n
 };
 
 /** Ajoute une opacité à une couleur CSS (normalisée par un canvas, compatible partout). */
-export const withAlpha = (color: string, alpha: number): string => {
+const withAlpha = (color: string, alpha: number): string => {
   probe ??= document.createElement("canvas").getContext("2d", { willReadFrequently: true });
   if (!probe) return color;
   const [r, g, b, a] = cssColorToRgba(probe, color);

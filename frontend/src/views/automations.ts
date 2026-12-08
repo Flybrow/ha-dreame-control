@@ -8,7 +8,7 @@
 import { DOMAIN, isAdmin, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 
-export const LABEL_NAME = "Dreame Control";
+const LABEL_NAME = "Dreame Control";
 
 /** Programmations enregistrées ou supprimées : les vues qui les affichent se rafraîchissent. */
 export const SCHEDULES_CHANGED = "dc-schedules-changed";
@@ -36,42 +36,6 @@ export const scheduleFloor = (mapId: number | null, live?: LiveFloor, knownFloor
   !knownFloors.includes(mapId)
     ? live.floorId
     : mapId;
-
-/** Programmation enregistrée avec l'identifiant de la carte en direct (corrigée au prochain enregistrement). */
-export const hasLegacyFloor = (s: SimpleSchedule, live?: LiveFloor, knownFloors?: readonly number[]): boolean =>
-  s.mode !== "all" && scheduleFloor(s.mapId, live, knownFloors) !== s.mapId;
-
-/**
- * Configuration réenregistrée d'une programmation (action explicite de l'utilisateur,
- * jamais automatique) : seul l'étage est corrigé, le reste de l'automatisation — y compris
- * ce qui a été modifié dans HA — est conservé.
- */
-export const resavedConfig = (
-  config: Record<string, any> | undefined,
-  simple: SimpleSchedule,
-  targets: Targets,
-  id: string,
-  name: string,
-  live?: LiveFloor,
-  knownFloors?: readonly number[],
-): Record<string, any> => mergeConfig(config, buildConfig({ ...simple, mapId: scheduleFloor(simple.mapId, live, knownFloors) }, targets, id, name));
-
-/**
- * Automatisation à réenregistrer : écrite par une version précédente avec l'ancien gabarit
- * d'attente (démarre si la présence est inconnue). Corrigée seulement quand l'utilisateur
- * réenregistre (jamais d'écriture automatique).
- */
-export const hasLegacyWait = (config?: Record<string, any>): boolean => {
-  const actions = (config?.actions ?? config?.action ?? []) as Array<Record<string, any>>;
-  return Array.isArray(actions) && actions.some((a) => a?.alias === "dc:wait_away" && a.wait_template === LEGACY_WAIT_AWAY_TEMPLATE);
-};
-
-/** Programmation à réenregistrer (étage hérité de la v1.0.0 ou ancien gabarit d'attente). */
-export const needsResave = (
-  item: { simple?: SimpleSchedule; config?: Record<string, any> },
-  live?: LiveFloor,
-  knownFloors?: readonly number[],
-): boolean => !!item.simple && (hasLegacyFloor(item.simple, live, knownFloors) || hasLegacyWait(item.config));
 
 /** Nom donné à une programmation sans nom (« Robot cuisine 10:00 »). */
 export const defaultScheduleName = (robotName: string, time: string) => `${robotName} ${time}`;
@@ -170,10 +134,10 @@ export const isValidTime = (time: string) => /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)
 /**
  * « Attendre que la maison soit vide » : présence inconnue (zone.home « unknown ») = on ne
  * démarre pas, comme la condition « seulement si personne » (numeric_state, fausse si inconnue).
- * L'ancien gabarit traitait « unknown » comme 0 personne et démarrait.
  */
 export const WAIT_AWAY_TEMPLATE = "{{ states('zone.home') | int(-1) == 0 }}";
-export const LEGACY_WAIT_AWAY_TEMPLATE = "{{ states('zone.home') | int(0) == 0 }}";
+/** Gabarit des versions précédentes (présence inconnue = maison vide) : remplacé au réenregistrement. */
+const OLD_WAIT_AWAY_TEMPLATE = "{{ states('zone.home') | int(0) == 0 }}";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -262,8 +226,8 @@ export const mergeConfig = (original: Record<string, any> | undefined, built: Re
     if (!o) return a;
     switch (a.alias) {
       case "dc:wait_away":
-        // Ancien gabarit (présence inconnue = maison vide) remplacé ; un gabarit modifié dans HA est gardé.
-        return { ...o, timeout: a.timeout, ...(o.wait_template === LEGACY_WAIT_AWAY_TEMPLATE ? { wait_template: a.wait_template } : {}) };
+        // Ancien gabarit remplacé ; un gabarit modifié dans HA est gardé.
+        return { ...o, timeout: a.timeout, ...(o.wait_template === OLD_WAIT_AWAY_TEMPLATE ? { wait_template: a.wait_template } : {}) };
       case "dc:suction":
         return { ...o, data: { ...o.data, option: a.data.option } };
       case "dc:clean": {
@@ -485,7 +449,7 @@ export const readAutomationConfig = async (hass: HomeAssistant, entityId: string
  * Le fichier n'est lu que par un administrateur : pour les autres, l'API répond 401, et HA
  * compte chaque 401 comme une connexion ratée (notifications, voire bannissement de l'IP).
  */
-export const readAutomationSource = async (
+const readAutomationSource = async (
   hass: HomeAssistant,
   entityId: string,
 ): Promise<{ config?: Record<string, any>; fromFile: boolean }> => {

@@ -76,7 +76,7 @@ const TILT = 42;
 /** Durée du passage 2D ↔ 3D (transition CSS de `.world`). */
 const TILT_TRANSITION_MS = 350;
 /** Fondu entre la carte native et le dessin de Dreame Control (ms, comme dans le CSS). */
-export const NATIVE_FADE_MS = 300;
+const NATIVE_FADE_MS = 300;
 const TILT_SCALE = 0.86;
 /** Hauteur affichée des murs en 3D (mm) : décorative, pas la hauteur réelle. */
 const WALL_RELIEF_MM = 220;
@@ -99,6 +99,8 @@ export class DcMapView extends LitElement {
   @property({ type: Boolean }) hideRestrictions = false;
   /** Affiche l'ordre de nettoyage des pièces sur leurs étiquettes. */
   @property({ type: Boolean }) showOrder = false;
+  /** Rangs à afficher à la place de ceux du robot (ordre en cours de choix ou en attente). */
+  @property({ attribute: false }) orderOverride?: ReadonlyMap<number, number>;
   /** Carte dans une page qui défile : un doigt fait défiler, deux doigts déplacent / zooment. */
   @property({ type: Boolean, reflect: true }) cooperative = false;
   /** Carte figée : ni déplacement ni zoom ; les touches (pièces, formes) restent actives. */
@@ -1063,7 +1065,8 @@ export class DcMapView extends LitElement {
           [x, y] = [p.x / p.w, p.y / p.w];
         }
         const sel = this.selected.has(room.id);
-        const order = this.showOrder && room.order > 0 ? html`<span class="order">${room.order}</span>` : nothing;
+        const rank = this.orderOverride ? (this.orderOverride.get(room.id) ?? 0) : this.showOrder ? room.order : 0;
+        const order = rank > 0 ? html`<span class="order">${rank}</span>` : nothing;
         // Pendant un nettoyage : ✓ terminée, point animé en cours, atténuée hors de la tâche.
         const progress = this.roomStates?.size ? (this.roomStates.get(room.id) ?? "out") : "";
         const mark = progress === "done" ? html`<span class="done-mark">✓</span>` : progress === "current" ? html`<span class="pulse"></span>` : nothing;
@@ -1385,6 +1388,12 @@ export class DcMapView extends LitElement {
       font-size: 11px;
       background: var(--primary-color);
       color: var(--text-primary-color, #fff);
+    }
+    /* Étiquette sélectionnée (déjà de la couleur principale) : rang en couleurs inversées. */
+    .label.selected .order {
+      background: var(--text-primary-color, #fff);
+      color: var(--primary-color);
+      font-weight: 700;
     }
     .label.done .done-mark {
       margin-right: 4px;

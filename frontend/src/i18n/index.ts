@@ -30,7 +30,7 @@ const failed = new Set<string>();
 const pending = new Map<string, Promise<void>>();
 
 /** Langue de l'interface de HA (« fr-CA » → « fr »). */
-export const languageOf = (hass: HomeAssistant | undefined): string =>
+const languageOf = (hass: HomeAssistant | undefined): string =>
   (hass?.locale?.language || hass?.language || "en").split("-")[0];
 
 /** Textes de la langue disponibles (ou langue inconnue / en échec : l'anglais sert). */

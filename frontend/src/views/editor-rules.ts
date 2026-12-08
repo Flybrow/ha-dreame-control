@@ -5,7 +5,7 @@ import type { MapModel, Polygon } from "../map/model";
 import { newShapeId, normalized, type Shape, type ShapeStyle } from "../map/shapes";
 import { carpetMetaOf, carpetsPayload } from "./carpet-rules";
 
-export const bbox = (poly: Polygon): [number, number, number, number] => {
+const bbox = (poly: Polygon): [number, number, number, number] => {
   const xs = poly.map((p) => p[0]);
   const ys = poly.map((p) => p[1]);
   return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
@@ -37,7 +37,7 @@ export const shapesFromModel = (model: MapModel): Shape[] => [
 ];
 
 /** Meubles au format du service vacuum_set_furniture (expérimental). */
-export const furnituresOf = (shapes: Shape[]) =>
+const furnituresOf = (shapes: Shape[]) =>
   shapes
     .filter((s) => s.style === "furniture")
     .map((s) => {

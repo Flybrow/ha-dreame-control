@@ -717,7 +717,7 @@ def _settings_device():
     def recorder(name):
         return lambda *args: calls.append((name, *args))
 
-    for name in ("set_hidden_segments", "set_floor_material", "set_carpet_type", "set_custom_carpet_cleaning"):
+    for name in ("set_hidden_segments", "set_floor_material", "set_cleaning_sequence", "set_carpet_type", "set_custom_carpet_cleaning"):
         setattr(device, name, recorder(name))
     return device, calls
 
@@ -729,6 +729,7 @@ def _settings_device():
         # sans lui, ou avec un autre, l'amont ferait changer le robot d'étage.
         ({"setting": "hidden_segments", "segments": [2, 5]}, ("set_hidden_segments", [2, 5], 3)),
         ({"setting": "floor_material", "material": {"2": [1, 0]}}, ("set_floor_material", {"2": [1, 0]}, 3)),
+        ({"setting": "cleaning_sequence", "segments": [2, 1, 5]}, ("set_cleaning_sequence", [2, 1, 5])),
         ({"setting": "carpet_type", "carpet_id": 4, "object_type": 1, "value": 6}, ("set_carpet_type", 4, 1, 6)),
         ({"setting": "carpet_cleaning", "carpet_id": 4, "object_type": 0, "value": 2}, ("set_custom_carpet_cleaning", 4, 0, 2)),
     ],

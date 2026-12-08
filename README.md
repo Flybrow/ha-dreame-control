@@ -42,8 +42,8 @@ in your Home Assistant theme.
   thresholds (supported models). Each save keeps the previous version in Home
   Assistant: **one-click restore**.
 - **Rooms**: rename, split, merge, hide, type; per-room suction, water,
-  passes, mode, route and mop settings (depending on the model), cleaning
-  order, floor selection.
+  passes, mode, route and mop settings (depending on the model), **cleaning
+  order** (tap the rooms in order on the map), floor selection.
 - **Carpets** (models that recognise them): type of each carpet and how to
   clean it (avoid, remove the mop, ignore…).
 - **Maps**: the recovery versions kept by the robot, **previewed on the map**
@@ -56,7 +56,12 @@ in your Home Assistant theme.
   disturb, auto empty, carpets, mop, sound, child lock…). App **shortcuts**:
   run, rename, delete.
 - **Care**: consumables with wear bars and reset, statistics.
-- **History**: every cleaning with **its map and path** on the main map.
+- **History**: cleanings grouped by day with the totals of the last 7 days;
+  starts cancelled right away are folded; **who started and who stopped**
+  each cleaning (person, script, automation, or outside Home Assistant), the
+  **errors** met with their explanation, and the reason given by the robot
+  (models that report it); every cleaning with **its map and path** on the
+  main map.
 - **Errors**: banner with the explanation, the illustration of the fix and
   actions; AI obstacles with their photo, which can be ignored when wrongly
   detected (camera models).
@@ -160,9 +165,6 @@ no longer need them.
   actions) are listed to be fixed by hand; triggers on this robot's
   `dreame_vacuum_*` events become `dreame_control_*`. If fixing the automations is
   interrupted (tab closed), it can be run again from the same browser.
-- **Updating from the 0.9 beta**: beta schedules are not migrated
-  automatically; a notification lists them once so you can recreate them in
-  Schedules.
 - **Several floors**: a room or zone schedule only runs when its map is
   selected on the robot; its rooms can only be changed from that floor.
 - **Schedule times**: in the Home Assistant time zone (shown in Schedules when

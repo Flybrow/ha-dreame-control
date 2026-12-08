@@ -21,7 +21,7 @@ export interface HomeAssistant {
   states: Record<string, HassEntity>;
   language: string;
   locale?: { language: string; time_zone?: "local" | "server" };
-  user?: { is_admin: boolean };
+  user?: { is_admin: boolean; id?: string; name?: string };
   config?: { time_zone?: string };
   /** Actions enregistrées, par domaine (`services.dreame_control.vacuum_clean_segment`). */
   services?: Record<string, Record<string, unknown>>;

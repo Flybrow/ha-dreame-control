@@ -8,19 +8,14 @@ import {
   defaultScheduleName,
   editableName,
   scheduleRobotName,
-  hasLegacyFloor,
   schedulesOnFloor,
-  hasLegacyWait,
-  needsResave,
   isSafeId,
   isValidTime,
   knownFloorsOf,
-  LEGACY_WAIT_AWAY_TEMPLATE,
   mergeConfig,
   nextOccurrence,
   newSchedule,
   parseConfig,
-  resavedConfig,
   scheduleFloor,
   timeoutHours,
   WAIT_AWAY_TEMPLATE,
@@ -104,18 +99,21 @@ describe("attendre que la maison soit vide", () => {
     expect(wait.wait_template).toContain("int(-1)");
   });
 
-  it("ancien gabarit remplacé au réenregistrement, gabarit modifié dans HA conservé", () => {
+  it("ancien gabarit int(0) remplacé au réenregistrement", () => {
     const old = buildConfig({ ...rooms(3), presence: "wait" }, targets, "a", "R") as Record<string, any>;
-    old.actions.find((a: any) => a.alias === "dc:wait_away").wait_template = LEGACY_WAIT_AWAY_TEMPLATE;
-    expect(parseConfig(old)).toBeDefined();
-    const built = buildConfig({ ...rooms(3), presence: "wait" }, targets, "a", "R");
-    const merged = mergeConfig(old, built);
+    old.actions.find((a: any) => a.alias === "dc:wait_away").wait_template = "{{ states('zone.home') | int(0) == 0 }}";
+    const merged = mergeConfig(old, buildConfig({ ...rooms(3), presence: "wait" }, targets, "a", "R"));
     expect(merged.actions.find((a: any) => a.alias === "dc:wait_away").wait_template).toBe(WAIT_AWAY_TEMPLATE);
+  });
 
+  it("gabarit modifié dans HA conservé au réenregistrement, délai mis à jour", () => {
+    const old = buildConfig({ ...rooms(3), presence: "wait" }, targets, "a", "R") as Record<string, any>;
+    const built = buildConfig({ ...rooms(3), presence: "wait", waitHours: 5 }, targets, "a", "R");
     const custom = JSON.parse(JSON.stringify(old));
     custom.actions.find((a: any) => a.alias === "dc:wait_away").wait_template = "{{ is_state('group.famille', 'not_home') }}";
     const kept = mergeConfig(custom, built);
     expect(kept.actions.find((a: any) => a.alias === "dc:wait_away").wait_template).toContain("group.famille");
+    expect(kept.actions.find((a: any) => a.alias === "dc:wait_away").timeout).toBe("05:00:00");
   });
 });
 
@@ -191,20 +189,18 @@ describe("isSafeId", () => {
   });
 });
 
-describe("programmations v1.0.0 (identifiant de la carte en direct)", () => {
+describe("étage noté par la v1.0.0 (identifiant de la carte en direct, fichiers de sauvegarde)", () => {
   // Cas réel : carte en direct 17, étage (carte enregistrée) 3 ; le robot ne connaît que l'étage 3.
   const live = { mapId: 17, floorId: 3 };
   const floors = [3];
 
   it("une valeur égale à la carte en direct, inconnue comme étage, désigne l'étage affiché", () => {
     expect(scheduleFloor(17, live, floors)).toBe(3);
-    expect(hasLegacyFloor(rooms(17), live, floors)).toBe(true);
   });
 
   it("jamais de confusion : un vrai étage n'est pas réinterprété, même s'il vaut la carte en direct", () => {
     // Autre étage dont l'identifiant enregistré vaut justement 17 : ce n'est pas une ancienne valeur.
     expect(scheduleFloor(17, live, [3, 17])).toBe(17);
-    expect(hasLegacyFloor(rooms(17), live, [3, 17])).toBe(false);
     // Sans liste des étages connus : on ne devine rien.
     expect(scheduleFloor(17, live)).toBe(17);
     expect(scheduleFloor(17, live, [])).toBe(17);
@@ -213,8 +209,6 @@ describe("programmations v1.0.0 (identifiant de la carte en direct)", () => {
   it("un vrai étage n'est jamais modifié", () => {
     expect(scheduleFloor(3, live, floors)).toBe(3);
     expect(scheduleFloor(5, live, floors)).toBe(5);
-    expect(hasLegacyFloor(rooms(3), live, floors)).toBe(false);
-    expect(hasLegacyFloor({ ...rooms(17), mode: "all" }, live, floors)).toBe(false);
     expect(scheduleFloor(3, { mapId: 3, floorId: 3 }, floors)).toBe(3);
     expect(scheduleFloor(null, live, floors)).toBeNull();
   });
@@ -237,60 +231,6 @@ describe("knownFloorsOf", () => {
   it("lit les identifiants d'étage de l'attribut maps", () => {
     expect(knownFloorsOf({ attributes: { maps: [{ id: 3 }, { id: "7" }, {}] } })).toEqual([3, 7]);
     expect(knownFloorsOf(undefined)).toEqual([]);
-  });
-});
-
-describe("resavedConfig (bouton « Réenregistrer », action explicite)", () => {
-  const live = { mapId: 17, floorId: 3 };
-
-  it("corrige l'étage d'une programmation v1.0.0 et garde le reste", () => {
-    const original = buildConfig(rooms(17), targets, "id1", "Cuisine") as Record<string, any>;
-    original.description = "Modifiée dans HA";
-    const config = resavedConfig(original, parseConfig(original)!, targets, "id1", "Cuisine", live, [3]);
-    expect(conditionsOf(config).find((c) => c.alias === "dc:map")!.value_template).toContain("== 3");
-    expect(config.description).toBe("Modifiée dans HA");
-    expect(hasLegacyFloor(parseConfig(config)!, live, [3])).toBe(false);
-  });
-
-  it("ne touche pas à l'étage d'une programmation correcte", () => {
-    const original = buildConfig(rooms(5), targets, "id2", "Chambre");
-    const config = resavedConfig(original, parseConfig(original)!, targets, "id2", "Chambre", live, [3, 5]);
-    expect(conditionsOf(config).find((c) => c.alias === "dc:map")!.value_template).toContain("== 5");
-  });
-});
-
-describe("needsResave (ancien gabarit d'attente)", () => {
-  const live = { mapId: 17, floorId: 3 };
-  const waiting = () => buildConfig({ ...rooms(3), presence: "wait" }, targets, "id1", "R") as Record<string, any>;
-
-  it("signale l'ancien gabarit int(0), pas le nouveau", () => {
-    const old = waiting();
-    old.actions.find((a: any) => a.alias === "dc:wait_away").wait_template = LEGACY_WAIT_AWAY_TEMPLATE;
-    expect(hasLegacyWait(old)).toBe(true);
-    expect(needsResave({ simple: parseConfig(old)!, config: old }, live, [3])).toBe(true);
-    const current = waiting();
-    expect(hasLegacyWait(current)).toBe(false);
-    expect(needsResave({ simple: parseConfig(current)!, config: current }, live, [3])).toBe(false);
-  });
-
-  it("un gabarit modifié dans HA n'est pas signalé (il sera gardé)", () => {
-    const custom = waiting();
-    custom.actions.find((a: any) => a.alias === "dc:wait_away").wait_template = "{{ is_state('group.family', 'not_home') }}";
-    expect(hasLegacyWait(custom)).toBe(false);
-  });
-
-  it("réenregistrer corrige le gabarit (action explicite)", () => {
-    const old = waiting();
-    old.actions.find((a: any) => a.alias === "dc:wait_away").wait_template = LEGACY_WAIT_AWAY_TEMPLATE;
-    const saved = resavedConfig(old, parseConfig(old)!, targets, "id1", "R", live, [3]);
-    expect(hasLegacyWait(saved)).toBe(false);
-    expect(saved.actions.find((a: any) => a.alias === "dc:wait_away").wait_template).toBe(WAIT_AWAY_TEMPLATE);
-  });
-
-  it("étage hérité : aussi à réenregistrer ; automatisation avancée : jamais", () => {
-    const legacyFloor = buildConfig(rooms(17), targets, "id1", "R") as Record<string, any>;
-    expect(needsResave({ simple: parseConfig(legacyFloor)!, config: legacyFloor }, live, [3])).toBe(true);
-    expect(needsResave({ config: legacyFloor }, live, [3])).toBe(false);
   });
 });
 

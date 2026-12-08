@@ -47,7 +47,8 @@ Assistant.
   la version précédente dans Home Assistant : **restauration en un clic**.
 - **Pièces** : renommer, diviser, fusionner, masquer, type ; aspiration,
   eau, passages, mode, trajet et réglages de serpillière par pièce (selon le
-  modèle), ordre de nettoyage, choix de l'étage.
+  modèle), **ordre de nettoyage** (touchez les pièces dans l'ordre sur la
+  carte), choix de l'étage.
 - **Tapis** (modèles qui les reconnaissent) : type de chaque tapis et façon de
   le nettoyer (éviter, retirer la serpillière, ignorer…).
 - **Cartes** : les versions de récupération gardées par le robot, **en aperçu
@@ -62,8 +63,12 @@ Assistant.
   enfant…). **Raccourcis** de l'appli : lancer, renommer, supprimer.
 - **Entretien** : consommables avec barres d'usure et remise à zéro,
   statistiques.
-- **Historique** : chaque nettoyage avec **sa carte et son trajet** sur la carte
-  principale.
+- **Historique** : nettoyages regroupés par jour avec le bilan des 7 derniers
+  jours ; les départs annulés tout de suite sont repliés ; **qui a lancé et qui
+  a arrêté** chaque nettoyage (personne, script, automatisation, ou hors de
+  Home Assistant), les **erreurs** rencontrées avec leur explication, et le
+  motif donné par le robot (modèles qui le signalent) ; chaque nettoyage avec
+  **sa carte et son trajet** sur la carte principale.
 - **Erreurs** : bandeau avec l'explication, l'illustration de la solution et des
   actions ; obstacles détectés par l'IA avec leur photo, à ignorer en cas de
   fausse détection (modèles à caméra).
@@ -177,9 +182,6 @@ si vous n'en avez plus l'usage.
   deviennent `dreame_control_*`. Si la correction des automatisations est
   interrompue (onglet fermé),
   elle peut être relancée depuis le même navigateur.
-- **Mise à jour depuis la bêta 0.9** : les programmations de la bêta ne sont
-  pas reprises automatiquement ; une notification les liste une fois, pour les
-  recréer dans le Planning.
 - **Plusieurs étages** : une programmation par pièces ou zones ne part que si
   sa carte est sélectionnée sur le robot ; ses pièces ne se modifient que
   depuis cet étage.

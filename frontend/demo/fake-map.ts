@@ -101,7 +101,7 @@ export const fakeMap = (withPath: boolean, robotStep = 0): RawMap => {
     frame_id: robotStep,
     robot_position: [last[0], last[1], 90],
     charger_position: [...toMm(118, 6), 90],
-    segments: ROOMS.map((r, i) => [r.id, ...toMm((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2), 0, null, 0, i, [], null, null, true, false, i + 1]),
+    segments: ROOMS.map((r, i) => [r.id, ...toMm((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2), 0, null, 0, i, [], null, null, true, false, 0]),
     virtual_walls: [[...toMm(150, 30), ...toMm(185, 30)]],
     no_go: [[...toMm(60, 40), ...toMm(80, 40), ...toMm(80, 55), ...toMm(60, 55)]],
     no_mop: [[...toMm(150, 70), ...toMm(170, 70), ...toMm(170, 85), ...toMm(150, 85)]],

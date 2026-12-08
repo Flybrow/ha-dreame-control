@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
@@ -21,6 +22,9 @@ ACTION_PREFIX = "DREAME_CONTROL"
 EVENT_ACTION = "mobile_app_notification_action"
 # Envoyé par le backend quand une tâche se termine vraiment (pas un retour recharge).
 EVENT_TASK = f"{DOMAIN}_task_status"
+# Même fin de tâche reçue plusieurs fois (le robot la renvoie dans la même seconde) : une
+# seule notification. Un nouveau départ entre-temps réarme toujours la notification.
+FINISHED_REPEAT_WINDOW = 60
 
 TEXTS = {
     "en": {
@@ -45,6 +49,15 @@ TEXTS = {
     },
 }
 
+
+def _is_zero(value: Any) -> bool:
+    """Valeur nulle (0, « 0 », « 0.0 ») ; une valeur absente ou illisible ne l'est pas."""
+    try:
+        return float(value) == 0
+    except (TypeError, ValueError):
+        return False
+
+
 class Notifier:
     def __init__(self, hass: HomeAssistant, entry_id: str, settings: Settings) -> None:
         self._hass = hass
@@ -56,6 +69,8 @@ class Notifier:
         self._last_error: str | None = None
         # Faux tant que l'état d'erreur n'a pas encore été lu une première fois.
         self._error_known = False
+        # Dernière fin de tâche notifiée : (surface, durée) et instant.
+        self._last_finished: tuple[tuple[str, str], float] | None = None
 
     def _texts(self) -> dict[str, str]:
         return TEXTS.get((self._hass.config.language or "en").split("-")[0], TEXTS["en"])
@@ -91,17 +106,35 @@ class Notifier:
     @callback
     def _on_task(self, event: Event) -> None:
         """Fin de nettoyage (tâche terminée, pas un retour à la base pour recharger)."""
-        if not event.data.get("completed") or not self._settings.data["notify_finished"]:
-            return
         if event.data.get("entity_id") != self._vacuum():
             return
+        if not event.data.get("completed"):
+            # Nouveau départ : la prochaine fin sera notifiée, même avec les mêmes valeurs.
+            self._last_finished = None
+            return
+        if not self._settings.data["notify_finished"]:
+            return
         ents = self._entities()
-        area = event.data.get("cleaned_area") or self._value(ents, "cleaned_area")
-        time = event.data.get("cleaning_time") or self._value(ents, "cleaning_time")
+        area = event.data.get("cleaned_area")
+        minutes = event.data.get("cleaning_time")
+        if area is None:
+            area = self._value(ents, "cleaned_area")
+        if minutes is None:
+            minutes = self._value(ents, "cleaning_time")
+        # Au départ d'un nettoyage, le robot renvoie encore un moment « tâche terminée » :
+        # l'amont émet alors une fin de tâche avec durée et surface remises à zéro.
+        if _is_zero(minutes) and _is_zero(area):
+            self._last_finished = None
+            return
+        key = (str(area), str(minutes))
+        now = time.monotonic()
+        if self._last_finished and self._last_finished[0] == key and now - self._last_finished[1] < FINISHED_REPEAT_WINDOW:
+            return
+        self._last_finished = (key, now)
         camera = ents.get("camera", {}).get("map_map")
         self._notify(
             self._texts()["finished"],
-            self._texts()["finished_body"].format(area=area or "?", time=time or "?"),
+            self._texts()["finished_body"].format(area=area if area is not None else "?", time=minutes if minutes is not None else "?"),
             {"image": f"/api/camera_proxy/{camera}"} if camera else {},
             "finished",
         )

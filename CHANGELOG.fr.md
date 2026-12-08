@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## Non publié
+
+- **Ordre de nettoyage** : dans Carte & zones › Pièces, « Définir l'ordre » permet de toucher les pièces dans l'ordre voulu, sur la carte ou dans la liste ; les numéros s'affichent sur la carte au fur et à mesure. Les pièces non touchées suivent, dans leur ordre actuel. Envoi par la même commande protégée que les autres réglages de pièces (robot joignable, une modification à la fois, étage vérifié).
+- **Historique plus lisible** : nettoyages regroupés par jour (« Aujourd'hui », « Hier », puis la date), bilan des 7 derniers jours (nettoyages, durée, surface), et départs annulés tout de suite (0 min, 0 m²) repliés derrière un bouton.
+- **Motif d'arrêt** : chaque nettoyage indique qui l'a lancé et, s'il a été interrompu, qui l'a arrêté (personne, script, automatisation, ou le robot / hors de Home Assistant), les pauses, les erreurs rencontrées (traduites, avec leur explication quand le nettoyage est ouvert) et le motif donné par le robot sur les modèles qui le signalent. Lu dans le journal de bord de Home Assistant (conservé 10 jours par défaut). Quand le robot signale son état après coup, sans l'origine, l'action appelée juste avant sur ce robot est utilisée (administrateurs seulement, comme le veut Home Assistant) ; sinon l'origine est omise plutôt que devinée.
+- **Correction — notifications « Nettoyage terminé »** : au départ d'un nettoyage, les téléphones pouvaient recevoir plusieurs fois « Nettoyage terminé : 0 m² en 0 min » (le robot renvoie un moment son état précédent « tâche terminée », pris pour une fin de tâche) ; et la vraie fin était parfois notifiée deux fois. Désormais une seule notification par nettoyage, à sa vraie fin.
+- **Nettoyage du code** : retrait de la notification des programmations de la bêta 0.9 et du bandeau « Réenregistrer » des programmations enregistrées par la 1.0.0, ainsi que du code inutilisé. Une programmation par pièces ou zones enregistrée par la 1.0.0 n'est plus signalée : réenregistrez-la une fois depuis le Planning.
+
 ## 1.3.0 — 2026-12-07
 
 - **Chargement plus léger** : le fichier chargé sur chaque page de HA passe de 416 à 243 Ko. Seule la langue de l'utilisateur est téléchargée, et les onglets Carte & zones, Planning, Réglages et Historique ne sont chargés qu'à leur première ouverture. Si l'un d'eux ne peut pas être chargé (connexion perdue, ou fichiers remplacés par une mise à jour de l'intégration), l'interface le dit et propose de recharger la page.

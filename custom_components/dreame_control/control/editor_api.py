@@ -308,6 +308,8 @@ ROOM_SETTINGS = {
     "floor_material": ("set_floor_material", ("material",), True),
     "carpet_type": ("set_carpet_type", ("carpet_id", "object_type", "value"), False),
     "carpet_cleaning": ("set_custom_carpet_cleaning", ("carpet_id", "object_type", "value"), False),
+    # Ordre de nettoyage : toutes les pièces, dans l'ordre (l'amont vise l'étage sélectionné).
+    "cleaning_sequence": ("set_cleaning_sequence", ("segments",), False),
 }
 
 
@@ -331,7 +333,7 @@ ROOM_SETTINGS = {
 @websocket_api.async_response
 @_guard
 async def ws_room_settings(hass, connection, msg) -> None:
-    """Pièces masquées, type de sol, type et nettoyage des tapis.
+    """Pièces masquées, type de sol, ordre de nettoyage, type et nettoyage des tapis.
 
     Comme les autres modifications de carte : robot joignable, une à la fois, étage vérifié
     (les actions amont visent l'étage sélectionné ; un autre map_id ferait changer le robot
