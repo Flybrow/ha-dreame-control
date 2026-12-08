@@ -2,10 +2,10 @@
 // Liste de toutes les automatisations du robot ; éditeur simple pour celles
 // qui suivent le modèle Dreame Control, éditeur HA pour les autres.
 
-import { html, nothing } from "lit";
+import { css, html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { errorText, isAdmin, vacuumEntityOf } from "../api";
-import { icon, mdiDelete, mdiFan, mdiOpenInNew, mdiPencil, mdiPlayCircleOutline, mdiPlus, mdiRepeat } from "../icons";
+import { icon, mdiClose, mdiDelete, mdiFan, mdiOpenInNew, mdiPencil, mdiPlayCircleOutline, mdiPlus, mdiRepeat } from "../icons";
 import type { MapTapDetail } from "../map/map-view";
 import { newShapeId, normalized, rectAround, type Shape } from "../map/shapes";
 import {
@@ -16,6 +16,7 @@ import {
   scheduleRobotName,
   listRobotAutomations,
   mergeConfig,
+  presencePatch,
   isValidTime,
   newAutomationId,
   newSchedule,
@@ -32,6 +33,7 @@ import {
 } from "./automations";
 import { DEFAULT_ZONE_SIZE, MAX_ZONES } from "./clean-section";
 import { serverTimeZoneHint } from "./format";
+import { presenceCandidates, presentNow } from "./presence-rules";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
 import { sectionStyles } from "./styles";
 import { renderChoice, renderRepeats, renderRoomButtons, renderSwitch } from "./widgets";
@@ -181,6 +183,55 @@ export class DcSchedulesSection extends SectionBase {
     this._rooms = EMPTY_SELECTION;
   }
 
+  /** Sur quoi se base « maison vide », ce qui l'empêche maintenant, et le choix des entités. */
+  private _renderPresenceBasis(d: SimpleSchedule) {
+    const hass = this.hass!;
+    const chosen = d.presenceEntities;
+    if (chosen === null) {
+      return html`<div class="presence">
+        <div class="hint">${this.t("presence_custom")}</div>
+        <button class="btn" @click=${() => this._patch({ presenceEntities: [] })}>${this.t("presence_reset")}</button>
+      </div>`;
+    }
+    const present = presentNow(hass, chosen);
+    const candidates = presenceCandidates(hass).filter((c) => !chosen.includes(c.id));
+    const nameOf = (id: string) => String(hass.states[id]?.attributes.friendly_name ?? id);
+    return html`<div class="presence">
+      <div class="hint">${this.t(chosen.length ? "presence_basis_entities" : "presence_basis_zone")}</div>
+      <div class="hint now">${present.length ? this.t("presence_now_present", { names: present.join(", ") }) : this.t("presence_now_empty")}</div>
+      ${chosen.length
+        ? html`<div class="chips">
+            ${chosen.map(
+              (id) => html`<span class="chip">
+                ${nameOf(id)}
+                <button
+                  class="icon-button"
+                  title=${this.t("delete")}
+                  aria-label=${this.t("label_value", { label: this.t("delete"), value: nameOf(id) })}
+                  @click=${() => this._patch({ presenceEntities: chosen.filter((e) => e !== id) })}
+                >
+                  ${icon(mdiClose, 16)}
+                </button>
+              </span>`,
+            )}
+          </div>`
+        : nothing}
+      ${candidates.length
+        ? html`<select
+            aria-label=${this.t("presence_add")}
+            @change=${(e: Event) => {
+              const select = e.target as HTMLSelectElement;
+              if (select.value) this._patch({ presenceEntities: [...chosen, select.value] });
+              select.value = "";
+            }}
+          >
+            <option value="" selected>${this.t(chosen.length ? "presence_add" : "presence_choose")}</option>
+            ${candidates.map((c) => html`<option value=${c.id}>${c.name} (${c.id})</option>`)}
+          </select>`
+        : nothing}
+    </div>`;
+  }
+
   private _patch(patch: Partial<SimpleSchedule>): void {
     if (!this._draft) return;
     this._draft = { ...this._draft, schedule: { ...this._draft.schedule, ...patch } };
@@ -231,7 +282,7 @@ export class DcSchedulesSection extends SectionBase {
     const id = draft.id;
     const built = buildConfig(schedule, targetsOf(this.device, vacuum), id, defaultScheduleName(scheduleRobotName(this.device, this.t("robot_name")), schedule.time));
     // Une programmation existante garde ce qui a été ajouté ou modifié dans l'éditeur de HA.
-    const config = mergeConfig(draft.source?.config, built);
+    const config = mergeConfig(draft.source?.config, built, schedule.presenceEntities === null);
     let warning: string | undefined;
     const ok = await this._act(async () => {
       warning = await saveAutomation(this.hass!, config, () => this.hass);
@@ -410,8 +461,13 @@ export class DcSchedulesSection extends SectionBase {
           { value: "wait" as Presence, label: this.t("presence_wait") },
         ],
         d.presence,
-        (presence) => this._patch({ presence }),
+        // Condition modifiée dans HA : gardée dans son mode, zone Maison dans un autre.
+        (presence) => {
+          const patch = presencePatch(d, presence, draft.source?.simple);
+          if (patch) this._patch(patch);
+        },
       )}
+      ${d.presence !== "any" ? this._renderPresenceBasis(d) : nothing}
       ${d.presence === "wait"
         ? html`<label class="check">
             ${this.t("wait_up_to")}
@@ -454,5 +510,35 @@ export class DcSchedulesSection extends SectionBase {
     </div>`;
   }
 
-  static styles = sectionStyles;
+  static styles = [
+    sectionStyles,
+    css`
+      .presence {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .presence .now {
+        font-style: italic;
+      }
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        padding: 2px 2px 2px 10px;
+        border-radius: 16px;
+        font-size: 13px;
+        background: rgba(3, 169, 244, 0.14);
+        background: color-mix(in srgb, var(--primary-color) 14%, transparent);
+      }
+      .presence select {
+        max-width: 100%;
+      }
+    `,
+  ];
 }

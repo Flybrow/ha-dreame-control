@@ -87,7 +87,8 @@ Configurable dans l'éditeur visuel :
   le nettoyage et pulse pendant la charge ; état et batterie.
 - **Agenda** : prochain nettoyage programmé et dernier nettoyage.
 - **Entretien** : « tout va bien », ou les alertes en cours (erreur du robot,
-  consommables sous le seuil choisi).
+  consommables sous le seuil choisi, station : réservoir d'eau vide ou absent,
+  réservoir d'eau sale plein, sac à vérifier, détergent bas).
 - **Progression** du nettoyage en cours : surface, durée, pourcentage,
   surface restante estimée, **pièces terminées cochées ✓** et pièce en cours
   signalée.
@@ -109,8 +110,9 @@ Configurable dans l'éditeur visuel :
 
 ### Réglages du nettoyage
 Les réglages courants sont accessibles directement sous les commandes, selon
-le modèle : aspiration, CleanGenius, mode, eau, humidité de la serpillière,
-trajet. Tous les autres sont dans l'onglet Réglages.
+le modèle : aspiration, CleanGenius et son mode, mode, eau, humidité de la
+serpillière, trajet, type de lavage. Tous les autres sont dans l'onglet
+Réglages.
 
 ### Raccourcis
 Les raccourcis créés dans l'appli Dreame : **lancer**, **renommer**,
@@ -118,8 +120,8 @@ Les raccourcis créés dans l'appli Dreame : **lancer**, **renommer**,
 
 ### Télécommande
 Pilotage manuel : maintenez et faites glisser le bouton (haut / bas pour
-avancer / reculer, gauche / droite pour tourner), ou utilisez les **flèches du
-clavier**. Relâchez pour arrêter.
+avancer / reculer, gauche / droite pour tourner), ou utilisez le **clavier** :
+flèches, ou Z Q S D (W A S D en QWERTY). Relâchez pour arrêter.
 
 ## 4. La carte en direct
 
@@ -184,7 +186,8 @@ qu'elle le remplace.
 - **Type de pièce** (cuisine, chambre…), **type de sol** (parquet, carrelage)
   et **sens des lames**.
 - **Réglages par pièce** (selon le modèle) : aspiration, eau, passages, mode,
-  trajet ; pour la serpillière : humidité, trajet, pression et température.
+  trajet ; pour la serpillière : humidité, trajet, pression, température et
+  type de serpillière (modèles qui changent de serpillière seuls).
   Ils demandent d'activer le **nettoyage personnalisé**, proposé au même
   endroit, comme le choix de la carte active.
 - **Ordre de nettoyage** : « Définir l'ordre », puis touchez les pièces dans
@@ -220,6 +223,13 @@ pilotent ce robot (« personnalisée », à modifier dans Home Assistant).
 - **Passages** (pièces et zones) et **aspiration**.
 - **Présence** : toujours, **annuler si quelqu'un est là**, ou **attendre que
   la maison soit vide** (pendant au plus X heures).
+  - Par défaut, basée sur la **zone Maison** de Home Assistant : les personnes
+    (entités « personne ») à la maison, d'après leurs appareils suivis.
+  - **Entités au choix** : personnes, traceurs, capteurs de présence,
+    d'occupation ou de mouvement. La maison est vide quand aucune n'indique une
+    présence ; une entité indisponible compte comme une présence.
+  - L'éditeur explique la règle et montre ce qui détecte une présence en ce
+    moment. Une condition modifiée dans Home Assistant est conservée.
 - **Pas deux fois par jour** : ne pas refaire si déjà nettoyé aujourd'hui.
 - **Activer / désactiver**, **lancer maintenant**, **modifier**, **supprimer**.
 - **Ouvrir dans l'éditeur de Home Assistant** pour ajouter d'autres
@@ -262,6 +272,10 @@ Rappel des phrases reconnues (voir [Assist](#12-commandes-vocales-assist)).
 ### Sauvegarde
 Export et import dans un fichier (voir [Sauvegarde](#13-sauvegarde-dans-un-fichier)).
 
+### Appareil
+Fiche en lecture seule : modèle, micrologiciel, réseau Wi-Fi, **signal Wi-Fi**
+(en dBm, avec sa qualité), adresse IP, fuseau horaire, langue de la voix.
+
 ### Bascule depuis Dreame Vacuum
 Assistant de remplacement (voir [Bascule](#14-bascule-depuis-dreame-vacuum)).
 
@@ -289,7 +303,9 @@ Assistant de remplacement (voir [Bascule](#14-bascule-depuis-dreame-vacuum)).
   état sans l'origine, seuls les administrateurs la voient (Home Assistant
   leur réserve le journal des actions) ; sinon elle est omise.
 - **Pauses** et **erreurs** rencontrées, traduites, avec leur explication.
-- **Motif donné par le robot** (modèles qui le signalent).
+- **Motif donné par le robot**, **mode de nettoyage** (personnalisé,
+  CleanGenius…) et **pièces non atteintes** avec leur motif (porte fermée,
+  passage trop bas…), sur les modèles qui le signalent.
 - **Départs annulés** tout de suite (0 min, 0 m²) repliés derrière un bouton.
 - Touchez un nettoyage pour voir **sa carte et son trajet** ; « Direct » revient
   à la carte en direct.

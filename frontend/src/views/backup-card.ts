@@ -206,7 +206,9 @@ export class DcBackupCard extends LitElement {
           continue;
         }
         const built = buildConfig(step.schedule, targets, step.id, defaultScheduleName(scheduleRobotName(this.device, this._t("robot_name")), step.schedule.time));
-        const config = mergeConfig(step.current?.config, built);
+        // Import : la présence du fichier n'est pas un choix fait dans l'éditeur ; une condition
+        // modifiée dans HA n'est remplacée que si elle est l'une des nôtres (comportement par défaut).
+        const config = mergeConfig(step.current?.config, built, step.schedule.presenceEntities === null ? true : undefined);
         const warning = await saveAutomation(this.hass, config, () => this.hass);
         if (warning) warnings.push(warning);
         done++;

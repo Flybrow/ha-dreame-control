@@ -22,6 +22,28 @@ const RELOAD_DELAY = 10_000;
 /** `logbook/get_action_calls` répond (HA récent) ; faux après un « unknown_command ». */
 let actionCallsAvailable = true;
 
+/** Motifs des pièces non atteintes (ObstacleReason de l'intégration). */
+const BLOCK_REASONS: Record<string, StringKey> = {
+  blocked_by_virtual_wall: "block_virtual_wall",
+  blocked_by_door: "block_door",
+  blocked_by_threshold: "block_threshold",
+  blocked_by_obstacle: "block_obstacle",
+  blocked_by_carpet: "block_carpet",
+  blocked_by_detected_carpet: "block_carpet",
+  blocked_by_hidden_obstacle: "block_obstacle",
+  blocked_by_dynamic_obstacle: "block_obstacle",
+  passage_too_low: "block_low_passage",
+  step_too_low: "block_step",
+  failed_to_cross_threshold: "block_threshold",
+};
+
+/** Modes de nettoyage autres que celui par défaut (CleanupMethod de l'intégration). */
+const METHODS: Record<string, StringKey> = {
+  customized_cleaning: "method_customized",
+  cleangenius: "method_cleangenius",
+  water_stain_cleaning: "method_water_stain",
+};
+
 const STATUS_KEYS: Record<string, StringKey> = {
   cleaning: "hist_cleaning",
   room_cleaning: "hist_room_cleaning",
@@ -223,10 +245,17 @@ export class DcHistorySection extends SectionBase {
       parts.push(who ? this.t("hist_stopped_by", { who }) : this.t("hist_stopped_robot"));
     }
     if (d?.pauses) parts.push(d.pauses === 1 ? this.t("hist_pauses_one") : this.t("hist_pauses", { count: d.pauses }));
+    if (e.method) parts.unshift(METHODS[e.method] ? this.t(METHODS[e.method]) : e.method.replace(/_/g, " "));
     const open = this._selected === e.timestamp;
     const errors = (d?.errors ?? []).map((name) => this._errorText(name));
-    if (!parts.length && !errors.length && !e.reason) return nothing;
+    const blocked = (e.blocked ?? []).map((b) => {
+      const name = this.model?.rooms.find((r) => r.id === b.room)?.name || this.t("room_n", { n: b.room });
+      const why = BLOCK_REASONS[b.reason];
+      return why ? `${name} (${this.t(why)})` : name;
+    });
+    if (!parts.length && !errors.length && !e.reason && !blocked.length) return nothing;
     return html`${parts.length ? html`<div class="sub detail">${parts.join(" · ")}</div>` : nothing}
+      ${blocked.length ? html`<div class="sub warn-text">${this.t("hist_blocked", { rooms: blocked.join(", ") })}</div>` : nothing}
       ${e.reason ? html`<div class="sub warn-text">${this.t("hist_reason", { reason: e.reason })}</div>` : nothing}
       ${errors.map(
         (err) => html`<div class="sub warn-text">${this.t("hist_error", { error: err.title })}</div>

@@ -91,3 +91,56 @@ def test_map_edits_do_not_bypass_the_server_guards():
         "vacuum_discard_temporary_map",
     }
     assert not used & bypass, sorted(used & bypass)
+
+
+# Listes de choix lues par l'interface (clé = suffixe de unique_id) : une clé inconnue de
+# l'intégration fait disparaître le réglage sans aucune erreur (il n'est jamais trouvé).
+DESCRIPTION = re.compile(r"DreameVacuumSelectEntityDescription\(")
+KEY_LITERAL = re.compile(r'\bkey="([a-z0-9_]+)"')
+KEY_FROM_ENUM = re.compile(r"\bkey=\w+\.([A-Z0-9_]+)\.name\.lower\(\)")
+PROPERTY_KEY = re.compile(r"\b(?:property_key|action_key)=\w+\.([A-Z0-9_]+)")
+
+
+def _description_keys(block: str) -> set[str]:
+    keys = set()
+    for chunk in DESCRIPTION.split(block)[1:]:
+        if m := KEY_LITERAL.search(chunk):
+            keys.add(m.group(1))
+        elif m := KEY_FROM_ENUM.search(chunk):
+            keys.add(m.group(1).lower())
+        elif m := PROPERTY_KEY.search(chunk):
+            keys.add(m.group(1).lower())
+    return keys
+
+
+def select_keys() -> tuple[set[str], set[str]]:
+    """Clés des listes de choix de l'appareil, puis de celles de chaque pièce (room_N_<clé>)."""
+    text = (INTEGRATION / "select.py").read_text(encoding="utf-8")
+    start, rooms = text.index("\nSELECTS:"), text.index("\nSEGMENT_SELECTS:")
+    end = text.index("\n)\n", rooms)
+    return _description_keys(text[start:rooms]), _description_keys(text[rooms:end])
+
+
+def _ui_list(path: str, name: str) -> list[str]:
+    text = (FRONTEND / path).read_text(encoding="utf-8")
+    m = re.search(rf"const {name}\s*=\s*\[([^\]]*)\]", text)
+    assert m, f"{name} introuvable dans {path}"
+    return re.findall(r'"([a-z0-9_]+)"', m.group(1))
+
+
+def test_select_keys_parsed():
+    device, rooms = select_keys()
+    assert {"suction_level", "cleangenius", "mopping_type", "selected_map"} <= device
+    assert {"suction_level", "order", "name", "mop_type"} <= rooms
+
+
+def test_quick_settings_are_integration_selects():
+    device, _ = select_keys()
+    missing = set(_ui_list("views/clean-section.ts", "QUICK_SELECTS")) - device
+    assert not missing, f"réglages rapides inconnus de l'intégration : {sorted(missing)}"
+
+
+def test_room_settings_are_integration_selects():
+    _, rooms = select_keys()
+    missing = set(_ui_list("views/editor-section.ts", "ROOM_SELECTS")) - rooms
+    assert not missing, f"réglages de pièce inconnus de l'intégration : {sorted(missing)}"

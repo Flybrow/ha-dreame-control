@@ -7,6 +7,7 @@
 
 import { DOMAIN, isAdmin, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
+import { awayTemplate, cleanEntities, entitiesOfCondition, entitiesOfTemplate, replacePresenceCondition, ZONE_AWAY_TEMPLATE } from "./presence-rules";
 
 const LABEL_NAME = "Dreame Control";
 
@@ -82,6 +83,11 @@ export interface SimpleSchedule {
   repeats: number;
   suction: string | null;
   presence: Presence;
+  /**
+   * Base de « maison vide » : [] = zone Maison de HA (personnes à la maison), sinon les
+   * entités choisies ; null = condition modifiée dans Home Assistant (conservée telle quelle).
+   */
+  presenceEntities: string[] | null;
   waitHours: number;
   notToday: boolean;
   /** Carte des pièces / zones choisies : la programmation ne part que si elle est sélectionnée. */
@@ -109,10 +115,22 @@ export const newSchedule = (): SimpleSchedule => ({
   repeats: 1,
   suction: null,
   presence: "any",
+  presenceEntities: [],
   waitHours: 2,
   notToday: false,
   mapId: null,
 });
+
+/**
+ * Changement du mode de présence dans l'éditeur. Une condition modifiée dans HA
+ * (presenceEntities null) reste telle quelle tant que le mode est le sien : un autre mode
+ * passe à la zone Maison, revenir au mode d'origine la retrouve. Même mode : rien ne change.
+ */
+export const presencePatch = (current: SimpleSchedule, presence: Presence, original?: SimpleSchedule): Partial<SimpleSchedule> | undefined => {
+  if (presence === current.presence) return undefined;
+  if (original?.presenceEntities === null && original.presence === presence) return { presence, presenceEntities: null };
+  return { presence, presenceEntities: current.presenceEntities ?? [] };
+};
 
 // --- Génération -----------------------------------------------------------------
 
@@ -132,12 +150,10 @@ export const targetsOf = (device: DeviceInfo, vacuum: string): Targets => ({
 export const isValidTime = (time: string) => /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(time);
 
 /**
- * « Attendre que la maison soit vide » : présence inconnue (zone.home « unknown ») = on ne
- * démarre pas, comme la condition « seulement si personne » (numeric_state, fausse si inconnue).
+ * « Attendre que la maison soit vide » (zone Maison) : présence inconnue (zone.home « unknown »)
+ * = on ne démarre pas, comme la condition « seulement si personne » (numeric_state, fausse si inconnue).
  */
-export const WAIT_AWAY_TEMPLATE = "{{ states('zone.home') | int(-1) == 0 }}";
-/** Gabarit des versions précédentes (présence inconnue = maison vide) : remplacé au réenregistrement. */
-const OLD_WAIT_AWAY_TEMPLATE = "{{ states('zone.home') | int(0) == 0 }}";
+export const WAIT_AWAY_TEMPLATE = ZONE_AWAY_TEMPLATE;
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -150,8 +166,13 @@ export const buildConfig = (s: SimpleSchedule, t: Targets, id: string, fallbackN
   if (s.days.length && s.days.length < 7) trigger.weekday = [...s.days].sort().map((d) => WEEKDAYS[d]);
 
   const conditions: Record<string, unknown>[] = [];
+  const presenceEntities = cleanEntities(s.presenceEntities ?? []);
   if (s.presence === "skip") {
-    conditions.push({ alias: "dc:away", condition: "numeric_state", entity_id: "zone.home", below: 1 });
+    conditions.push(
+      presenceEntities.length
+        ? { alias: "dc:away", condition: "template", value_template: awayTemplate(presenceEntities) }
+        : { alias: "dc:away", condition: "numeric_state", entity_id: "zone.home", below: 1 },
+    );
   }
   if (s.notToday && t.history) {
     conditions.push({
@@ -174,7 +195,7 @@ export const buildConfig = (s: SimpleSchedule, t: Targets, id: string, fallbackN
   if (s.presence === "wait") {
     actions.push({
       alias: "dc:wait_away",
-      wait_template: WAIT_AWAY_TEMPLATE,
+      wait_template: awayTemplate(presenceEntities),
       timeout: `${pad(s.waitHours)}:00:00`,
       continue_on_timeout: false,
     });
@@ -208,7 +229,15 @@ export const buildConfig = (s: SimpleSchedule, t: Targets, id: string, fallbackN
  * Description, mode, identifiants de déclencheur, cibles modifiées dans HA,
  * conditions « dc: » repointées ailleurs… sont conservés.
  */
-export const mergeConfig = (original: Record<string, any> | undefined, built: Record<string, any>): Record<string, any> => {
+export const mergeConfig = (
+  original: Record<string, any> | undefined,
+  built: Record<string, any>,
+  /**
+   * Présence : true = garder l'ancienne (modifiée dans HA, pas rechoisie : presenceEntities null),
+   * false = la régénérer (choix fait dans l'éditeur). Non précisé : seules les nôtres sont régénérées.
+   */
+  keepPresence?: boolean,
+): Record<string, any> => {
   if (!original) return built;
   const byAlias = (list: any[] | undefined) => new Map((list ?? []).filter((x) => x?.alias).map((x) => [x.alias as string, x]));
   const builtTrigger = built.triggers[0];
@@ -218,7 +247,15 @@ export const mergeConfig = (original: Record<string, any> | undefined, built: Re
 
   const oldConditions = byAlias(original.conditions ?? original.condition);
   // La carte suit toujours le dernier enregistrement (pièces choisies sur la carte actuelle).
-  const conditions = built.conditions.map((c: any) => (c.alias === "dc:map" ? c : (oldConditions.get(c.alias) ?? c)));
+  // Présence : régénérée (zone Maison ou entités choisies), sauf si elle a été modifiée dans
+  // Home Assistant et pas rechoisie ici ; « désactivée » dans HA reste désactivée.
+  const conditions = built.conditions.map((c: any) => {
+    const old = oldConditions.get(c.alias);
+    if (c.alias === "dc:map" || !old) return c;
+    const ours = keepPresence === undefined ? entitiesOfCondition(old) !== null : !keepPresence;
+    if (c.alias === "dc:away" && ours) return replacePresenceCondition(old, c);
+    return old;
+  });
 
   const oldActions = byAlias(original.actions ?? original.action);
   const actions = built.actions.map((a: any) => {
@@ -226,8 +263,10 @@ export const mergeConfig = (original: Record<string, any> | undefined, built: Re
     if (!o) return a;
     switch (a.alias) {
       case "dc:wait_away":
-        // Ancien gabarit remplacé ; un gabarit modifié dans HA est gardé.
-        return { ...o, timeout: a.timeout, ...(o.wait_template === OLD_WAIT_AWAY_TEMPLATE ? { wait_template: a.wait_template } : {}) };
+        // Gabarit régénéré (zone Maison ou entités choisies), sauf s'il a été modifié dans HA et
+        // pas rechoisi ici.
+        const replace = keepPresence === undefined ? entitiesOfTemplate(o.wait_template) !== null : !keepPresence;
+        return { ...o, timeout: a.timeout, ...(replace ? { wait_template: a.wait_template } : {}) };
       case "dc:suction":
         return { ...o, data: { ...o.data, option: a.data.option } };
       case "dc:clean": {
@@ -289,7 +328,10 @@ export const parseConfig = (config: Record<string, any>): SimpleSchedule | undef
   if (s.days.includes(-1)) return undefined;
 
   for (const c of conditions) {
-    if (c.alias === "dc:away") s.presence = "skip";
+    if (c.alias === "dc:away") {
+      s.presence = "skip";
+      s.presenceEntities = entitiesOfCondition(c);
+    }
     else if (c.alias === "dc:not_today") s.notToday = true;
     else if (c.alias === "dc:map") {
       const match = /==\s*(\d+)/.exec(String(c.value_template ?? ""));
@@ -301,6 +343,7 @@ export const parseConfig = (config: Record<string, any>): SimpleSchedule | undef
   for (const a of actions) {
     if (a.alias === "dc:wait_away") {
       s.presence = "wait";
+      s.presenceEntities = entitiesOfTemplate(a.wait_template);
       const hours = timeoutHours(a.timeout);
       // Durée que l'éditeur simple ne sait pas représenter (1 h 30…) : modifiable dans HA seulement,
       // sinon un nouvel enregistrement l'écraserait.

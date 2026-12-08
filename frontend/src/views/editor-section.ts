@@ -68,6 +68,23 @@ const FURNITURE_TYPES: Array<{ type: number; label: StringKey; w: number; h: num
 type RoomAction = "rename" | "split" | "merge" | undefined;
 
 /** Délai pendant lequel on attend que la carte reflète un enregistrement (ms). */
+/**
+ * Réglages par pièce : listes de choix room_N_<clé> de l'intégration, affichées si le
+ * modèle les a. Clés vérifiées par tests/test_contract.py.
+ */
+const ROOM_SELECTS = [
+  "suction_level",
+  "water_volume",
+  "mop_pad_humidity",
+  "cleaning_times",
+  "cleaning_mode",
+  "cleaning_route",
+  "custom_mopping_route",
+  "mop_pressure",
+  "mop_temperature",
+  "mop_type",
+  "order",
+];
 const SYNC_TIMEOUT = 20000;
 const NO_SHAPES: Shape[] = [];
 
@@ -627,19 +644,7 @@ export class DcEditorSection extends SectionBase {
   /** Réglages propres à une pièce (mode personnalisé de l'appareil). */
   private _renderRoomSettings(room: number) {
     // Réglages présents selon le modèle (serpillière, lavage…) : affichés seulement s'ils existent.
-    const keys = [
-      "suction_level",
-      "water_volume",
-      "mop_pad_humidity",
-      "cleaning_times",
-      "cleaning_mode",
-      "cleaning_route",
-      "custom_mopping_route",
-      "mop_pressure",
-      "mop_temperature",
-      "order",
-    ];
-    const controls = keys.map((k) => this._control("select", `room_${room}_${k}`)).filter((c) => c !== nothing);
+    const controls = ROOM_SELECTS.map((k) => this._control("select", `room_${room}_${k}`)).filter((c) => c !== nothing);
     return html`
       ${this._renderRoomExtras(room)}
       <div class="row-label group">${this.t("room_settings")}</div>

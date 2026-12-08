@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Schedule presence explained and configurable**: the Schedules editor shows what "home empty" is based on (by default Home Assistant's Home zone, i.e. the people at home) and what detects a presence right now. You can base it on the entities of your choice: people, trackers, presence, occupancy or motion sensors (an unavailable entity counts as a presence). A condition changed in Home Assistant is still kept.
+- **Device card** (Settings): model, firmware, Wi-Fi network and signal, IP address, time zone, voice language.
+- **Station alerts** in the Care card: clean water tank empty or missing, dirty water tank full, dust bag to check, detergent low (models with a station).
+- **History**: cleaning mode (customised, CleanGenius…) and the rooms the robot could not reach, with the reason (closed door, passage too low…), on models that report them.
+- **Remote control**: also with the keyboard's W A S D (Z Q S D on AZERTY).
+- **Per-room settings**: mop type, for models that change mops by themselves.
+- **Fix — quick cleaning settings**: the mopping type never showed below the commands (wrong name); the CleanGenius mode is added. A test now checks that every setting read by the interface exists in the integration.
+
 ## 1.4.0 — 2026-12-08
 
 - **Cleaning order**: in Map & zones › Rooms, "Set the order" lets you tap the rooms in the order you want, on the map or in the list; the numbers show on the map as you go. Rooms you skip follow in their current order. Sent through the same protected command as the other room settings (robot reachable, one change at a time, floor checked).

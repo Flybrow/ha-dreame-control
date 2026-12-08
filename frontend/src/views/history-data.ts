@@ -14,7 +14,33 @@ export interface HistoryEntry {
   completed: boolean | undefined;
   /** Motif d'interruption donné par le robot (certains modèles seulement). */
   reason?: string;
+  /** Pièces que le robot n'a pas pu atteindre, avec le motif (clé : blocked_by_door…). */
+  blocked?: Array<{ room: number; reason: string }>;
+  /** Mode de nettoyage s'il n'est pas celui par défaut (clé : customized_cleaning, cleangenius…). */
+  method?: string;
 }
+
+/** Texte de l'intégration (« Blocked by door ») en clé (« blocked_by_door »). */
+const keyOf = (text: string): string => text.trim().toLowerCase().replace(/[\s-]+/g, "_");
+
+/** Modes sans intérêt à afficher : celui par défaut et l'inconnu. */
+const PLAIN_METHODS = new Set(["default_mode", "other"]);
+
+const blockedOf = (value: unknown): Array<{ room: number; reason: string }> | undefined => {
+  if (!value || typeof value !== "object") return undefined;
+  const list = Object.entries(value as Record<string, unknown>)
+    .map(([room, reason]) => ({ room: Number(room), reason: typeof reason === "string" ? keyOf(reason) : "" }))
+    .filter((b) => Number.isInteger(b.room) && b.room > 0);
+  return list.length ? list : undefined;
+};
+
+const methodOf = (value: unknown): string | undefined => {
+  const key = typeof value === "string" ? keyOf(value) : "";
+  return key && !PLAIN_METHODS.has(key) ? key : undefined;
+};
+
+const optional = <K extends string, V>(key: K, value: V | undefined): Partial<Record<K, V>> =>
+  value === undefined ? {} : ({ [key]: value } as Record<K, V>);
 
 export const historyEntries = (hass: HomeAssistant | undefined, device: DeviceInfo | undefined): HistoryEntry[] => {
   const id = device?.entities.sensor?.cleaning_history;
@@ -29,6 +55,8 @@ export const historyEntries = (hass: HomeAssistant | undefined, device: DeviceIn
       status: String(v.status ?? ""),
       completed: typeof v.completed === "boolean" ? v.completed : undefined,
       ...(typeof v.interrupt_reason === "string" && v.interrupt_reason ? { reason: v.interrupt_reason } : {}),
+      ...optional("blocked", blockedOf(v.blocked_rooms)),
+      ...optional("method", methodOf(v.cleanup_method)),
     }));
 };
 

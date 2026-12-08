@@ -17,6 +17,27 @@ const MAX_ROTATION = 120;
 const REPEAT_MS = 400;
 const RADIUS = 70;
 
+const ARROWS: Record<string, { x: number; y: number }> = {
+  ArrowUp: { x: 0, y: -RADIUS },
+  ArrowDown: { x: 0, y: RADIUS },
+  ArrowLeft: { x: -RADIUS, y: 0 },
+  ArrowRight: { x: RADIUS, y: 0 },
+};
+/** Touches W A S D par leur position (Z Q S D sur un clavier AZERTY). */
+const LETTERS: Record<string, { x: number; y: number }> = {
+  KeyW: ARROWS.ArrowUp,
+  KeyS: ARROWS.ArrowDown,
+  KeyA: ARROWS.ArrowLeft,
+  KeyD: ARROWS.ArrowRight,
+};
+
+/** Direction d'une touche du clavier (flèches, ou W A S D / Z Q S D). */
+export const keyDirection = (ev: Pick<KeyboardEvent, "key" | "code">) => ARROWS[ev.key] ?? LETTERS[ev.code];
+
+/** Touche qui démarre le pilotage : pas pendant un raccourci (Ctrl, Alt…). Le relâchement, lui, arrête toujours. */
+export const remoteDirection = (ev: Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "altKey" | "metaKey">) =>
+  ev.ctrlKey || ev.altKey || ev.metaKey ? undefined : keyDirection(ev);
+
 @customElement("dc-remote")
 export class DcRemote extends LitElement {
   @property({ attribute: false }) hass?: HomeAssistant;
@@ -83,15 +104,8 @@ export class DcRemote extends LitElement {
     this._timer = window.setInterval(() => this._command(), REPEAT_MS);
   }
 
-  private static readonly KEYS: Record<string, { x: number; y: number }> = {
-    ArrowUp: { x: 0, y: -RADIUS },
-    ArrowDown: { x: 0, y: RADIUS },
-    ArrowLeft: { x: -RADIUS, y: 0 },
-    ArrowRight: { x: RADIUS, y: 0 },
-  };
-
   private _keyDown(ev: KeyboardEvent): void {
-    const dir = DcRemote.KEYS[ev.key];
+    const dir = remoteDirection(ev);
     if (!dir) return;
     ev.preventDefault();
     this._knob = dir;
@@ -99,7 +113,7 @@ export class DcRemote extends LitElement {
   }
 
   private _keyUp(ev: KeyboardEvent): void {
-    if (DcRemote.KEYS[ev.key]) this._stop();
+    if (keyDirection(ev)) this._stop();
   }
 
   private _down(ev: PointerEvent): void {

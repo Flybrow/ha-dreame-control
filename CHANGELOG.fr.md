@@ -1,5 +1,15 @@
 # Journal des modifications
 
+## Non publié
+
+- **Présence des programmations expliquée et au choix** : l'éditeur du Planning indique sur quoi se base « maison vide » (par défaut la zone Maison de Home Assistant, c'est-à-dire les personnes à la maison) et ce qui détecte une présence en ce moment. Vous pouvez la baser sur les entités de votre choix : personnes, traceurs, capteurs de présence, d'occupation ou de mouvement (une entité indisponible compte comme une présence). Une condition modifiée dans Home Assistant reste conservée.
+- **Fiche Appareil** (Réglages) : modèle, micrologiciel, réseau et signal Wi-Fi, adresse IP, fuseau horaire, langue de la voix.
+- **Alertes de la station** dans la carte Entretien : réservoir d'eau propre vide ou absent, réservoir d'eau sale plein, sac à poussière à vérifier, détergent bas (modèles équipés).
+- **Historique** : mode de nettoyage (personnalisé, CleanGenius…) et pièces que le robot n'a pas pu atteindre, avec le motif (porte fermée, passage trop bas…), sur les modèles qui le signalent.
+- **Télécommande** : aussi au clavier avec Z Q S D (W A S D en QWERTY).
+- **Réglages par pièce** : type de serpillière, pour les modèles qui en changent seuls.
+- **Correction — réglages rapides du nettoyage** : le type de lavage n'apparaissait jamais sous les commandes (nom erroné) ; le mode CleanGenius y est ajouté. Un test vérifie désormais que chaque réglage lu par l'interface existe dans l'intégration.
+
 ## 1.4.0 — 2026-12-08
 
 - **Ordre de nettoyage** : dans Carte & zones › Pièces, « Définir l'ordre » permet de toucher les pièces dans l'ordre voulu, sur la carte ou dans la liste ; les numéros s'affichent sur la carte au fur et à mesure. Les pièces non touchées suivent, dans leur ordre actuel. Envoi par la même commande protégée que les autres réglages de pièces (robot joignable, une modification à la fois, étage vérifié).

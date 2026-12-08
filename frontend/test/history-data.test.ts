@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import { dayKey, formatMinutes, previousDay } from "../src/views/format";
-import { groupByDay, isCancelled, recentSummary, type HistoryEntry } from "../src/views/history-data";
+import { groupByDay, historyEntries, isCancelled, recentSummary, type HistoryEntry } from "../src/views/history-data";
 import type { HomeAssistant } from "../src/ha-types";
 
 const entry = (timestamp: number, duration: string, area: string, completed?: boolean): HistoryEntry => ({
@@ -79,5 +79,37 @@ describe("formatMinutes", () => {
     expect(formatMinutes(45)).toBe("45 min");
     expect(formatMinutes(125)).toBe("2 h 05");
     expect(formatMinutes(60)).toBe("1 h 00");
+  });
+});
+
+describe("historyEntries: rooms not reached and cleaning mode", () => {
+  const hassWith = (attrs: Record<string, unknown>) =>
+    ({ states: { "sensor.history": { entity_id: "sensor.history", state: "", attributes: attrs } } }) as unknown as HomeAssistant;
+  const device = { entry_id: "e", name: "R", model: null, firmware: null, entities: { sensor: { cleaning_history: "sensor.history" } } };
+
+  it("reads the blocked rooms with their reason and a non-default mode", () => {
+    const [e] = historyEntries(
+      hassWith({
+        "12-08 10:00": {
+          timestamp: 1,
+          cleaning_time: "20 min",
+          cleaned_area: "15 m²",
+          blocked_rooms: { "3": "Blocked by door", "5": "Passage too low", x: "Blocked by carpet" },
+          cleanup_method: "Customized cleaning",
+        },
+      }),
+      device,
+    );
+    expect(e.blocked).toEqual([
+      { room: 3, reason: "blocked_by_door" },
+      { room: 5, reason: "passage_too_low" },
+    ]);
+    expect(e.method).toBe("customized_cleaning");
+  });
+
+  it("leaves both out when the robot does not report them or uses the default mode", () => {
+    const [e] = historyEntries(hassWith({ a: { timestamp: 1, cleanup_method: "Default mode", blocked_rooms: {} } }), device);
+    expect("blocked" in e).toBe(false);
+    expect("method" in e).toBe(false);
   });
 });

@@ -19,6 +19,8 @@ type Mode = "all" | "rooms" | "zone" | "point";
 /** Nombre maximal de zones d'un nettoyage, comme dans l'appli. */
 export const MAX_ZONES = 5;
 export const DEFAULT_ZONE_SIZE = 1500;
+/** Réglages rapides : listes de choix de l'intégration (affichées si le robot les a). Clés vérifiées par tests/test_contract.py. */
+const QUICK_SELECTS = ["cleangenius", "cleangenius_mode", "cleaning_mode", "water_volume", "mop_pad_humidity", "cleaning_route", "mopping_type"];
 
 @customElement("dc-clean-section")
 export class DcCleanSection extends SectionBase {
@@ -147,8 +149,7 @@ export class DcCleanSection extends SectionBase {
 
   /** Modes rapides proposés par le robot (n'apparaissent que s'il les gère). */
   private _renderModes() {
-    const keys = ["cleangenius", "cleaning_mode", "water_volume", "wetness_level", "mop_pad_humidity", "cleaning_route", "mopping_mode"];
-    return keys.map((key) => {
+    return QUICK_SELECTS.map((key) => {
       const sel = this.entity("select", key);
       if (!isUsable(sel)) return nothing;
       const options: string[] = sel.attributes.options;

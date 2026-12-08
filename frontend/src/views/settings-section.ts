@@ -9,6 +9,7 @@ import type { StringKey } from "../i18n";
 import { entityLabel, isUsable, renderEntityControl } from "./entity-controls";
 import { SectionBase } from "./section";
 import { sectionStyles } from "./styles";
+import { renderDeviceInfo } from "./device-info";
 import "./migration-card";
 import "./backup-card";
 import "./notifications-card";
@@ -97,6 +98,7 @@ export class DcSettingsSection extends SectionBase {
           </div>
         `,
       )}
+      ${query ? nothing : renderDeviceInfo(device, this.vacuum, (key) => this.t(key))}
       ${isAdmin(hass)
         ? html`<div class="block"><dc-notifications-card ?console=${this.hasAttribute("console")} .hass=${hass} .device=${device}></dc-notifications-card></div>
             <div class="block"><dc-backup-card ?console=${this.hasAttribute("console")} .hass=${hass} .device=${device} .model=${this.model}></dc-backup-card></div>`

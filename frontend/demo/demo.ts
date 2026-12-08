@@ -50,7 +50,16 @@ const HISTORY_ROWS: Array<[number, number, number, string, boolean]> = [
 const history = Object.fromEntries(
   HISTORY_ROWS.map(([d, time, area, status, completed], i) => [
     `entry ${i}`,
-    { timestamp: NOW_S - d * 86400, cleaning_time: `${time} min`, cleaned_area: `${area} m²`, status, completed },
+    {
+      timestamp: NOW_S - d * 86400,
+      cleaning_time: `${time} min`,
+      cleaned_area: `${area} m²`,
+      status,
+      completed,
+      // Modèles récents : pièce non atteinte (porte fermée) et mode de nettoyage.
+      ...(i === 2 ? { blocked_rooms: { "4": "Blocked by door" } } : {}),
+      ...(i === 0 ? { cleanup_method: "Customized cleaning" } : {}),
+    },
   ]),
 );
 
@@ -78,6 +87,10 @@ const states: Record<string, HassEntity> = Object.fromEntries(
       cleaning_time: 14,
       rooms: { [tr("Carte 1", "Map 1")]: ROOMS.map((r) => ({ id: r.id, name: roomName(r, lang) })) },
       water_volume: "medium",
+      firmware_version: "4.3.9_1453",
+      ap: { ssid: tr("Maison", "Home"), ip: "192.168.1.42", rssi: -54 },
+      timezone: "Europe/Paris",
+      voice_packet_id: tr("FR", "EN"),
     }),
     ent("select.robot_suction_level", "standard", { options: ["quiet", "standard", "strong", "turbo"], name: tr("Aspiration", "Suction") }),
     ent("select.robot_auto_empty_frequency", "1x", { options: ["1x", "2x", "3x"], name: tr("Fréquence de vidage automatique", "Auto-empty frequency") }),
@@ -122,7 +135,7 @@ for (const id of Object.keys(states)) {
   (entities[platform] ??= {})[key] = id;
 }
 
-const device = { entry_id: "demo", name: "Robot", model: "demo", firmware: "1", entities, device_ids: ["demo-device"] };
+const device = { entry_id: "demo", name: "Robot", model: "dreame.vacuum.demo", firmware: "4.3.9_1453", entities, device_ids: ["demo-device"] };
 
 // Automatisations d'exemple : trois générées par le Planning, une personnalisée.
 const targets = { vacuum: "vacuum.robot", suction: "select.robot_suction_level", history: "sensor.robot_cleaning_history" };

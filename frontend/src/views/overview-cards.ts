@@ -13,6 +13,7 @@ import { formatDateTime, WEAR_THRESHOLD } from "./format";
 import { historyEntries } from "./history-data";
 import type { CleaningProgress } from "./progress";
 import "./robot-ring";
+import { stationAlerts } from "./station-rules";
 import type { Section } from "./sections";
 
 /** Rafraîchissement de la prochaine programmation (ms). */
@@ -369,12 +370,20 @@ export class DcCareCard extends LitElement {
     }
   }
 
-  private _alerts(): Array<{ text: string; error: boolean }> {
+  private _alerts(): Array<{ text: string; error: boolean; section?: Section }> {
     const sensors = this.device?.entities.sensor ?? {};
-    const alerts: Array<{ text: string; error: boolean }> = [];
+    const alerts: Array<{ text: string; error: boolean; section?: Section }> = [];
     const error = sensors.error ? this.hass?.states[sensors.error] : undefined;
     if (error && !["no_error", "unavailable", "unknown"].includes(error.state)) {
       alerts.push({ text: this.hass?.formatEntityState?.(error) ?? error.state, error: true });
+    }
+    // Station : réservoir vide ou plein, sac à vérifier, détergent bas (modèles équipés).
+    const refill = this.device?.entities.switch?.auto_water_refilling;
+    const autoRefill = !!refill && this.hass?.states[refill]?.state === "on";
+    for (const id of stationAlerts(sensors, (entityId) => this.hass?.states[entityId]?.state, autoRefill)) {
+      const s = this.hass!.states[id];
+      const name = String(s.attributes.friendly_name ?? id).replace(`${this.device?.name} `, "");
+      alerts.push({ text: `${name} · ${this.hass?.formatEntityState?.(s) ?? s.state}`, error: false, section: "settings" });
     }
     for (const [key, id] of Object.entries(sensors)) {
       if (!key.endsWith("_left") || key.endsWith("_time_left")) continue;
@@ -394,7 +403,7 @@ export class DcCareCard extends LitElement {
       <h3>${t("section_maintenance")}</h3>
       ${alerts.length
         ? alerts.map(
-            (a) => html`<button class="row" @click=${() => openSection(this, a.error ? "clean" : "maintenance")}>
+            (a) => html`<button class="row" @click=${() => openSection(this, a.section ?? (a.error ? "clean" : "maintenance"))}>
               <span class=${a.error ? "err" : "warn"}>${icon(a.error ? mdiAlertCircle : mdiWrench)}</span>
               <div class="grow value">${a.text}</div>
               ${icon(mdiChevronRight)}

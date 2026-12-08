@@ -84,7 +84,8 @@ Set up in the visual editor:
   cleaning and pulses while charging; state and battery.
 - **Agenda**: next scheduled cleaning and last cleaning.
 - **Care**: "all good", or the current alerts (robot error, consumables
-  below the chosen threshold).
+  below the chosen threshold, station: clean water tank empty or missing,
+  dirty water tank full, dust bag to check, detergent low).
 - **Progress** of the current cleaning: area, time, percentage, estimated
   area left, **finished rooms ticked ✓** and current room marked.
 
@@ -104,8 +105,8 @@ Set up in the visual editor:
 
 ### Cleaning settings
 The everyday settings are right below the commands, depending on the model:
-suction, CleanGenius, mode, water, mop humidity, route. All the others are in
-the Settings tab.
+suction, CleanGenius and its mode, mode, water, mop humidity, route, mopping
+type. All the others are in the Settings tab.
 
 ### Shortcuts
 Shortcuts created in the Dreame app: **start**, **rename**, **delete**
@@ -113,7 +114,8 @@ Shortcuts created in the Dreame app: **start**, **rename**, **delete**
 
 ### Remote control
 Manual driving: hold and drag the button (up / down to move forward / back,
-left / right to turn), or use the **keyboard arrows**. Release to stop.
+left / right to turn), or use the **keyboard**: arrows, or W A S D (Z Q S D on
+AZERTY). Release to stop.
 
 ## 4. The live map
 
@@ -174,7 +176,8 @@ If a cleaning is running, these actions ask to confirm that they replace it.
 - **Room type** (kitchen, bedroom…), **floor type** (wood, tile) and **plank
   direction**.
 - **Per-room settings** (depending on the model): suction, water, passes,
-  mode, route; for mopping: humidity, route, pressure and temperature. They
+  mode, route; for mopping: humidity, route, pressure, temperature and mop
+  type (models that change mops by themselves). They
   need **customised cleaning** turned on, offered in the same place, like the
   choice of the active map.
 - **Cleaning order**: "Set the order", then tap the rooms in the order you
@@ -208,6 +211,13 @@ Home Assistant).
 - **Passes** (rooms and zones) and **suction**.
 - **Presence**: always, **skip if someone is home**, or **wait until the
   house is empty** (for at most X hours).
+  - By default, based on Home Assistant's **Home zone**: the people (person
+    entities) at home, from their tracked devices.
+  - **Entities of your choice**: people, trackers, presence, occupancy or
+    motion sensors. The home is empty when none of them shows a presence; an
+    unavailable entity counts as a presence.
+  - The editor explains the rule and shows what detects a presence right now.
+    A condition changed in Home Assistant is kept.
 - **Not twice a day**: skip if already cleaned today.
 - **Enable / disable**, **run now**, **edit**, **delete**.
 - **Open in the Home Assistant editor** to add more triggers and conditions; an
@@ -247,6 +257,10 @@ Reminder of the recognised sentences (see [Assist](#12-voice-commands-assist)).
 ### Backup
 Export and import to a file (see [Backup](#13-backup-to-a-file)).
 
+### Device
+Read-only card: model, firmware, Wi-Fi network, **Wi-Fi signal** (in dBm, with
+its quality), IP address, time zone, voice language.
+
 ### Switching from Dreame Vacuum
 Replacement assistant (see [Switching](#14-switching-from-dreame-vacuum)).
 
@@ -271,7 +285,9 @@ Replacement assistant (see [Switching](#14-switching-from-dreame-vacuum)).
   without the origin, only administrators see it (Home Assistant restricts the
   action log to them); otherwise it is left out.
 - **Pauses** and **errors** met, translated, with their explanation.
-- **Reason given by the robot** (models that report it).
+- **Reason given by the robot**, **cleaning mode** (customised, CleanGenius…)
+  and **rooms not reached** with their reason (closed door, passage too
+  low…), on models that report them.
 - **Starts cancelled right away** (0 min, 0 m²) folded behind a button.
 - Tap a cleaning to see **its map and path**; "Live" goes back to the live map.
 
