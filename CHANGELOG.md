@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.0 — 2026-12-08
 
 - **Schedule presence explained and configurable**: the Schedules editor shows what "home empty" is based on (by default Home Assistant's Home zone, i.e. the people at home) and what detects a presence right now. You can base it on the entities of your choice: people, trackers, presence, occupancy or motion sensors (an unavailable entity counts as a presence). A condition changed in Home Assistant is still kept.
 - **Device card** (Settings): model, firmware, Wi-Fi network and signal, IP address, time zone, voice language.

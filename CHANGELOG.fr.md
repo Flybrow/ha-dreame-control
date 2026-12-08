@@ -1,6 +1,6 @@
 # Journal des modifications
 
-## Non publié
+## 1.5.0 — 2026-12-08
 
 - **Présence des programmations expliquée et au choix** : l'éditeur du Planning indique sur quoi se base « maison vide » (par défaut la zone Maison de Home Assistant, c'est-à-dire les personnes à la maison) et ce qui détecte une présence en ce moment. Vous pouvez la baser sur les entités de votre choix : personnes, traceurs, capteurs de présence, d'occupation ou de mouvement (une entité indisponible compte comme une présence). Une condition modifiée dans Home Assistant reste conservée.
 - **Fiche Appareil** (Réglages) : modèle, micrologiciel, réseau et signal Wi-Fi, adresse IP, fuseau horaire, langue de la voix.
