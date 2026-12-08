@@ -1,0 +1,396 @@
+# Dreame Control features
+
+[![English](https://img.shields.io/badge/lang-English-blue)](FEATURES.md) [![Français](https://img.shields.io/badge/lang-Fran%C3%A7ais-lightgrey)](FEATURES.fr.md)
+
+Everything the integration does, tab by tab. For installation and known
+limits, see the [README](README.md).
+
+> Some features depend on the robot model (mopping, washing station, camera,
+> carpet recognition…). They only show up if your robot has them.
+
+## Contents
+
+1. [Installation and connection](#1-installation-and-connection)
+2. [Where to show Dreame Control](#2-where-to-show-dreame-control)
+3. [Control tab](#3-control-tab)
+4. [The live map](#4-the-live-map)
+5. [Map & zones tab](#5-map--zones-tab)
+6. [Schedules tab](#6-schedules-tab)
+7. [Settings tab](#7-settings-tab)
+8. [Care tab](#8-care-tab)
+9. [History tab](#9-history-tab)
+10. [Errors, warnings and obstacles](#10-errors-warnings-and-obstacles)
+11. [Notifications](#11-notifications)
+12. [Voice commands (Assist)](#12-voice-commands-assist)
+13. [Backup to a file](#13-backup-to-a-file)
+14. [Switching from Dreame Vacuum](#14-switching-from-dreame-vacuum)
+15. [Home Assistant entities](#15-home-assistant-entities)
+16. [Actions for your automations](#16-actions-for-your-automations)
+17. [Events](#17-events)
+18. [Integration options](#18-integration-options)
+19. [Safe changes](#19-safe-changes)
+20. [Comfort and accessibility](#20-comfort-and-accessibility)
+
+---
+
+## 1. Installation and connection
+
+- **All-in-one**: a single integration to install (through HACS); the robot
+  driver is included.
+- **Accounts**: Dreamehome, Xiaomi Home, MOVAhome, TROUVER, or **local
+  connection** (robot IP address and token; without an account, the map is not
+  available).
+- **Setup assistant**: verification code and captcha for Xiaomi accounts,
+  choice of the robot among the account's devices, robot name, notification
+  types; **re-authentication** if the account gets signed out.
+- **Import from Dreame Vacuum**: if Dreame Vacuum is already installed, the
+  robot is taken over with its credentials, nothing to type.
+- **Side by side**: Dreame Control can run next to Dreame Vacuum while you try
+  it.
+- **Several robots** at once, with a robot selector.
+- **Diagnostics** downloadable from the device page (to report a problem).
+
+## 2. Where to show Dreame Control
+
+### Sidebar panel
+A **Dreame Control** entry in the Home Assistant sidebar, with six tabs:
+Control, Map & zones, Schedules, Settings, Care, History. On a large
+screen, the status cards are on the left and the floor map on the right; on a
+phone, everything fits in one column, map first.
+
+### Dashboard card (`custom:dreame-control-card`)
+Set up in the visual editor:
+- **Robot** shown by default;
+- **Layout**: full (map and all tabs), compact (map and main buttons) or map
+  only;
+- **Tabs** to show (empty = all);
+- **Height** (for example `600px`, empty = automatic);
+- **Robot selector**: chips to switch robots (only when there are several).
+
+### Compact tile (`custom:dreame-control-tile-card`)
+- Icon, name (customisable when there is a single robot) and a **status
+  line**: current room, cleaned area, ⚡ while charging.
+- **Buttons of your choice**: Start / Pause, Stop, Dock, Locate (sound).
+- A tap opens the **full view in a dialog**.
+- Robot menu on the name (when there are several).
+
+## 3. Control tab
+
+### Status cards
+- **Robot** seen from above, surrounded by a **battery ring** that spins while
+  cleaning and pulses while charging; state and battery.
+- **Agenda**: next scheduled cleaning and last cleaning.
+- **Care**: "all good", or the current alerts (robot error, consumables
+  below the chosen threshold).
+- **Progress** of the current cleaning: area, time, percentage, estimated
+  area left, **finished rooms ticked ✓** and current room marked.
+
+### Commands
+- **Start / Resume, Pause, Stop, Dock**: greyed out when the action makes no
+  sense, "Dock" hidden when the robot is already there.
+- **Locate (sound)**: the robot plays a sound (tile button).
+
+### Cleaning modes
+- **Full**: the whole map.
+- **Rooms**: tap rooms on the map or in the list; the tap order is the
+  cleaning order.
+- **Zone**: up to **5 rectangles** to add, move and resize on the map.
+- **Point**: tap the map, adjust the marker, then **Go here** or **Clean
+  around**.
+- **Number of passes** for rooms and zones.
+
+### Cleaning settings
+The everyday settings are right below the commands, depending on the model:
+suction, CleanGenius, mode, water, mop humidity, route, mopping mode.
+
+### Shortcuts
+Shortcuts created in the Dreame app: **start**, **rename**, **delete**.
+
+### Remote control
+Manual driving: hold and drag the button (up / down to move forward / back,
+left / right to turn), or use the **keyboard arrows**. Release to stop.
+
+## 4. The live map
+
+### Display
+- **Robot gliding smoothly** from one position to the next, **path**, coloured
+  rooms with their names, dock, smoothed outlines.
+- **2D or 3D view**.
+- **Native map**: the image drawn by the integration (Dreame app style), with
+  the animated robot, its path, the selection and the zones on top; cross-fade
+  between both displays.
+- **Current room** marked with a dot; during a room cleaning, the other rooms
+  are dimmed.
+- No-go zones, no-mop zones, virtual walls, carpets, thresholds, furniture,
+  curtains, low-lying areas, detected obstacles.
+- Warning when the map is no longer refreshed (automatic retry).
+
+### Navigation
+- **Zoom** with pinch or mouse wheel, **pan** with a finger or the mouse. On
+  the dashboard card and on phones: two fingers to pan and Ctrl + wheel to
+  zoom, so the page still scrolls.
+- **Locate the robot** (tap again: whole map).
+- **Lock the map** (no accidental moves).
+- On the dashboard card, these buttons fold into a **menu button**; a dot shows
+  when a setting is on.
+- The lock, 3D and native map choices are **remembered** per robot and per
+  browser.
+
+### Long press (or right click) on a room
+- **Clean this room**;
+- **Add to selection**;
+- **Room settings**;
+- **Go here** / **Clean around** this point (if a cleaning is running, asks to
+  confirm it will be replaced);
+- on the Wi-Fi map: **The Wi-Fi router is here**.
+
+## 5. Map & zones tab
+
+### Zone editor
+- **No-go zones**, **no-mop zones** and **virtual walls**: add, move, resize,
+  delete.
+- **Carpets** and **thresholds** (supported models).
+- **Furniture** (beds, sofas, tables, toilet, food bowl, fridge, washing
+  machine, wardrobe…) and **curtains** (experimental, asks for confirmation).
+- **Save** or **discard changes**; warns if you leave the tab without saving.
+- **Previous versions** of no-go zones, no-mop zones and walls: each save
+  keeps the previous version in Home Assistant (30 versions), **restored in one
+  click**.
+
+### Rooms
+- **Rename**, **split** (place the cut line), **merge** two neighbouring rooms.
+- **Hide** a room.
+- **Room type** (kitchen, bedroom…), **floor type** (wood, tile) and **plank
+  direction**.
+- **Per-room settings** (depending on the model): suction, water, passes,
+  mode, route; for mopping: humidity, route, pressure and temperature.
+- **Cleaning order**: "Set the order", then tap the rooms in the order you
+  want, on the map or in the list; the numbers show as you go.
+
+### Carpets (models that recognise them)
+For each detected carpet: **type** (medium pile, low pile, carpet, thin floor
+mat) and **how to clean it** (default, avoid, adapt, remove the mop, vacuum and
+mop, ignore…).
+
+### Maps
+- **Several floors**: choose the active map.
+- **Recovery versions** kept by the robot, **previewed on the map** before
+  restoring.
+- **Rename** or **delete** a map.
+- **New mapping**, fast or full.
+- After a mapping: **keep the new map** or **go back to the old one**.
+- **Wi-Fi coverage map** (green = excellent → red = poor) with the **router
+  position**, which you can set (long press on the map).
+
+## 6. Schedules tab
+
+Schedules are **real Home Assistant automations** (nothing is written to the
+robot), filed under the "Dreame Control" category and label. The Schedules tab
+also lists your other automations that drive this robot ("custom", to edit in
+Home Assistant).
+
+- **Time** and **days** (or every day), optional name.
+- **What**: full cleaning, rooms picked on the map, or zones.
+- **Passes** (rooms and zones) and **suction**.
+- **Presence**: always, **skip if someone is home**, or **wait until the
+  house is empty** (for at most X hours).
+- **Not twice a day**: skip if already cleaned today.
+- **Enable / disable**, **run now**, **edit**, **delete**.
+- **Open in the Home Assistant editor** to add more triggers and conditions; an
+  automation changed by hand is never rewritten.
+- Reminder of the Home Assistant time zone when it differs from the device's.
+- Several floors: a room or zone schedule only runs when its map is selected.
+
+## 7. Settings tab
+
+### Robot settings
+All the settings of your model, **grouped by theme** and with a **search
+bar**:
+- Do not disturb (hours, behaviour);
+- Station (auto-empty, mop washing and drying…);
+- Carpets (detection, boost, avoidance…);
+- Cleaning (mode, suction, water, route, resume after charging…);
+- Sound (volume, voice);
+- Map (map saving, multi-floor, rotation…);
+- Security & lights (child lock, lights…);
+- Other.
+
+**Station and robot actions** (depending on the model): auto-empty, self-clean,
+drying, draining, empty the water tank, base self-repair and cleaning,
+re-clean, reload shortcuts, back up the map. Sensitive actions ask for
+confirmation.
+
+### Notifications
+Which devices receive notifications, which messages, the to-do list and the
+wear threshold (see [Notifications](#11-notifications)).
+
+### Voice commands
+Reminder of the recognised sentences (see [Assist](#12-voice-commands-assist)).
+
+### Backup
+Export and import to a file (see [Backup](#13-backup-to-a-file)).
+
+### Switching from Dreame Vacuum
+Replacement assistant (see [Switching](#14-switching-from-dreame-vacuum)).
+
+## 8. Care tab
+
+- **Consumables** (main brush, side brush, filter, mop, sensors, and depending
+  on the model: dust bag, detergent, station filters…): coloured **wear bar**,
+  **hours left**, **reset** after replacement (with confirmation).
+- **Statistics**: total area, total time, number of cleanings, date of the
+  first cleaning.
+- **Activity**: chart of area, time or number of cleanings, **per week**
+  (last 12 weeks) or **per month** (last 12 months).
+
+## 9. History tab
+
+- Cleanings **grouped by day** ("Today", "Yesterday", then the date).
+- **Last 7 days totals**: cleanings, time, area.
+- For each cleaning: type (full, rooms, zone, spot, mapping, cruising,
+  shortcut, on demand), time, duration, area, completed or interrupted.
+- **Who started it** and **who stopped it**: a person, a script, an
+  automation, or the robot / the Dreame app.
+- **Pauses** and **errors** met, translated, with their explanation.
+- **Reason given by the robot** (models that report it).
+- **Starts cancelled right away** (0 min, 0 m²) folded behind a button.
+- Tap a cleaning to see **its map and path**; "Live" goes back to the live map.
+
+## 10. Errors, warnings and obstacles
+
+- **Error banner**: explanation, **picture of the fix** ("How to fix") and
+  useful actions.
+- **Warnings** cleared in one tap.
+- **Obstacles detected by AI** (camera models): type (cable, sock, pet waste,
+  toy…), **photo**, and an **ignore** button for false detections (or stop
+  ignoring).
+
+## 11. Notifications
+
+### On your phones (Home Assistant app)
+- Choose the **recipients** among Home Assistant's notification services.
+- **Cleaning finished**, with the cleaning's **map**.
+- **Error**, with **Resume** and **Dock** buttons in the notification.
+- **Worn consumable**, at the **chosen threshold**.
+- The consumable to replace is added automatically to a **to-do list** (for
+  example the shopping list).
+
+### In Home Assistant
+Persistent notifications (Home Assistant bell), chosen in the options:
+cleaning finished, consumable, information (auto-empty skipped, resume delayed
+by "Do not disturb"…), warning, error, water tank almost empty, draining
+result, new map waiting for your choice. Dismissing the warning also clears it
+on the robot.
+
+## 12. Voice commands (Assist)
+
+In English and French, with the Home Assistant voice assistant:
+- "Clean the kitchen", "Vacuum the living room and the kitchen twice" (up to 3
+  rooms, with the number of passes);
+- "Start the vacuum", "Stop the vacuum", "Send the vacuum back to the dock"
+  (when there is a single vacuum in Home Assistant).
+- Only the rooms of the selected map are recognised.
+
+## 13. Backup to a file
+
+Dreame Control's data is already part of Home Assistant backups. On top of
+that:
+- **Export** to a file: zones and walls, saved versions, schedules.
+- **Import**: preview of the content before confirming, update without
+  duplicates, zones refused if they come from another robot or another map.
+  From another robot, only full-cleaning schedules are taken over.
+
+## 14. Switching from Dreame Vacuum
+
+An assistant replaces Dreame Vacuum with Dreame Control without breaking what
+you have:
+- takes over the **entity IDs** (`vacuum.xxx`, `sensor.xxx`…) with their
+  names, icons, areas and labels;
+- lists the **entities without an equivalent** before you confirm;
+- **updates automations**: `dreame_vacuum.*` actions → `dreame_control.*`,
+  `dreame_vacuum_*` events → `dreame_control_*`, renamed IDs;
+- lists those to fix by hand (written in YAML, or going through the device);
+- shows the automations still to fix in the Settings tab ("Fix the
+  automations"); an interrupted fix can be resumed from the same browser.
+
+## 15. Home Assistant entities
+
+All usable in your dashboards and automations.
+
+| Type | Examples |
+|---|---|
+| **Vacuum** | state, start, pause, stop, dock, locate, suction power |
+| **Sensors** | state, status, battery, charging, error, current room, progress, cleaning area and time, totals, cleaning count, first cleaning, cleaning history, wear and time left of each consumable, station, tanks and dust bag status, firmware |
+| **Switches** | do not disturb, auto-empty, resume cleaning, child lock, customised cleaning, cleaning order, carpet recognition and boost, obstacle avoidance, map saving, multi-floor, mop washing and drying… |
+| **Selects** | suction, water, mode, passes, route, auto-empty frequency, carpet sensitivity, selected map, map rotation; **per room**: name, order, visibility, suction, water, mode, passes, route, floor, mop |
+| **Numbers** | volume, auto-empty area, drying time, brightness… |
+| **Times** | start and end of "Do not disturb" and off-peak charging |
+| **Buttons** | reset of each consumable, auto-empty, self-clean, drying, mapping, shortcuts, map backup, clear warning… |
+| **Binary sensors** | charging, problem, maintenance… |
+| **Cameras (images)** | live map, saved maps, Wi-Fi map |
+
+## 16. Actions for your automations
+
+Usable in automations and scripts (`dreame_control.*`):
+
+| Category | Actions |
+|---|---|
+| Cleaning | `vacuum_clean_segment` (rooms), `vacuum_clean_zone`, `vacuum_clean_spot`, `vacuum_goto`, `vacuum_follow_path`, `vacuum_start_shortcut`, `vacuum_remote_control_move_step` |
+| Maps | `vacuum_request_map`, `vacuum_select_map`, `vacuum_rename_map`, `vacuum_delete_map`, `vacuum_backup_map`, `vacuum_restore_map`, `vacuum_restore_map_from_file`, `vacuum_save_temporary_map`, `vacuum_discard_temporary_map`, `vacuum_replace_temporary_map` |
+| Rooms | `vacuum_rename_segment`, `vacuum_merge_segments`, `vacuum_split_segments`, `vacuum_set_cleaning_sequence`, `vacuum_set_custom_cleaning`, `vacuum_set_segment_type`, `vacuum_set_hidden_segments`, `vacuum_set_floor_material`, `vacuum_set_mop_type` |
+| Zones and objects | `vacuum_set_restricted_zone`, `vacuum_set_walls`, `vacuum_set_carpet_area`, `vacuum_set_carpet_type`, `vacuum_set_custom_carpet_cleaning`, `vacuum_set_threshold`, `vacuum_set_virtual_threshold`, `vacuum_set_low_lying_area`, `vacuum_set_furniture`, `vacuum_set_curtain`, `vacuum_set_predefined_points`, `vacuum_set_router_position` |
+| Other | `vacuum_reset_consumable`, `vacuum_rename_shortcut`, `vacuum_delete_shortcut`, `vacuum_set_obstacle_ignore`, `vacuum_install_voice_pack` |
+| Advanced | `vacuum_set_property`, `vacuum_call_action` (direct access to the robot's properties and actions) |
+
+These actions stay open to anyone who can call actions in Home Assistant: the
+interface's protections (below) do not apply to them.
+
+## 17. Events
+
+To trigger your own automations: `dreame_control_task_status` (start and end
+of a task, with area and time), `dreame_control_error`,
+`dreame_control_warning`, `dreame_control_information`,
+`dreame_control_consumable`, `dreame_control_low_water`,
+`dreame_control_drainage_status`.
+
+## 18. Integration options
+
+In *Settings → Devices & services → Dreame Control → Configure*:
+- persistent notifications to show;
+- with an account: **colours** and **icons** of the native map, elements to
+  hide, **square** or **low-resolution** map;
+- with a Xiaomi account: **prefer the cloud** over the local connection.
+
+## 19. Safe changes
+
+- Map edits, schedules, notification settings, backups and the switch
+  **restricted to administrators** in the interface (other users see the
+  Schedules tab read-only).
+- **One change at a time** per robot; refused at once when the robot is
+  **offline**; a command refused by the robot is reported as such.
+- **Floor checked**: if the map changes while editing, the edit is dropped
+  rather than written to the wrong map.
+- **Map backup** by the robot before a merge, a split, a restore or saving
+  carpets, thresholds, furniture and curtains (when the model allows it); if it
+  fails, you choose whether to go on.
+- **Confirmation** before irreversible actions (deleting a map, new mapping);
+  refused during a cleaning.
+- Zones, walls and renames: "Saved" is only shown once the robot
+  acknowledges; otherwise "sent, not yet confirmed" (carpets, thresholds,
+  furniture and curtains: the robot does not acknowledge them).
+
+## 20. Comfort and accessibility
+
+- **Native Home Assistant style**: theme colours, light or dark.
+- Designed for **phone**, **wall tablet** and **desktop**.
+- **6 languages** for the interface: English, French, German, Spanish,
+  Italian, Dutch (notifications and voice commands: English and French).
+- **Lightweight**: only your language is downloaded, less used tabs load the
+  first time they are opened.
+- **Haptic feedback** (long press, room pick, toggles), following the
+  "Vibrate" setting of your profile.
+- **Reduced motion** when your system asks for it.
+- **Wall tablet**: the map pauses when the tab is hidden and resumes as soon as
+  it is back.
+- **After an update**, an already open page offers to reload.
+- **Keyboard** friendly (remote control, menus, Escape to close).

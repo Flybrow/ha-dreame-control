@@ -18,6 +18,8 @@ Assistant.
 
 ## Fonctions
 
+Liste complète, onglet par onglet : [FEATURES.fr.md](FEATURES.fr.md).
+
 - **Autonome** : une seule installation, rien d'autre à installer. Le backend
   de l'appareil est inclus (voir [Crédits](#crédits)).
 - **Panneau latéral**, **carte Lovelace** (`custom:dreame-control-card`) et

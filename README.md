@@ -16,6 +16,8 @@ in your Home Assistant theme.
 
 ## Features
 
+Full list, tab by tab: [FEATURES.md](FEATURES.md).
+
 - **Standalone**: a single install, nothing else needed. The device backend is
   included (see [Credits](#credits)).
 - **Sidebar panel**, **Lovelace card** (`custom:dreame-control-card`) and a
