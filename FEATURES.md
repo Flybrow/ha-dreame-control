@@ -40,11 +40,14 @@ limits, see the [README](README.md).
 - **Accounts**: Dreamehome, Xiaomi Home, MOVAhome, TROUVER, or **local
   connection** (robot IP address and token; without an account, the map is not
   available).
-- **Setup assistant**: verification code and captcha for Xiaomi accounts,
-  choice of the robot among the account's devices, robot name, notification
-  types; **re-authentication** if the account gets signed out.
+- **Setup assistant**: region and verification code or captcha for Xiaomi
+  accounts, choice of the robot among the account's devices, robot name,
+  notification types, native map style (colours, icons, hidden elements,
+  square map, low resolution), prefer the cloud (Xiaomi);
+  **re-authentication** if the account gets signed out.
 - **Import from Dreame Vacuum**: if Dreame Vacuum is already installed, the
-  robot is taken over with its credentials, nothing to type.
+  robot is taken over with its credentials and options, nothing to type
+  (choice of the robot when there are several).
 - **Side by side**: Dreame Control can run next to Dreame Vacuum while you try
   it.
 - **Several robots** at once, with a robot selector.
@@ -97,14 +100,16 @@ Set up in the visual editor:
 - **Zone**: up to **5 rectangles** to add, move and resize on the map.
 - **Point**: tap the map, adjust the marker, then **Go here** or **Clean
   around**.
-- **Number of passes** for rooms and zones.
+- **Number of passes** for rooms, zones and "Clean around".
 
 ### Cleaning settings
 The everyday settings are right below the commands, depending on the model:
-suction, CleanGenius, mode, water, mop humidity, route, mopping mode.
+suction, CleanGenius, mode, water, mop humidity, route. All the others are in
+the Settings tab.
 
 ### Shortcuts
-Shortcuts created in the Dreame app: **start**, **rename**, **delete**.
+Shortcuts created in the Dreame app: **start**, **rename**, **delete**
+(rename and delete: administrators).
 
 ### Remote control
 Manual driving: hold and drag the button (up / down to move forward / back,
@@ -113,16 +118,21 @@ left / right to turn), or use the **keyboard arrows**. Release to stop.
 ## 4. The live map
 
 ### Display
-- **Robot gliding smoothly** from one position to the next, **path**, coloured
-  rooms with their names, dock, smoothed outlines.
+- **Robot gliding smoothly** from one position to the next, **path** and
+  **area already cleaned** (translucent band), coloured rooms with their names,
+  dock, smoothed outlines.
+- **Destination** of a running "Go here" or spot cleaning.
+- **Status overlay** on the dashboard card's map: state, battery, m², minutes
+  and percentage. In the panel, the name of the map shown.
 - **2D or 3D view**.
 - **Native map**: the image drawn by the integration (Dreame app style), with
   the animated robot, its path, the selection and the zones on top; cross-fade
   between both displays.
 - **Current room** marked with a dot; during a room cleaning, the other rooms
   are dimmed.
-- No-go zones, no-mop zones, virtual walls, carpets, thresholds, furniture,
-  curtains, low-lying areas, detected obstacles.
+- No-go zones, no-mop zones, virtual walls, carpets, thresholds (passable or
+  not), ramps, furniture, detected obstacles. Curtains and low-lying areas:
+  shown on the native map.
 - Warning when the map is no longer refreshed (automatic retry).
 
 ### Navigation
@@ -136,13 +146,14 @@ left / right to turn), or use the **keyboard arrows**. Release to stop.
 - The lock, 3D and native map choices are **remembered** per robot and per
   browser.
 
-### Long press (or right click) on a room
+### Long press (or right click) on the map
 - **Clean this room**;
 - **Add to selection**;
 - **Room settings**;
-- **Go here** / **Clean around** this point (if a cleaning is running, asks to
-  confirm it will be replaced);
-- on the Wi-Fi map: **The Wi-Fi router is here**.
+- **Go here** / **Clean around** this point;
+- **The Wi-Fi router is here** (models with a Wi-Fi map, administrators).
+
+If a cleaning is running, these actions ask to confirm that they replace it.
 
 ## 5. Map & zones tab
 
@@ -163,12 +174,14 @@ left / right to turn), or use the **keyboard arrows**. Release to stop.
 - **Room type** (kitchen, bedroom…), **floor type** (wood, tile) and **plank
   direction**.
 - **Per-room settings** (depending on the model): suction, water, passes,
-  mode, route; for mopping: humidity, route, pressure and temperature.
+  mode, route; for mopping: humidity, route, pressure and temperature. They
+  need **customised cleaning** turned on, offered in the same place, like the
+  choice of the active map.
 - **Cleaning order**: "Set the order", then tap the rooms in the order you
   want, on the map or in the list; the numbers show as you go.
 
 ### Carpets (models that recognise them)
-For each detected carpet: **type** (medium pile, low pile, carpet, thin floor
+For each carpet, detected by the robot or drawn: **type** (medium pile, low pile, carpet, thin floor
 mat) and **how to clean it** (default, avoid, adapt, remove the mop, vacuum and
 mop, ignore…).
 
@@ -176,7 +189,8 @@ mop, ignore…).
 - **Several floors**: choose the active map.
 - **Recovery versions** kept by the robot, **previewed on the map** before
   restoring.
-- **Rename** or **delete** a map.
+- **Rename** or **delete** a map (the confirmation names the schedules of that
+  map that will no longer run).
 - **New mapping**, fast or full.
 - After a mapping: **keep the new map** or **go back to the old one**.
 - **Wi-Fi coverage map** (green = excellent → red = poor) with the **router
@@ -199,7 +213,10 @@ Home Assistant).
 - **Open in the Home Assistant editor** to add more triggers and conditions; an
   automation changed by hand is never rewritten.
 - Reminder of the Home Assistant time zone when it differs from the device's.
-- Several floors: a room or zone schedule only runs when its map is selected.
+- Several floors: a room or zone schedule only runs (or can be started by
+  hand) when its map is selected; from another floor, only the time, days and
+  options can be changed.
+- Warns if you leave a changed schedule without saving it.
 
 ## 7. Settings tab
 
@@ -250,7 +267,9 @@ Replacement assistant (see [Switching](#14-switching-from-dreame-vacuum)).
 - For each cleaning: type (full, rooms, zone, spot, mapping, cruising,
   shortcut, on demand), time, duration, area, completed or interrupted.
 - **Who started it** and **who stopped it**: a person, a script, an
-  automation, or the robot / the Dreame app.
+  automation, or the robot / the Dreame app. When the robot reports its state
+  without the origin, only administrators see it (Home Assistant restricts the
+  action log to them); otherwise it is left out.
 - **Pauses** and **errors** met, translated, with their explanation.
 - **Reason given by the robot** (models that report it).
 - **Starts cancelled right away** (0 min, 0 m²) folded behind a button.
@@ -262,8 +281,8 @@ Replacement assistant (see [Switching](#14-switching-from-dreame-vacuum)).
   useful actions.
 - **Warnings** cleared in one tap.
 - **Obstacles detected by AI** (camera models): type (cable, sock, pet waste,
-  toy…), **photo**, and an **ignore** button for false detections (or stop
-  ignoring).
+  toy…), **photo**, and an **ignore** button for false detections, or stop ignoring
+  (administrators).
 
 ## 11. Notifications
 
@@ -276,11 +295,11 @@ Replacement assistant (see [Switching](#14-switching-from-dreame-vacuum)).
   example the shopping list).
 
 ### In Home Assistant
-Persistent notifications (Home Assistant bell), chosen in the options:
-cleaning finished, consumable, information (auto-empty skipped, resume delayed
-by "Do not disturb"…), warning, error, water tank almost empty, draining
-result, new map waiting for your choice. Dismissing the warning also clears it
-on the robot.
+Persistent notifications (Home Assistant bell), 5 types chosen in the
+options: cleaning finished, consumable, information (auto-empty skipped,
+resume delayed by "Do not disturb"…), warning (including water tank almost
+empty), error. On top of these: the draining result and a new map waiting for
+your choice. Dismissing the warning also clears it on the robot.
 
 ## 12. Voice commands (Assist)
 
@@ -295,7 +314,8 @@ In English and French, with the Home Assistant voice assistant:
 
 Dreame Control's data is already part of Home Assistant backups. On top of
 that:
-- **Export** to a file: zones and walls, saved versions, schedules.
+- **Export** to a file: zones and walls, saved versions, schedules made in
+  the Schedules tab (angled zones are straightened, after confirmation).
 - **Import**: preview of the content before confirming, update without
   duplicates, zones refused if they come from another robot or another map.
   From another robot, only full-cleaning schedules are taken over.
@@ -305,11 +325,15 @@ that:
 An assistant replaces Dreame Vacuum with Dreame Control without breaking what
 you have:
 - takes over the **entity IDs** (`vacuum.xxx`, `sensor.xxx`…) with their
-  names, icons, areas and labels;
+  names, icons, areas, labels, voice aliases, categories, options (Assist
+  exposure, units, precision), hidden or disabled state; and the device's
+  name, area and labels;
 - lists the **entities without an equivalent** before you confirm;
 - **updates automations**: `dreame_vacuum.*` actions → `dreame_control.*`,
   `dreame_vacuum_*` events → `dreame_control_*`, renamed IDs;
 - lists those to fix by hand (written in YAML, or going through the device);
+- an interrupted switch (Home Assistant stopped) can be finished from the
+  Settings tab;
 - shows the automations still to fix in the Settings tab ("Fix the
   automations"); an interrupted fix can be resumed from the same browser.
 
@@ -363,9 +387,10 @@ In *Settings → Devices & services → Dreame Control → Configure*:
 
 ## 19. Safe changes
 
-- Map edits, schedules, notification settings, backups and the switch
-  **restricted to administrators** in the interface (other users see the
-  Schedules tab read-only).
+- **Administrators only** in the interface: map edits, creating, editing and
+  deleting schedules (other users can turn them on or off and run them),
+  renaming or deleting a shortcut, ignoring an obstacle, notifications,
+  backups and the switch.
 - **One change at a time** per robot; refused at once when the robot is
   **offline**; a command refused by the robot is reported as such.
 - **Floor checked**: if the map changes while editing, the edit is dropped
@@ -373,8 +398,11 @@ In *Settings → Devices & services → Dreame Control → Configure*:
 - **Map backup** by the robot before a merge, a split, a restore or saving
   carpets, thresholds, furniture and curtains (when the model allows it); if it
   fails, you choose whether to go on.
-- **Confirmation** before irreversible actions (deleting a map, new mapping);
-  refused during a cleaning.
+- **Confirmation** before irreversible actions (deleting a map, new mapping).
+- **Refused during a cleaning**: deleting or switching maps, new mapping,
+  restore, merge, split, renaming a room, saving carpets and objects.
+- **Angled zones** (drawn in the Dreame app): saving straightens them, after
+  confirmation.
 - Zones, walls and renames: "Saved" is only shown once the robot
   acknowledges; otherwise "sent, not yet confirmed" (carpets, thresholds,
   furniture and curtains: the robot does not acknowledge them).
@@ -385,6 +413,7 @@ In *Settings → Devices & services → Dreame Control → Configure*:
 - Designed for **phone**, **wall tablet** and **desktop**.
 - **6 languages** for the interface: English, French, German, Spanish,
   Italian, Dutch (notifications and voice commands: English and French).
+  Entity, setting and error names: **40 languages**.
 - **Lightweight**: only your language is downloaded, less used tabs load the
   first time they are opened.
 - **Haptic feedback** (long press, room pick, toggles), following the

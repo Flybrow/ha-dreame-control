@@ -41,11 +41,14 @@ l'installation et les limites connues, voir le [README](README.fr.md).
 - **Comptes acceptés** : Dreamehome, Xiaomi Home, MOVAhome, TROUVER, ou
   **connexion locale** (adresse IP et jeton du robot ; sans compte, la carte
   n'est pas disponible).
-- **Assistant d'installation** : code de vérification et captcha des comptes
-  Xiaomi, choix du robot parmi ceux du compte, nom du robot, types de
-  notifications ; **nouvelle authentification** si le compte se déconnecte.
+- **Assistant d'installation** : région et code de vérification ou captcha
+  des comptes Xiaomi, choix du robot parmi ceux du compte, nom du robot, types
+  de notifications, style de la carte native (couleurs, icônes, éléments
+  masqués, carte carrée, basse résolution), préférer le cloud (Xiaomi) ;
+  **nouvelle authentification** si le compte se déconnecte.
 - **Import depuis Dreame Vacuum** : si Dreame Vacuum est déjà installé, le robot
-  est repris avec ses identifiants, rien à saisir.
+  est repris avec ses identifiants et ses options, rien à saisir (choix du
+  robot s'il y en a plusieurs).
 - **Cohabitation** : Dreame Control peut tourner à côté de Dreame Vacuum le
   temps de l'essayer.
 - **Plusieurs robots** gérés en même temps, avec un sélecteur de robot.
@@ -102,16 +105,16 @@ Configurable dans l'éditeur visuel :
   sur la carte.
 - **Point** : touchez la carte, ajustez le repère, puis **Aller ici** ou
   **Nettoyer autour**.
-- **Nombre de passages** pour les pièces et les zones.
+- **Nombre de passages** pour les pièces, les zones et « Nettoyer autour ».
 
 ### Réglages du nettoyage
 Les réglages courants sont accessibles directement sous les commandes, selon
 le modèle : aspiration, CleanGenius, mode, eau, humidité de la serpillière,
-trajet, mode de lavage.
+trajet. Tous les autres sont dans l'onglet Réglages.
 
 ### Raccourcis
 Les raccourcis créés dans l'appli Dreame : **lancer**, **renommer**,
-**supprimer**.
+**supprimer** (renommer et supprimer : administrateurs).
 
 ### Télécommande
 Pilotage manuel : maintenez et faites glisser le bouton (haut / bas pour
@@ -121,16 +124,21 @@ clavier**. Relâchez pour arrêter.
 ## 4. La carte en direct
 
 ### Affichage
-- **Robot qui glisse en douceur** d'une position à l'autre, **trajet**,
-  pièces colorées avec leur nom, base, contours lissés.
+- **Robot qui glisse en douceur** d'une position à l'autre, **trajet** et
+  **surface déjà nettoyée** (bande translucide), pièces colorées avec leur nom,
+  base, contours lissés.
+- **Destination** d'un « Aller ici » ou d'un nettoyage localisé en cours.
+- **État en surimpression** sur la carte de tableau de bord : état, batterie,
+  m², minutes et pourcentage. Dans le panneau, le nom de la carte affichée.
 - **Vue 2D ou 3D**.
 - **Carte native** : l'image dessinée par l'intégration (au style de l'appli
   Dreame), avec par-dessus le robot animé, son trajet, la sélection et les
   zones ; passage en fondu entre les deux affichages.
 - **Pièce en cours** signalée par une pastille ; pendant un nettoyage par
   pièces, les pièces non concernées sont estompées.
-- Zones interdites, zones sans serpillière, murs virtuels, tapis, seuils,
-  meubles, rideaux, zones basses, obstacles détectés.
+- Zones interdites, zones sans serpillière, murs virtuels, tapis, seuils
+  (franchissables ou non), rampes, meubles, obstacles détectés. Rideaux et
+  zones basses : visibles sur la carte native.
 - Avertissement si la carte n'est plus actualisée (nouvel essai automatique).
 
 ### Navigation
@@ -145,13 +153,15 @@ clavier**. Relâchez pour arrêter.
 - Les choix verrou, 3D et carte native sont **mémorisés** par robot et par
   navigateur.
 
-### Appui long (ou clic droit) sur une pièce
+### Appui long (ou clic droit) sur la carte
 - **Nettoyer cette pièce** ;
 - **Ajouter à la sélection** ;
 - **Réglages de la pièce** ;
-- **Aller ici** / **Nettoyer autour** de ce point (si un nettoyage est en
-  cours, confirmation qu'il sera remplacé) ;
-- sur la carte Wi-Fi : **Le routeur Wi-Fi est ici**.
+- **Aller ici** / **Nettoyer autour** de ce point ;
+- **Le routeur Wi-Fi est ici** (modèles avec carte Wi-Fi, administrateurs).
+
+Si un nettoyage est en cours, lancer une de ces actions demande de confirmer
+qu'elle le remplace.
 
 ## 5. Onglet Carte & zones
 
@@ -175,12 +185,14 @@ clavier**. Relâchez pour arrêter.
   et **sens des lames**.
 - **Réglages par pièce** (selon le modèle) : aspiration, eau, passages, mode,
   trajet ; pour la serpillière : humidité, trajet, pression et température.
+  Ils demandent d'activer le **nettoyage personnalisé**, proposé au même
+  endroit, comme le choix de la carte active.
 - **Ordre de nettoyage** : « Définir l'ordre », puis touchez les pièces dans
   l'ordre voulu, sur la carte ou dans la liste ; les numéros s'affichent au fur
   et à mesure.
 
 ### Tapis (modèles qui les reconnaissent)
-Pour chaque tapis détecté : **type** (poils moyens, poils ras, tapis, tapis de
+Pour chaque tapis, détecté par le robot ou dessiné : **type** (poils moyens, poils ras, tapis, tapis de
 sol fin) et **façon de le nettoyer** (par défaut, éviter, adapter, retirer la
 serpillière, aspirer et laver, ignorer…).
 
@@ -188,7 +200,8 @@ serpillière, aspirer et laver, ignorer…).
 - **Plusieurs étages** : choisir la carte active.
 - **Versions de récupération** gardées par le robot, **en aperçu sur la
   carte** avant de les restaurer.
-- **Renommer** ou **supprimer** une carte.
+- **Renommer** ou **supprimer** une carte (la confirmation signale les
+  programmations de cette carte qui ne partiront plus).
 - **Nouvelle cartographie** rapide ou complète.
 - Après une cartographie : **garder la nouvelle carte** ou **revenir à
   l'ancienne**.
@@ -214,8 +227,10 @@ pilotent ce robot (« personnalisée », à modifier dans Home Assistant).
   jamais réécrite.
 - Rappel du fuseau horaire de Home Assistant s'il diffère de celui de
   l'appareil.
-- Plusieurs étages : une programmation par pièces ou zones ne part que si sa
-  carte est sélectionnée.
+- Plusieurs étages : une programmation par pièces ou zones ne part (et ne se
+  lance à la main) que si sa carte est sélectionnée ; depuis un autre étage,
+  seuls l'heure, les jours et les options sont modifiables.
+- Prévient si vous quittez une programmation modifiée sans l'enregistrer.
 
 ## 7. Onglet Réglages
 
@@ -270,7 +285,9 @@ Assistant de remplacement (voir [Bascule](#14-bascule-depuis-dreame-vacuum)).
   patrouille, raccourci, à la demande), heure, durée, surface, terminé ou
   interrompu.
 - **Qui l'a lancé** et **qui l'a arrêté** : une personne, un script, une
-  automatisation, ou le robot / l'appli Dreame.
+  automatisation, ou le robot / l'appli Dreame. Quand le robot signale son
+  état sans l'origine, seuls les administrateurs la voient (Home Assistant
+  leur réserve le journal des actions) ; sinon elle est omise.
 - **Pauses** et **erreurs** rencontrées, traduites, avec leur explication.
 - **Motif donné par le robot** (modèles qui le signalent).
 - **Départs annulés** tout de suite (0 min, 0 m²) repliés derrière un bouton.
@@ -284,7 +301,7 @@ Assistant de remplacement (voir [Bascule](#14-bascule-depuis-dreame-vacuum)).
 - **Avertissements** à effacer d'un appui.
 - **Obstacles détectés par l'IA** (modèles à caméra) : type (câble, chaussette,
   déjection animale, jouet…), **photo**, et bouton **ignorer** en cas de fausse
-  détection (ou ne plus l'ignorer).
+  détection, ou ne plus l'ignorer (administrateurs).
 
 ## 11. Notifications
 
@@ -298,11 +315,12 @@ Assistant de remplacement (voir [Bascule](#14-bascule-depuis-dreame-vacuum)).
   (par exemple la liste de courses).
 
 ### Dans Home Assistant
-Notifications persistantes (cloche de Home Assistant), à choisir dans les
-options : nettoyage terminé, consommable, information (vidage automatique non
-effectué, reprise différée par « Ne pas déranger »…), avertissement, erreur,
-réservoir d'eau presque vide, résultat de la vidange, nouvelle carte en
-attente de votre choix. Fermer l'avertissement l'efface aussi sur le robot.
+Notifications persistantes (cloche de Home Assistant), 5 types à choisir dans
+les options : nettoyage terminé, consommable, information (vidage automatique
+non effectué, reprise différée par « Ne pas déranger »…), avertissement (dont
+réservoir d'eau presque vide), erreur. S'y ajoutent le résultat de la vidange
+et la nouvelle carte en attente de votre choix. Fermer l'avertissement
+l'efface aussi sur le robot.
 
 ## 12. Commandes vocales (Assist)
 
@@ -318,7 +336,8 @@ En français et en anglais, avec l'assistant vocal de Home Assistant :
 Les données de Dreame Control font déjà partie des sauvegardes de Home
 Assistant. En plus :
 - **Exporter** dans un fichier : zones et murs, versions sauvegardées,
-  programmations.
+  programmations créées par le Planning (les zones en biais sont redressées,
+  après confirmation).
 - **Importer** : aperçu du contenu avant de confirmer, mise à jour sans
   doublon, zones refusées si elles viennent d'un autre robot ou d'une autre
   carte. Depuis un autre robot, seules les programmations de nettoyage complet
@@ -329,13 +348,17 @@ Assistant. En plus :
 Un assistant remplace Dreame Vacuum par Dreame Control sans casser
 l'existant :
 - reprend les **identifiants d'entités** (`vacuum.xxx`, `sensor.xxx`…) avec
-  leurs noms, icônes, pièces et étiquettes ;
+  leurs noms, icônes, pièces, étiquettes, alias vocaux, catégories, options
+  (exposition à Assist, unités, précision), état masqué ou désactivé ; ainsi
+  que le nom, la pièce et les étiquettes de l'appareil ;
 - liste avant de confirmer les **entités sans équivalent** ;
 - **met à jour les automatisations** : actions `dreame_vacuum.*` →
   `dreame_control.*`, événements `dreame_vacuum_*` → `dreame_control_*`,
   identifiants renommés ;
 - liste celles à corriger à la main (écrites en YAML, ou passant par
   l'appareil) ;
+- une bascule interrompue (Home Assistant arrêté) se termine depuis l'onglet
+  Réglages ;
 - signale dans l'onglet Réglages les automatisations restant à corriger
   (« Corriger les automatisations ») ; une correction interrompue se reprend
   depuis le même navigateur.
@@ -390,9 +413,11 @@ Dans *Paramètres → Appareils et services → Dreame Control → Configurer* :
 
 ## 19. Sécurité des modifications
 
-- Modifications de carte, programmations, réglages de notifications,
-  sauvegardes et bascule **réservés aux administrateurs** dans l'interface
-  (les autres utilisateurs voient le Planning en lecture seule).
+- **Réservé aux administrateurs** dans l'interface : modifications de carte,
+  création, modification et suppression des programmations (les autres
+  utilisateurs peuvent les activer, les désactiver et les lancer), renommer
+  ou supprimer un raccourci, ignorer un obstacle, notifications, sauvegardes
+  et bascule.
 - **Une modification à la fois** par robot ; refusée tout de suite si le robot
   est **hors ligne** ; une commande refusée par le robot est signalée comme
   telle.
@@ -402,7 +427,12 @@ Dans *Paramètres → Appareils et services → Dreame Control → Configurer* :
   restauration ou l'enregistrement des tapis, seuils, meubles et rideaux (quand
   le modèle le permet) ; si elle échoue, vous choisissez de continuer ou non.
 - **Confirmation** avant les actions irréversibles (supprimer une carte,
-  nouvelle cartographie) ; refusées pendant un nettoyage.
+  nouvelle cartographie).
+- **Refusé pendant un nettoyage** : supprimer ou changer de carte, nouvelle
+  cartographie, restauration, fusion, division, renommage d'une pièce,
+  enregistrement des tapis et objets.
+- **Zones en biais** (dessinées dans l'appli Dreame) : l'enregistrement les
+  redresse, après confirmation.
 - Zones, murs et renommages : « Enregistré » n'est affiché qu'avec l'accusé de
   réception du robot ; sinon « envoyé, pas encore confirmé » (tapis, seuils,
   meubles et rideaux : le robot n'en accuse pas réception).
@@ -413,7 +443,7 @@ Dans *Paramètres → Appareils et services → Dreame Control → Configurer* :
 - Pensé pour **téléphone**, **tablette murale** et **PC**.
 - **6 langues** pour l'interface : français, anglais, allemand, espagnol,
   italien, néerlandais (notifications et commandes vocales : français et
-  anglais).
+  anglais). Noms des entités, des réglages et des erreurs : **40 langues**.
 - **Léger** : seule votre langue est téléchargée, les onglets moins utilisés
   sont chargés à leur première ouverture.
 - **Retour haptique** (appui long, choix d'une pièce, bascules), selon le
