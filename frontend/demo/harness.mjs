@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const DEMO = fileURLToPath(new URL(".", import.meta.url));
 const BUNDLE_DIR = resolve(DEMO, "../../custom_components/dreame_control/control/www");
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".png": "image/png", ".json": "application/json" };
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".png": "image/png", ".json": "application/json", ".svg": "image/svg+xml" };
 
 /** Dans la page : vrai quand la carte est peinte (canvas non vide), la tuile affichée, ou
  *  un onglet sans carte (Réglages, Entretien) affiché. */
@@ -79,10 +79,13 @@ export async function startServer() {
       res.writeHead(400).end();
       return;
     }
-    // Bundle de l'intégration, servi comme par Home Assistant (vérification de mise à jour).
-    const path = url.startsWith("/dreame_control_static/")
-      ? inside(resolve(BUNDLE_DIR), url.slice("/dreame_control_static/".length))
-      : inside(resolve(DEMO), url.replace(/^\/$/, "/index.html"));
+    // Images envoyées à HA (image de fond) : la démo sert toujours son plan fictif. Bundle de
+    // l'intégration : servi comme par Home Assistant (vérification de mise à jour).
+    const path = url.startsWith("/api/image/serve/")
+      ? resolve(DEMO, "plan.svg")
+      : url.startsWith("/dreame_control_static/")
+        ? inside(resolve(BUNDLE_DIR), url.slice("/dreame_control_static/".length))
+        : inside(resolve(DEMO), url.replace(/^\/$/, "/index.html"));
     if (!path) {
       res.writeHead(403).end();
       return;

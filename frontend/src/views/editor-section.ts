@@ -4,7 +4,7 @@
 // - Pièces : renommer, fusionner, diviser, ordre de nettoyage.
 
 import { html, nothing } from "lit";
-import { customElement, state } from "lit/decorators.js";
+import { customElement, query, state } from "lit/decorators.js";
 import {
   isDisplayedFloorSelected,
   editRooms,
@@ -15,6 +15,7 @@ import {
   saveMapObjects,
   saveRestrictions,
   saveRoomSetting,
+  setLocalFurnitures,
   type MapObjects,
   type Restrictions,
   type RoomEdit,
@@ -37,6 +38,8 @@ import {
 } from "./editor-rules";
 import { entityLabel, isUsable, renderEntityControl } from "./entity-controls";
 import type { DcMapsPanel, PreviewDetail } from "./maps-panel";
+import type { DcBackgroundEditor } from "./background-editor";
+import "./background-editor";
 import "./maps-panel";
 import { formatDateTime } from "./format";
 import { completeOrder, orderApplied, orderMap, togglePick } from "./order-rules";
@@ -45,7 +48,7 @@ import { renderChoice, renderRoomButtons, renderSwitch } from "./widgets";
 import type { StringKey } from "../i18n";
 import { sectionStyles } from "./styles";
 
-type Tool = "no-go" | "no-mop" | "wall" | "carpet" | "threshold" | "furniture" | "curtain" | "rooms" | "maps";
+type Tool = "no-go" | "no-mop" | "wall" | "carpet" | "threshold" | "furniture" | "curtain" | "rooms" | "maps" | "background";
 
 /** Types de meubles proposés à l'ajout, avec une taille par défaut (mm). */
 const FURNITURE_TYPES: Array<{ type: number; label: StringKey; w: number; h: number }> = [
@@ -92,6 +95,7 @@ const NO_SHAPES: Shape[] = [];
 @customElement("dc-editor-section")
 export class DcEditorSection extends SectionBase {
   @state() private _tool: Tool = "no-go";
+  @query("dc-background-editor") private _background?: DcBackgroundEditor;
   @state() private _shapes: Shape[] = [];
   @state() private _dirty = false;
   @state() private _busy = false;
@@ -124,7 +128,7 @@ export class DcEditorSection extends SectionBase {
   private _roomPending?: { hidden: Set<number>; floors: Map<number, [number, number | null]>; until: number };
 
   isDirty(): boolean {
-    return this._dirty;
+    return this._dirty || !!this._background?.isDirty();
   }
 
   protected willUpdate(changed: Map<string, unknown>): void {
@@ -148,14 +152,20 @@ export class DcEditorSection extends SectionBase {
       this._orderPending = undefined;
     }
     if (changed.has("model") && this.model) this._mapId = this.model.floorId;
-    if (changed.has("model") && this.model && !this._dirty) {
-      const fromModel = toRestrictions(shapesFromModel(this.model));
+    // Meubles gardés par HA changés (ici ou sur un autre écran) : la liste suit, comme la carte.
+    if ((changed.has("model") || changed.has("localFloor")) && this.model && !this._dirty) {
+      const fromModel = toRestrictions(this._modelShapes());
       if (this._pending && Date.now() < this._pending.until && !sameRestrictions(fromModel, this._pending.data)) return;
       this._pending = undefined;
       const same = sameRestrictions(fromModel, toRestrictions(this._shapes)) &&
-        JSON.stringify(extrasOf(shapesFromModel(this.model), this.model)) === JSON.stringify(extrasOf(this._shapes, this.model));
-      if (!same) this._shapes = shapesFromModel(this.model);
+        JSON.stringify(extrasOf(this._modelShapes(), this.model)) === JSON.stringify(extrasOf(this._shapes, this.model));
+      if (!same) this._shapes = this._modelShapes();
     }
+  }
+
+  /** Formes de la carte affichée, meubles gardés par HA compris. */
+  private _modelShapes(): Shape[] {
+    return this.model ? shapesFromModel(this.model, this.localFloor.furnitures) : [];
   }
 
   private get _mopSupported(): boolean {
@@ -166,6 +176,10 @@ export class DcEditorSection extends SectionBase {
   private _splitShapes: { line?: Shape; shapes: Shape[] } = { shapes: [] };
 
   mapState(): MapState {
+    if (this._tool === "background") {
+      const part = this._background?.mapPart();
+      return { shapes: part?.shapes ?? NO_SHAPES, selected: EMPTY_SELECTION, hideRestrictions: false, background: part?.background };
+    }
     if (this._tool === "maps") {
       return { shapes: NO_SHAPES, selected: EMPTY_SELECTION, hideRestrictions: false, override: this._preview };
     }
@@ -207,6 +221,10 @@ export class DcEditorSection extends SectionBase {
   }
 
   onShapeChange(shape: Shape): void {
+    if (shape.style === "background") {
+      this._background?.onFrameChange(shape);
+      return;
+    }
     if (shape.style === "split") {
       this._splitLine = shape;
       return;
@@ -237,6 +255,8 @@ export class DcEditorSection extends SectionBase {
   }
 
   private _setTool(tool: Tool): void {
+    // Réglage de l'image de fond non enregistré : perdu en quittant l'outil, on demande.
+    if (tool !== this._tool && this._background?.isDirty() && !confirm(this.t("bg_discard_confirm"))) return;
     this._tool = tool;
     this._preview = undefined;
     this._rooms = EMPTY_SELECTION;
@@ -263,7 +283,8 @@ export class DcEditorSection extends SectionBase {
           kind: "rect",
           style: "furniture",
           points: [x - def.w / 2, y - def.h / 2, x + def.w / 2, y + def.h / 2].map(Math.round) as Quad,
-          meta: { type: def.type, angle: 0, scale: 1, segmentId, furnitureId: -1, editType: 0 },
+          // Robot sans meubles : gardé par HA.
+          meta: this.model?.furnituresSupported === false ? { local: 1, type: def.type, angle: 0 } : { type: def.type, angle: 0, scale: 1, segmentId, furnitureId: -1, editType: 0 },
         },
       ];
       this._dirty = true;
@@ -276,7 +297,7 @@ export class DcEditorSection extends SectionBase {
   }
 
   private _discard(): void {
-    if (this.model) this._shapes = shapesFromModel(this.model);
+    if (this.model) this._shapes = this._modelShapes();
     this._dirty = false;
     this._message = undefined;
   }
@@ -308,7 +329,7 @@ export class DcEditorSection extends SectionBase {
     const zonesChanged = restrictionsChanged(this.model, data);
     // Le backend n'écrit que des zones droites : celles en biais seraient redressées.
     if (zonesChanged && this.model?.angledZones && !confirm(this.t("angled_zones_confirm"))) return;
-    const before = this.model ? extrasOf(shapesFromModel(this.model), this.model) : undefined;
+    const before = this.model ? extrasOf(this._modelShapes(), this.model) : undefined;
     const extras = extrasOf(this._shapes, this.model);
     const changed = (k: keyof ReturnType<typeof extrasOf>) => !!before && JSON.stringify(before[k]) !== JSON.stringify(extras[k]);
     // Meubles et rideaux : fonction non testée sur un vrai robot, confirmation explicite.
@@ -327,6 +348,8 @@ export class DcEditorSection extends SectionBase {
       const res = zonesChanged ? await saveRestrictions(this.hass, this.device.entry_id, data, this._mapId) : undefined;
       zonesSaved = zonesChanged;
       if (Object.keys(objects).length) await this._saveObjects(objects);
+      // Meubles gardés par HA (robot qui n'en gère pas) : rien n'est envoyé au robot.
+      if (changed("localFurnitures") && this._mapId !== undefined) await setLocalFurnitures(this.hass, this.device.entry_id, this._mapId, extras.localFurnitures);
       // Zones envoyées sans retour du robot pour l'instant : ce n'est pas une erreur.
       this._message = { text: res?.confirmed === false ? this.t("saved_unconfirmed") : this.t("saved") };
       if (zonesChanged) this._pending = { data, until: Date.now() + SYNC_TIMEOUT };
@@ -378,7 +401,7 @@ export class DcEditorSection extends SectionBase {
       this._dirty = false;
       this._history = undefined;
       // Seuls zones et murs sont restaurés : tapis, seuils, meubles… restent ceux de la carte.
-      const others = (this.model ? shapesFromModel(this.model) : this._shapes).filter((s) => !RESTRICTION_STYLES.includes(s.style));
+      const others = (this.model ? this._modelShapes() : this._shapes).filter((s) => !RESTRICTION_STYLES.includes(s.style));
       this._shapes = [...shapesFromRestrictions(snapshot.data), ...others];
     }
   }
@@ -675,9 +698,11 @@ export class DcEditorSection extends SectionBase {
       furniture: this.t("add_furniture"),
     };
     const addLabel = addLabels[this._tool] ?? this.t("add_no_go");
-    const experimental = this._tool === "furniture" || this._tool === "curtain";
+    const localFurniture = this._tool === "furniture" && this.model?.furnituresSupported === false;
+    const experimental = (this._tool === "furniture" && !localFurniture) || this._tool === "curtain";
     return html`
       ${experimental ? html`<div class="message">${this.t("experimental_hint")}</div>` : nothing}
+      ${localFurniture ? html`<div class="hint">${this.t("local_furniture_hint")}</div>` : nothing}
       ${this._tool === "furniture"
         ? html`<div class="item">
             <div class="grow title">${this.t("furniture_type")}</div>
@@ -789,10 +814,12 @@ export class DcEditorSection extends SectionBase {
       ["wall", this.t("tool_wall")],
       ...(this.model?.carpets ? [["carpet", this.t("tool_carpet")] as [Tool, string]] : []),
       ...(this.model?.virtualThresholds ? [["threshold", this.t("tool_threshold")] as [Tool, string]] : []),
-      ...(this.model?.furnituresSupported ? [["furniture", this.t("tool_furniture")] as [Tool, string]] : []),
+      // Robot sans meubles : meubles gardés par HA (affichage et zones de nettoyage).
+      ...(this.model ? [["furniture", this.t("tool_furniture")] as [Tool, string]] : []),
       ...(this.model?.curtains ? [["curtain", this.t("tool_curtain")] as [Tool, string]] : []),
       ["rooms", this.t("tool_rooms")],
       ["maps", this.t("tool_maps")],
+      ["background", this.t("tool_background")],
     ];
     return html`<div class="block">
       <div class="segmented">
@@ -809,7 +836,15 @@ export class DcEditorSection extends SectionBase {
           ></dc-maps-panel>`
         : this._tool === "rooms"
           ? this._renderRooms()
-          : this._renderRestrictions()}
+          : this._tool === "background"
+            ? html`<dc-background-editor
+                .hass=${this.hass}
+                .device=${this.device}
+                .model=${this.model}
+                .floor=${this.localFloor}
+                @background-change=${() => this.requestUpdate()}
+              ></dc-background-editor>`
+            : this._renderRestrictions()}
       ${this._message?.text ? html`<div role="status" aria-live="polite" class="message ${this._message.error ? "error" : ""}">${this._message.text}</div>` : nothing}
     </div>`;
   }

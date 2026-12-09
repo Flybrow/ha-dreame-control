@@ -3,7 +3,7 @@
 // Coordonnées en mm (repère robot).
 
 export type ShapeKind = "rect" | "line" | "point";
-export type ShapeStyle = "zone" | "no-go" | "no-mop" | "wall" | "split" | "carpet" | "threshold" | "target" | "furniture" | "curtain";
+export type ShapeStyle = "zone" | "no-go" | "no-mop" | "wall" | "split" | "carpet" | "threshold" | "target" | "furniture" | "curtain" | "background";
 
 export interface Shape {
   id: string;
@@ -16,7 +16,7 @@ export interface Shape {
 }
 
 /** Taille minimale d'un côté de rectangle (mm). */
-const MIN_RECT = 400;
+export const MIN_RECT = 400;
 
 let counter = 0;
 export const newShapeId = () => `s${Date.now().toString(36)}${(counter++).toString(36)}`;

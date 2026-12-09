@@ -189,3 +189,36 @@ def test_maps_list_keeps_edited_type():
     device.status.started = False
     types = [v["type"] for v in maps_api._describe_maps(device)["maps"][0]["recovery"]]
     assert types == ["edited", "original", "backup"]
+
+
+async def test_deleted_map_forgets_its_background_and_furniture(hass, hass_ws_client):
+    """Carte supprimée sur le robot : son image de fond (retirée de HA) et ses meubles gardés
+    par HA disparaissent aussi ; ceux d'une autre carte restent."""
+    from custom_components.dreame_control.control import local_map
+
+    class Images:
+        data = {"a" * 32: {"name": "dreame_control_plan.png"}}
+        deleted: list[str] = []
+
+        async def async_delete_item(self, image_id):
+            self.deleted.append(image_id)
+            del self.data[image_id]
+
+    hass.data[local_map.IMAGE_UPLOAD] = images = Images()
+    local = local_map.get_local_map(hass, "e")
+    placement = {"image_id": "a" * 32, "width": 10, "height": 10, "x": 0, "y": 0, "scale": 1, "angle": 0, "opacity": 0.5}
+    await local.async_set_background(3, placement)
+    await local.async_set_furnitures(4, [{"type": 4, "x": 0, "y": 0, "width": 900, "height": 900, "angle": 0}])
+    device, _map_data, _ = _device([], backup=False)
+    device.device_connected = True
+    device.status.started = False
+    device.status.map_data_list[4] = SimpleNamespace(recovery_map_list=[])
+    device.delete_map = lambda map_id: {"code": 0}
+    maps_api.register(hass)
+    client = await hass_ws_client(hass)
+    with patch.object(maps_api, "get_coordinator", return_value=SimpleNamespace(device=device)):
+        await client.send_json({"id": 1, "type": "dreame_control/maps/action", "entry_id": "e", "op": "delete", "map_id": 3})
+        msg = await client.receive_json()
+    assert msg["success"], msg
+    assert set(await local.async_floors()) == {"4"}
+    assert images.deleted == ["a" * 32]

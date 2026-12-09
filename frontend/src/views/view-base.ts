@@ -3,7 +3,8 @@
 
 import { LitElement, css, html, nothing } from "lit";
 import { property, query, state } from "lit/decorators.js";
-import { callDreame, errorText, isAdmin, roomNamesFor, subscribeMap, subscribeNativeMap, vacuumEntityOf, type DeviceInfo, type MapEvent } from "../api";
+import { callDreame, errorText, isAdmin, roomNamesFor, subscribeLocalMap, subscribeMap, subscribeNativeMap, vacuumEntityOf, type DeviceInfo, type MapEvent } from "../api";
+import { LocalMapFeed, localFloorOf, localFurnituresFor } from "../map/local-map";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import { deepActiveElement } from "../focus";
 import { haptic } from "../haptics";
@@ -27,7 +28,7 @@ import {
   mdiRouterWireless,
   mdiTimerOutline,
 } from "../icons";
-import type { DcMapView, MapHoldDetail, MapTapDetail, RoomStates } from "../map/map-view";
+import type { DcMapView, MapHoldDetail, MapTapDetail, RoomStates, ShapeTapDetail } from "../map/map-view";
 import "../map/map-view";
 import { MapModel, type Obstacle } from "../map/model";
 import { NativeFeed, nativeAllowed, nativeImageFor, sameNative, type NativeImage } from "../map/native-image";
@@ -104,6 +105,8 @@ export abstract class ViewBase extends LitElement {
     () => this.requestUpdate(),
     () => this._onReady(),
   );
+  /** Ajouts gardés par HA (image de fond, meubles), par étage. */
+  private readonly _localFeed = new LocalMapFeed(() => this.requestUpdate());
   /** Nettoyage en cours : pièces terminées / en cours, surface restante. */
   @state() protected _progress?: CleaningProgress;
   /** Menu de l'appui long sur la carte. */
@@ -404,6 +407,7 @@ export abstract class ViewBase extends LitElement {
       this._tilted = localStorage.getItem(this._tiltKey) === "1";
       this._native = localStorage.getItem(this._nativeKey) === "1";
       this._nativeFeed.clear();
+      this._localFeed.clear();
       this._model = undefined;
       this._lastMap = undefined;
       this._obstacle = undefined;
@@ -425,6 +429,8 @@ export abstract class ViewBase extends LitElement {
     });
     this._unsub = unsub;
     this._syncNative();
+    const hass = this.hass;
+    this._localFeed.start((cb) => subscribeLocalMap(hass, entry, cb));
     unsub.catch(() => {
       if (gen !== this._gen) return;
       this._unsub = undefined;
@@ -442,6 +448,7 @@ export abstract class ViewBase extends LitElement {
     this._unsub = undefined;
     this._gen++;
     this._nativeFeed.stop();
+    this._localFeed.stop();
     unsub?.then((fn) => fn()).catch(() => undefined);
   }
 
@@ -535,6 +542,7 @@ export abstract class ViewBase extends LitElement {
     el.device = this.device;
     el.model = this._model;
     el.mapView = this._mapView;
+    el.localFloor = localFloorOf(this._localFeed.floors, this._model?.floorId);
     return el;
   }
 
@@ -639,6 +647,7 @@ export abstract class ViewBase extends LitElement {
     const vac = this._vacuum;
     const mapState = this._mapState;
     const model = this._overrideModel(mapState) ?? this._model;
+    const local = localFloorOf(this._localFeed.floors, model?.floorId);
     return html`
       ${model && !model.empty
         ? html`<dc-map-view
@@ -654,6 +663,8 @@ export abstract class ViewBase extends LitElement {
             .locked=${this._locked}
             .tilted=${this._tilted}
             .native=${this._nativeImage(model, mapState)}
+            .background=${mapState.background ?? local.background ?? null}
+            .localFurnitures=${localFurnituresFor(model, local)}
             .hintTouch=${this._t("hint_two_fingers")}
             .hintWheel=${this._t("hint_ctrl_wheel")}
             .deleteLabel=${this._t("delete")}
@@ -663,6 +674,7 @@ export abstract class ViewBase extends LitElement {
             @map-tap=${(e: CustomEvent<MapTapDetail>) => this._sectionEl?.onMapTap(e.detail)}
             @shape-change=${(e: CustomEvent<Shape>) => this._sectionEl?.onShapeChange(e.detail)}
             @shape-delete=${(e: CustomEvent<Shape>) => this._sectionEl?.onShapeDelete(e.detail)}
+            @shape-tap=${(e: CustomEvent<ShapeTapDetail>) => this._sectionEl?.onShapeTap(e.detail.shape, e.detail.mm)}
             @map-too-large=${() => {
               // Canvas refusé (mémoire) : la carte affichée est reconstruite à plus petite échelle,
               // carte en direct comme aperçu (historique, récupération, Wi-Fi).

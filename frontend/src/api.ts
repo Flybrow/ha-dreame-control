@@ -3,6 +3,7 @@
 import type { HassEntity, HomeAssistant } from "./ha-types";
 import { localize, type StringKey } from "./i18n";
 import type { RawMap } from "./map/model";
+import type { Background, LocalFloors, LocalFurniture } from "./map/local-map";
 
 export const DOMAIN = "dreame_control";
 
@@ -86,6 +87,35 @@ export const subscribeNativeMap = (hass: HomeAssistant, entryId: string, callbac
     type: `${DOMAIN}/map/native/subscribe`,
     entry_id: entryId,
   });
+
+/** Ajouts gardés par HA (image de fond, meubles), puis chaque changement. */
+export const subscribeLocalMap = (hass: HomeAssistant, entryId: string, callback: (event: { floors?: LocalFloors }) => void) =>
+  hass.connection.subscribeMessage<{ floors?: LocalFloors }>(callback, { type: `${DOMAIN}/local_map/subscribe`, entry_id: entryId });
+
+/** Image de fond d'un étage ; `null` la retire (l'image envoyée est alors supprimée). */
+export const setBackground = (hass: HomeAssistant, entryId: string, floor: number, background: Background | null) =>
+  hass.callWS<null>({ type: `${DOMAIN}/local_map/background`, entry_id: entryId, floor, background });
+
+/** Meubles gardés par HA d'un étage (liste complète). */
+export const setLocalFurnitures = (hass: HomeAssistant, entryId: string, floor: number, furnitures: LocalFurniture[]) =>
+  hass.callWS<null>({ type: `${DOMAIN}/local_map/furnitures`, entry_id: entryId, floor, furnitures });
+
+/** Préfixe du nom des images envoyées par Dreame Control : seules celles-ci peuvent servir de fond
+ *  et être supprimées par l'intégration (jamais une photo de profil). Même valeur dans local_map.py. */
+export const IMAGE_PREFIX = "dreame_control_";
+
+/** Envoie une image à HA (intégration image_upload) ; renvoie son identifiant. */
+export const uploadImage = async (hass: HomeAssistant, file: Blob, name: string): Promise<string> => {
+  if (!hass.fetchWithAuth) throw new Error("upload unavailable");
+  const form = new FormData();
+  form.append("file", file, IMAGE_PREFIX + name);
+  const res = await hass.fetchWithAuth("/api/image/upload", { method: "POST", body: form });
+  if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { code: res.status === 413 ? "image_too_large" : "upload_failed" });
+  return ((await res.json()) as { id: string }).id;
+};
+
+/** Supprime une image envoyée qui n'a finalement pas servi (échec de l'enregistrement). */
+export const deleteImage = (hass: HomeAssistant, imageId: string) => hass.callWS<null>({ type: "image/delete", image_id: imageId });
 
 /** Carte d'un nettoyage passé : `ts` (date exacte) prime sur la position `index`. */
 export const fetchHistoryMap = (hass: HomeAssistant, entryId: string, index: number, ts?: number) =>

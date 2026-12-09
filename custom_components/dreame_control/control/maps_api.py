@@ -26,6 +26,7 @@ from homeassistant.core import HomeAssistant
 
 from ..const import CONF_ICON_SET, LOGGER
 from .devices import DeviceNotFound, get_coordinator
+from .local_map import get_local_map
 from .map_stream import build_payload
 from .robot_ops import RobotError, backup_map, check_response, map_change, send_acknowledged
 
@@ -188,7 +189,17 @@ async def ws_maps_action(hass, connection, msg) -> None:
         LOGGER.warning("Dreame Control : action de carte %s en échec : %s", op, err)
         connection.send_error(msg["id"], "failed", str(err) or type(err).__name__)
         return
+    if op == "delete":
+        await _async_forget_local_floor(hass, msg["entry_id"], msg["map_id"])
     connection.send_result(msg["id"], result)
+
+
+async def _async_forget_local_floor(hass: HomeAssistant, entry_id: str, map_id: int) -> None:
+    """Carte supprimée : son image de fond et ses meubles gardés par HA ne servent plus."""
+    try:
+        await get_local_map(hass, entry_id).async_clear_floor(map_id)
+    except Exception as err:  # noqa: BLE001 - la carte est supprimée, le reste est secondaire
+        LOGGER.warning("Dreame Control : ajouts de la carte %s non retirés : %s", map_id, err)
 
 
 @websocket_api.websocket_command(

@@ -28,6 +28,8 @@ export interface HomeAssistant {
   themes?: { darkMode?: boolean };
   connection: HassConnection;
   callWS<T>(msg: Record<string, unknown>): Promise<T>;
+  /** Requête HTTP authentifiée (envoi de fichiers). */
+  fetchWithAuth?(path: string, init?: RequestInit): Promise<Response>;
   callApi<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, data?: Record<string, unknown>): Promise<T>;
   callService(
     domain: string,

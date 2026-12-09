@@ -48,7 +48,8 @@ const runsOf = (cells: Set<number>): number[] => {
   return runs;
 };
 
-export const fakeMap = (withPath: boolean, robotStep = 0): RawMap => {
+/** @param robotFurniture meubles enregistrés dans le robot (sinon : robot qui n'en gère pas). */
+export const fakeMap = (withPath: boolean, robotStep = 0, robotFurniture = true): RawMap => {
   const layers: Record<string, Set<number>> = {};
   const walls = new Set<number>();
   for (const r of ROOMS) {
@@ -107,10 +108,12 @@ export const fakeMap = (withPath: boolean, robotStep = 0): RawMap => {
     no_mop: [[...toMm(150, 70), ...toMm(170, 70), ...toMm(170, 85), ...toMm(150, 85)]],
     path,
     // Meubles [x, y, largeur, hauteur, type, édition, angle, échelle, pièce, id] et rideau.
-    furnitures: [
-      [...toMm(40, 20), 2100, 900, 5, 0, 0, 1, 1, 1],
-      [...toMm(117, 55), 1200, 700, 26, 0, 0, 1, 2, 2],
-    ],
+    furnitures: robotFurniture
+      ? [
+          [...toMm(40, 20), 2100, 900, 5, 0, 0, 1, 1, 1],
+          [...toMm(117, 55), 1200, 700, 26, 0, 0, 1, 2, 2],
+        ]
+      : null,
     curtains: [[...toMm(4, 72), ...toMm(30, 72)]],
   };
 };
@@ -120,3 +123,13 @@ export const roomName = (r: RoomDef, lang: string): string => (lang === "fr" ? r
 
 export const roomNamesIn = (lang: string): Record<string, string> =>
   Object.fromEntries(ROOMS.map((r) => [String(r.id), roomName(r, lang)]));
+
+/** Meubles gardés par Home Assistant (démo d'un robot qui n'en gère pas) : canapé, table, lit. */
+export const localFurnitures = () => [
+  { type: 5, x: toMm(40, 20)[0], y: toMm(40, 20)[1], width: 2100, height: 900, angle: 0 },
+  { type: 26, x: toMm(117, 55)[0], y: toMm(117, 55)[1], width: 1200, height: 700, angle: 0 },
+  { type: 2, x: toMm(169, 40)[0], y: toMm(169, 40)[1], width: 1600, height: 2000, angle: 0 },
+];
+
+/** Taille du plan du logement fictif (demo/plan.svg, image de fond de la démo) : 5 px par case, 1 px = 10 mm. */
+export const PLAN_SIZE = { width: W * 5, height: H * 5 };

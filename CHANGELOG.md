@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Map background image** (Map & zones › Background image): a plan of your home shown on the map, per floor, on all your screens. Drag its centre handle to place it, pull a corner to resize it; quarter turn, fine rotation, opacity, "Fit to map". Kept in Home Assistant: the robot does not see it.
+- **Tap a piece of furniture or a rug in Zone mode**: the cleaning zone around it is created (tap again to remove it). Robot or Home Assistant furniture, drawn or detected rugs.
+- **Furniture for robots that do not handle it** (such as the D10 Plus): the Furniture tool of Map & zones keeps it in Home Assistant. It shows on the map and is used to create zones; the robot does not know about it.
+
 ## 1.5.0 — 2026-12-08
 
 - **Schedule presence explained and configurable**: the Schedules editor shows what "home empty" is based on (by default Home Assistant's Home zone, i.e. the people at home) and what detects a presence right now. You can base it on the entities of your choice: people, trackers, presence, occupancy or motion sensors (an unavailable entity counts as a presence). A condition changed in Home Assistant is still kept.

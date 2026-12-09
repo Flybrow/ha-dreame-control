@@ -98,7 +98,9 @@ Set up in the visual editor:
 - **Full**: the whole map.
 - **Rooms**: tap rooms on the map or in the list; the tap order is the
   cleaning order.
-- **Zone**: up to **5 rectangles** to add, move and resize on the map.
+- **Zone**: up to **5 rectangles** to add, move and resize on the map. **Tap a
+  piece of furniture or a rug**: the zone around it is created (tap it again to
+  remove it).
 - **Point**: tap the map, adjust the marker, then **Go here** or **Clean
   around**.
 - **Number of passes** for rooms, zones and "Clean around".
@@ -165,6 +167,9 @@ If a cleaning is running, these actions ask to confirm that they replace it.
 - **Carpets** and **thresholds** (supported models).
 - **Furniture** (beds, sofas, tables, toilet, food bowl, fridge, washing
   machine, wardrobe…) and **curtains** (experimental, asks for confirmation).
+  **Robot that does not handle furniture**: it is kept in Home Assistant, shown
+  on the map on all your screens and usable to create a cleaning zone; the
+  robot does not know about it.
 - **Save** or **discard changes**; warns if you leave the tab without saving.
 - **Previous versions** of no-go zones, no-mop zones and walls: each save
   keeps the previous version in Home Assistant (30 versions), **restored in one
@@ -198,6 +203,14 @@ mop, ignore…).
 - After a mapping: **keep the new map** or **go back to the old one**.
 - **Wi-Fi coverage map** (green = excellent → red = poor) with the **router
   position**, which you can set (long press on the map).
+
+### Background image
+- A **plan of your home** (PNG, JPEG, GIF, WebP, SVG) shown on the map, **per
+  floor**, at the **opacity** you choose, on all your screens.
+- **Adjust**: drag the centre handle (position), pull a corner (size), quarter turn or
+  fine **rotation**, **fit to map**.
+- Kept in Home Assistant: the robot does not see it. Very large images are
+  scaled down (3,000 px per side at most).
 
 ## 6. Schedules tab
 

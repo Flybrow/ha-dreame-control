@@ -1,0 +1,266 @@
+"""Ajouts propres à Home Assistant sur la carte, par étage : image de fond et meubles.
+
+Le robot ne les connaît pas : ils sont gardés par l'intégration, affichés par chaque carte
+ouverte et servent à créer des zones de nettoyage (toucher un meuble en mode Zone).
+- Image de fond : un plan du logement. L'image elle-même est gardée par l'intégration
+  « image_upload » de Home Assistant (envoi par /api/image/upload, servie par
+  /api/image/serve/<id>/original, comme les photos de profil) ; ce module garde l'image
+  choisie et son placement (centre en mm, échelle en mm par pixel, angle, opacité).
+- Meubles : pour les robots dont la carte n'en gère pas (sinon ils sont enregistrés
+  dans le robot, par l'éditeur de carte).
+Lecture pour tous (chaque carte les affiche), modification réservée aux administrateurs.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import voluptuous as vol
+
+from homeassistant.components import websocket_api
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
+from homeassistant.helpers.storage import Store
+
+from ..const import DOMAIN, LOGGER
+
+STORAGE_VERSION = 1
+DATA_LOCAL_MAPS = f"{DOMAIN}_local_maps"
+SIGNAL_UPDATED = f"{DOMAIN}_local_map_updated_{{}}"
+# Collection de l'intégration image_upload (hass.data["image_upload"]).
+IMAGE_UPLOAD = "image_upload"
+# Préfixe du nom des images envoyées par l'interface (api.ts, IMAGE_PREFIX) : seules celles-ci
+# peuvent servir de fond et être supprimées ici (jamais une photo de profil ou d'une autre carte).
+IMAGE_PREFIX = "dreame_control_"
+MAX_FURNITURES = 200
+
+_COORD = vol.All(vol.Coerce(float), vol.Range(min=-1_000_000, max=1_000_000))
+_PIXELS = vol.All(int, vol.Range(min=1, max=20_000))
+_ANGLE = vol.All(vol.Coerce(float), vol.Range(min=-360, max=360))
+_FLOOR = vol.All(int, vol.Range(min=0))
+
+BACKGROUND = vol.Schema(
+    {
+        # Identifiant donné par image_upload (16 octets en hexadécimal).
+        vol.Required("image_id"): vol.Match(r"^[0-9a-f]{32}$"),
+        # Taille de l'image (px) : la carte la place sans attendre son chargement.
+        vol.Required("width"): _PIXELS,
+        vol.Required("height"): _PIXELS,
+        # Centre de l'image dans le repère du robot (mm).
+        vol.Required("x"): _COORD,
+        vol.Required("y"): _COORD,
+        # Millimètres par pixel de l'image.
+        vol.Required("scale"): vol.All(vol.Coerce(float), vol.Range(min=0.01, max=10_000)),
+        # Degrés, sens inverse des aiguilles d'une montre (repère du robot).
+        vol.Required("angle"): _ANGLE,
+        vol.Required("opacity"): vol.All(vol.Coerce(float), vol.Range(min=0.05, max=1)),
+    }
+)
+
+# Meuble : type (mêmes numéros que l'appli Dreame), centre et taille en mm, angle.
+FURNITURE = vol.Schema(
+    {
+        vol.Required("type"): vol.All(int, vol.Range(min=0, max=999)),
+        vol.Required("x"): _COORD,
+        vol.Required("y"): _COORD,
+        vol.Required("width"): vol.All(vol.Coerce(float), vol.Range(min=50, max=20_000)),
+        vol.Required("height"): vol.All(vol.Coerce(float), vol.Range(min=50, max=20_000)),
+        vol.Optional("angle", default=0): _ANGLE,
+    }
+)
+FURNITURES = vol.All([FURNITURE], vol.Length(max=MAX_FURNITURES))
+
+
+class LocalMap:
+    """Ajouts d'un appareil : {étage (texte) : {"background": …, "furnitures": […]}}."""
+
+    def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
+        self._hass = hass
+        self._entry_id = entry_id
+        self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.local_map.{entry_id}")
+        self._floors: dict[str, dict[str, Any]] | None = None
+        self._lock = asyncio.Lock()
+        # Une modification à la fois (lecture, écriture, image remplacée) : deux écrans qui
+        # enregistrent ensemble ne s'écrasent pas, et aucune image remplacée n'est oubliée.
+        self._write_lock = asyncio.Lock()
+
+    async def async_floors(self) -> dict[str, dict[str, Any]]:
+        # Verrou : deux premiers appels simultanés ne doivent pas charger deux fois.
+        async with self._lock:
+            if self._floors is None:
+                stored = await self._store.async_load() or {}
+                self._floors = dict(stored.get("floors", {}))
+        return self._floors
+
+    async def _async_update(self, floor: int, changes: dict[str, Any]) -> dict[str, dict[str, Any]]:
+        """Remplace (ou retire si vide) des ajouts d'un étage, enregistre puis prévient.
+        Appelé sous `_write_lock`. Une erreur levée par l'écriture (dossier impossible à créer)
+        laisse tout tel quel ; HA se contente de journaliser les autres échecs d'écriture."""
+        floors = dict(await self.async_floors())
+        content = {k: v for k, v in floors.get(str(floor), {}).items() if k not in changes}
+        content.update({k: v for k, v in changes.items() if v})
+        if content:
+            floors[str(floor)] = content
+        else:
+            floors.pop(str(floor), None)
+        await self._store.async_save({"floors": floors})
+        self._floors = floors
+        async_dispatcher_send(self._hass, SIGNAL_UPDATED.format(self._entry_id), dict(floors))
+        return floors
+
+    async def async_set_background(self, floor: int, background: dict[str, Any] | None) -> None:
+        async with self._write_lock:
+            previous = (await self.async_floors()).get(str(floor), {}).get("background")
+            floors = await self._async_update(floor, {"background": background})
+            if previous and (background is None or previous["image_id"] != background["image_id"]):
+                await self._async_forget_image(previous["image_id"], floors)
+
+    async def async_set_furnitures(self, floor: int, furnitures: list[dict[str, Any]]) -> None:
+        async with self._write_lock:
+            await self._async_update(floor, {"furnitures": furnitures})
+
+    async def async_clear_floor(self, floor: int) -> None:
+        """Carte supprimée sur le robot : son image et ses meubles aussi."""
+        async with self._write_lock:
+            if str(floor) not in await self.async_floors():
+                return
+            previous = (await self.async_floors())[str(floor)].get("background")
+            floors = await self._async_update(floor, {"background": None, "furnitures": None})
+            if previous:
+                await self._async_forget_image(previous["image_id"], floors)
+
+    async def async_remove(self) -> None:
+        """Appareil supprimé : ses images et ses ajouts."""
+        for content in (await self.async_floors()).values():
+            if background := content.get("background"):
+                await async_delete_image(self._hass, background["image_id"])
+        await self._store.async_remove()
+
+    async def _async_forget_image(self, image_id: str, floors: dict[str, dict[str, Any]]) -> None:
+        # Image encore utilisée par un autre étage : gardée.
+        if all((c.get("background") or {}).get("image_id") != image_id for c in floors.values()):
+            await async_delete_image(self._hass, image_id)
+
+
+def image_exists(hass: HomeAssistant, image_id: str) -> bool:
+    """Image envoyée par Dreame Control (et encore présente)."""
+    images = hass.data.get(IMAGE_UPLOAD)
+    item = images.data.get(image_id) if images is not None else None
+    return item is not None and str(item.get("name") or "").startswith(IMAGE_PREFIX)
+
+
+async def async_delete_image(hass: HomeAssistant, image_id: str) -> None:
+    """Supprime une image envoyée par Dreame Control ; absente, d'une autre origine ou
+    image_upload indisponible : rien à faire."""
+    if not image_exists(hass, image_id):
+        return
+    images = hass.data[IMAGE_UPLOAD]
+    try:
+        await images.async_delete_item(image_id)
+    except Exception as err:  # noqa: BLE001 - une image orpheline ne doit pas bloquer l'enregistrement
+        LOGGER.warning("Dreame Control : image de fond %s non supprimée : %s", image_id, err)
+
+
+def get_local_map(hass: HomeAssistant, entry_id: str) -> LocalMap:
+    items: dict[str, LocalMap] = hass.data.setdefault(DATA_LOCAL_MAPS, {})
+    if entry_id not in items:
+        items[entry_id] = LocalMap(hass, entry_id)
+    return items[entry_id]
+
+
+async def async_remove_local_map(hass: HomeAssistant, entry_id: str) -> None:
+    local = hass.data.get(DATA_LOCAL_MAPS, {}).pop(entry_id, None) or LocalMap(hass, entry_id)
+    await local.async_remove()
+
+
+def _known_entry(hass: HomeAssistant, connection, msg) -> bool:
+    entry = hass.config_entries.async_get_entry(msg["entry_id"])
+    if entry is None or entry.domain != DOMAIN:
+        connection.send_error(msg["id"], "not_found", "Unknown device")
+        return False
+    return True
+
+
+@callback
+def register(hass: HomeAssistant) -> None:
+    websocket_api.async_register_command(hass, ws_subscribe)
+    websocket_api.async_register_command(hass, ws_background)
+    websocket_api.async_register_command(hass, ws_furnitures)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "dreame_control/local_map/subscribe", vol.Required("entry_id"): str})
+@websocket_api.async_response
+async def ws_subscribe(hass, connection, msg) -> None:
+    """Ajouts de l'appareil, puis chaque changement (toutes les cartes ouvertes suivent)."""
+    if not _known_entry(hass, connection, msg):
+        return
+    floors = await get_local_map(hass, msg["entry_id"]).async_floors()
+
+    @callback
+    def forward(updated: dict[str, dict[str, Any]]) -> None:
+        connection.send_message(websocket_api.event_message(msg["id"], {"floors": updated}))
+
+    connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL_UPDATED.format(msg["entry_id"]), forward)
+    connection.send_result(msg["id"])
+    connection.send_message(websocket_api.event_message(msg["id"], {"floors": dict(floors)}))
+
+
+async def _async_save(connection, msg, action) -> None:
+    try:
+        await action()
+    except Exception as err:  # noqa: BLE001 - écriture impossible : rien n'a changé
+        LOGGER.warning("Dreame Control : ajout de carte non enregistré : %s", err)
+        connection.send_error(msg["id"], "failed", str(err) or type(err).__name__)
+        return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "dreame_control/local_map/background",
+        vol.Required("entry_id"): str,
+        vol.Required("floor"): _FLOOR,
+        # None : retire l'image de cet étage.
+        vol.Required("background"): vol.Any(None, dict),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_background(hass, connection, msg) -> None:
+    if not _known_entry(hass, connection, msg):
+        return
+    background = msg["background"]
+    if background is not None:
+        try:
+            background = BACKGROUND(background)
+        except vol.Invalid as err:
+            connection.send_error(msg["id"], "invalid_format", str(err))
+            return
+        if not image_exists(hass, background["image_id"]):
+            connection.send_error(msg["id"], "not_found", "Unknown image")
+            return
+    local = get_local_map(hass, msg["entry_id"])
+    await _async_save(connection, msg, lambda: local.async_set_background(msg["floor"], background))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "dreame_control/local_map/furnitures",
+        vol.Required("entry_id"): str,
+        vol.Required("floor"): _FLOOR,
+        vol.Required("furnitures"): list,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_furnitures(hass, connection, msg) -> None:
+    if not _known_entry(hass, connection, msg):
+        return
+    try:
+        furnitures = FURNITURES(msg["furnitures"])
+    except vol.Invalid as err:
+        connection.send_error(msg["id"], "invalid_format", str(err))
+        return
+    local = get_local_map(hass, msg["entry_id"])
+    await _async_save(connection, msg, lambda: local.async_set_furnitures(msg["floor"], furnitures))

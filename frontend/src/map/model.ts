@@ -320,6 +320,8 @@ export class MapModel {
   readonly carpets: Polygon[] | null;
   /** Tapis (créés à la main puis détectés) avec leurs réglages. */
   readonly carpetInfo: CarpetInfo[];
+  /** Contours des tapis détectés par le robot (hors tapis ignorés), sur les modèles qui les donnent. */
+  readonly detectedCarpets: Polygon[];
   /** Routeur Wi-Fi placé par l'utilisateur (carte Wi-Fi). */
   readonly router: Pose | null;
   readonly virtualThresholds: number[][] | null;
@@ -461,6 +463,9 @@ export class MapModel {
       ...(raw.carpets ?? []).map((c) => info(c, 1)),
       ...(raw.detected_carpets ?? []).filter((c) => c[13] !== true).map((c) => info(c, 0)),
     ].filter((c): c is CarpetInfo => !!c);
+    this.detectedCarpets = (raw.detected_carpets ?? [])
+      .filter((c) => c[13] !== true && c.length >= 8 && c.slice(0, 8).every((v) => typeof v === "number"))
+      .map((c) => toPolygon((c as number[]).slice(0, 8)));
     const router = raw.router_position;
     this.router = router && router.length >= 2 ? { x: Number(router[0]), y: Number(router[1]), angle: 0 } : null;
     this.virtualThresholds = raw.virtual_thresholds ?? null;

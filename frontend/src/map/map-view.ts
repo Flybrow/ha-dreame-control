@@ -27,6 +27,7 @@ import { dragsMap } from "./gestures";
 import { displayRotation } from "./screen-vector";
 import { robotIcon, chargerIcon, routerIcon } from "./markers";
 import { moveHandle, translate, type Shape } from "./shapes";
+import { NO_FURNITURES, backgroundBox, backgroundUrl, type Background, type LocalFurniture } from "./local-map";
 
 export interface MapTapDetail {
   room: number;
@@ -47,10 +48,24 @@ interface ShapeDrag {
   pointerId: number;
   mode: "move" | 0 | 1;
   start: [number, number];
+  /** Position de départ à l'écran (px) : sans déplacement, c'est un simple toucher. */
+  startPx: { x: number; y: number };
+  /** Tolérance (px) avant de considérer un déplacement : plus fine à la souris qu'au doigt. */
+  slop: number;
+  /** Déplacement commencé (définitif pour ce geste) : la forme suit le pointeur. */
+  moved: boolean;
   original: Shape;
 }
 
+/** Toucher d'une forme sans la déplacer : la forme et le point touché (mm). */
+export interface ShapeTapDetail {
+  shape: Shape;
+  mm: [number, number];
+}
+
 const TAP_TOLERANCE = 8;
+/** Souris : un glisser de quelques pixels déplace déjà une forme (réglage fin). */
+const MOUSE_SHAPE_SLOP = 2;
 /** Durée d'un appui long (ms). */
 const HOLD_MS = 550;
 const TOP_RESERVED = 48;
@@ -123,6 +138,10 @@ export class DcMapView extends LitElement {
    * décode pas, la carte reste dessinée par Dreame Control).
    */
   @property({ attribute: false }) native: NativeImage | null = null;
+  /** Image de fond de l'étage (plan du logement), posée sur la carte à son opacité. */
+  @property({ attribute: false }) background: Background | null = null;
+  /** Meubles gardés par Home Assistant (robots dont la carte n'en gère pas). */
+  @property({ attribute: false }) localFurnitures: readonly LocalFurniture[] = NO_FURNITURES;
   /** Chargement de l'image native (affichée une fois chargée). */
   private readonly _nativeLoader = new NativeImageLoader(() => this.requestUpdate());
 
@@ -577,19 +596,30 @@ export class DcMapView extends LitElement {
   private _onShapeDown(ev: PointerEvent, shape: Shape, mode: ShapeDrag["mode"]): void {
     ev.stopPropagation();
     (ev.currentTarget as Element).setPointerCapture(ev.pointerId);
-    this._drag = { pointerId: ev.pointerId, mode, start: this._mmAt(ev), original: shape, current: shape };
+    this._drag = {
+      pointerId: ev.pointerId,
+      mode,
+      start: this._mmAt(ev),
+      startPx: { x: ev.clientX, y: ev.clientY },
+      slop: ev.pointerType === "mouse" ? MOUSE_SHAPE_SLOP : TAP_TOLERANCE,
+      moved: false,
+      original: shape,
+      current: shape,
+    };
   }
 
   private _onShapeMove(ev: PointerEvent): void {
     const drag = this._drag;
     if (!drag || drag.pointerId !== ev.pointerId) return;
     ev.stopPropagation();
+    // Tant que le pointeur reste dans la tolérance, la forme ne bouge pas (un toucher reste un toucher).
+    if (!drag.moved && Math.hypot(ev.clientX - drag.startPx.x, ev.clientY - drag.startPx.y) < drag.slop) return;
     const [x, y] = this._mmAt(ev);
     const current =
       drag.mode === "move"
         ? translate(drag.original, x - drag.start[0], y - drag.start[1])
         : moveHandle(drag.original, drag.mode, x, y);
-    this._drag = { ...drag, current };
+    this._drag = { ...drag, moved: true, current };
   }
 
   private _onShapeUp(ev: PointerEvent): void {
@@ -599,6 +629,13 @@ export class DcMapView extends LitElement {
     this._drag = undefined;
     // Geste interrompu (défilement, appel entrant…) : la forme reprend sa place.
     if (ev.type === "pointercancel") return;
+    // Pas de déplacement (au doigt près) : un toucher, pas une modification. La forme n'a
+    // pas bougé, et la section peut traiter le toucher (ex. un meuble sous une zone).
+    if (!drag.moved) {
+      const detail: ShapeTapDetail = { shape: drag.original, mm: drag.start };
+      this.dispatchEvent(new CustomEvent("shape-tap", { detail, bubbles: true, composed: true }));
+      return;
+    }
     this.dispatchEvent(new CustomEvent("shape-change", { detail: drag.current, bubbles: true, composed: true }));
   }
 
@@ -633,13 +670,28 @@ export class DcMapView extends LitElement {
         if (shape.kind === "rect") {
           const c = this._project(m, x1, y0);
           const d = this._project(m, x0, y1);
-          body = svg`<polygon class="body ${shape.style}" points="${a} ${c} ${b} ${d}"
+          // Cadre de l'image de fond : il couvre souvent toute la carte, son intérieur laisse
+          // donc passer les gestes de la carte (zoom, déplacement) ; poignée centrale pour le déplacer.
+          body =
+            shape.style === "background"
+              ? svg`<polygon class="frame ${shape.style}" points="${a} ${c} ${b} ${d}" />`
+              : svg`<polygon class="body ${shape.style}" points="${a} ${c} ${b} ${d}"
             @pointerdown=${down("move")} @pointermove=${move} @pointerup=${up} @pointercancel=${up} />`;
           del = c;
         } else {
           body = svg`<line class="body ${shape.style}" x1=${a[0]} y1=${a[1]} x2=${b[0]} y2=${b[1]}
             @pointerdown=${down("move")} @pointermove=${move} @pointerup=${up} @pointercancel=${up} />`;
           del = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - 22];
+        }
+        // Cadre de l'image de fond : on la retire depuis l'onglet, pas d'un geste sur la carte.
+        if (shape.style === "background") {
+          const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+          return svg`<g>${body}${handle(a, 0)}${handle(b, 1)}
+            <g class="move-handle" transform="translate(${mid[0]} ${mid[1]})"
+              @pointerdown=${down("move")} @pointermove=${move} @pointerup=${up} @pointercancel=${up}>
+              <circle r="16" /><path d="M0 -10 L0 10 M-10 0 L10 0 M-3 -7 L0 -10 L3 -7 M-3 7 L0 10 L3 7 M-7 -3 L-10 0 L-7 3 M7 -3 L10 0 L7 3" />
+            </g>
+          </g>`;
         }
         return svg`<g>
           ${body}${handle(a, 0)}${handle(b, 1)}
@@ -916,9 +968,28 @@ export class DcMapView extends LitElement {
     const native = this._nativeActive;
     return svg`
       <svg class="overlay" viewBox="0 0 ${b.w} ${b.h}" preserveAspectRatio="none">
+        ${this.background ? this._renderBackground(this.background) : nothing}
         ${native?.hidePath ? nothing : this._renderPath(pt, pal.path)}
         ${native ? nothing : guard([model, this.hideRestrictions], () => this._staticOverlay(pt))}
+        ${this.hideRestrictions ? nothing : guard([model, this.localFurnitures], () => this.localFurnitures.map((f) => this._furniture(pt, f)))}
       </svg>`;
+  }
+
+  /** Meuble (du robot ou gardé par HA) : rectangle tourné autour de son centre. */
+  private _furniture(pt: (x: number, y: number) => string, f: { x: number; y: number; width: number; height: number; angle: number }) {
+    const grid = this.model!.grid;
+    const [cx, cy] = pt(f.x, f.y).split(",").map(Number);
+    const w = f.width / grid;
+    const h = f.height / grid;
+    return svg`<rect class="furniture" x=${cx - w / 2} y=${cy - h / 2} width=${w} height=${h} rx="0.6"
+      transform="rotate(${-f.angle} ${cx} ${cy})" />`;
+  }
+
+  /** Image de fond : rectangle de l'image tourné autour de son centre, sans déformation. */
+  private _renderBackground(bg: Background) {
+    const box = backgroundBox(this.model!, bg);
+    return svg`<image class="background" href=${backgroundUrl(bg)} x=${box.x} y=${box.y} width=${box.w} height=${box.h}
+      preserveAspectRatio="none" opacity=${bg.opacity} transform="rotate(${box.rotate} ${box.cx} ${box.cy})" />`;
   }
 
   /** Zones, murs, meubles… : recalculés seulement quand la carte change (pas pendant un zoom). */
@@ -937,13 +1008,7 @@ export class DcMapView extends LitElement {
           return svg`<ellipse cx=${(x0 + x1) / 2} cy=${(y0 + y1) / 2} rx=${(x1 - x0) / 2} ry=${(y1 - y0) / 2} class="carpet" />`;
         })}
         ${model.ramps.map((p) => svg`<polygon points=${this._polygon(p)} class="ramp" />`)}
-        ${model.furnitures.map((f) => {
-          const [cx, cy] = pt(f.x, f.y).split(",").map(Number);
-          const w = f.width / model.grid;
-          const h = f.height / model.grid;
-          return svg`<rect class="furniture" x=${cx - w / 2} y=${cy - h / 2} width=${w} height=${h} rx="0.6"
-            transform="rotate(${-f.angle} ${cx} ${cy})" />`;
-        })}
+        ${model.furnitures.map((f) => this._furniture(pt, f))}
         ${this.hideRestrictions ? nothing : model.noGo.map((p) => svg`<polygon points=${this._polygon(p)} class="no-go" />`)}
         ${this.hideRestrictions ? nothing : model.noMop.map((p, i) => (model.noMopHidden[i] ? nothing : svg`<polygon points=${this._polygon(p)} class="no-mop" />`))}
         ${model.activeAreas.map((p) => svg`<polygon points=${this._polygon(p)} class="active" />`)}
@@ -1485,6 +1550,30 @@ export class DcMapView extends LitElement {
     .shapes polygon.carpet {
       fill: rgba(127, 127, 127, 0.25);
       stroke: var(--secondary-text-color);
+    }
+    .shapes polygon.frame {
+      fill: none;
+      stroke: var(--primary-color);
+      stroke-width: 2;
+      stroke-dasharray: 8 5;
+      pointer-events: none;
+    }
+    .shapes .move-handle {
+      pointer-events: auto;
+      cursor: move;
+      touch-action: none;
+    }
+    .shapes .move-handle circle {
+      fill: var(--primary-color);
+      stroke: var(--card-background-color, #fff);
+      stroke-width: 2.5;
+    }
+    .shapes .move-handle path {
+      fill: none;
+      stroke: var(--text-primary-color, #fff);
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
     }
     .shapes polygon.furniture {
       fill: rgba(127, 127, 127, 0.3);

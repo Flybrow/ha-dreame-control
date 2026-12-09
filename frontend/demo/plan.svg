@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="650" viewBox="0 0 1000 650">
+<!-- Plan fictif de la démo (image de fond) : pièces de fake-map.ts, 1 px = 10 mm. -->
+<rect width="1000" height="650" fill="#fafaf7"/>
+<rect x="15" y="290" width="455" height="345" fill="none" stroke="#2b2b2b" stroke-width="8"/>
+<rect x="465" y="290" width="245" height="165" fill="none" stroke="#2b2b2b" stroke-width="8"/>
+<rect x="465" y="450" width="245" height="185" fill="none" stroke="#2b2b2b" stroke-width="8"/>
+<rect x="705" y="340" width="285" height="295" fill="none" stroke="#2b2b2b" stroke-width="8"/>
+<rect x="15" y="10" width="345" height="285" fill="none" stroke="#2b2b2b" stroke-width="8"/>
+<rect x="705" y="140" width="285" height="205" fill="none" stroke="#2b2b2b" stroke-width="8"/>
+<rect x="460" y="495" width="15" height="55" fill="#fafaf7"/>
+<rect x="460" y="345" width="15" height="55" fill="#fafaf7"/>
+<rect x="500" y="445" width="65" height="15" fill="#fafaf7"/>
+<rect x="700" y="510" width="15" height="65" fill="#fafaf7"/>
+<rect x="750" y="335" width="65" height="15" fill="#fafaf7"/>
+<rect x="100" y="285" width="75" height="15" fill="#fafaf7"/>
+</svg>

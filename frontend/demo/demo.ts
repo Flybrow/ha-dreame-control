@@ -4,7 +4,7 @@
 import "../src/index";
 import type { HassEntity, HomeAssistant } from "../src/ha-types";
 import { buildConfig, newSchedule } from "../src/views/automations";
-import { fakeMap, ROOMS, roomName, roomNamesIn } from "./fake-map";
+import { fakeMap, localFurnitures, PLAN_SIZE, ROOMS, roomName, roomNamesIn } from "./fake-map";
 
 const params = new URLSearchParams(location.search);
 const dark = params.get("dark") !== "0";
@@ -153,6 +153,26 @@ for (const [entityId, config] of Object.entries(automations)) {
   states[entityId].attributes.friendly_name = String(config.alias);
 }
 
+// ?local=1 : robot sans meubles, avec image de fond et meubles gardés par HA (captures).
+const localDemo = params.get("local") === "1";
+const localFloors: Record<string, Record<string, unknown>> = localDemo
+  ? {
+      "1": {
+        background: { image_id: "d".repeat(32), ...PLAN_SIZE, x: 0, y: 0, scale: 10, angle: 0, opacity: 0.5 },
+        furnitures: localFurnitures(),
+      },
+    }
+  : {};
+const localListeners = new Set<(ev: unknown) => void>();
+const localChanged = () => localListeners.forEach((cb) => cb({ floors: { ...localFloors } }));
+const setLocal = (floor: unknown, key: string, value: unknown) => {
+  const content = { ...(localFloors[String(floor)] ?? {}) };
+  if (value && (!Array.isArray(value) || value.length)) content[key] = value;
+  else delete content[key];
+  localFloors[String(floor)] = content;
+  localChanged();
+};
+
 const hass: HomeAssistant = {
   states,
   language: lang,
@@ -162,6 +182,12 @@ const hass: HomeAssistant = {
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
     subscribeMessage: async <T,>(cb: (msg: T) => void, msg?: { type?: string }) => {
+      if (msg?.type === "dreame_control/local_map/subscribe") {
+        const send = cb as (ev: unknown) => void;
+        localListeners.add(send);
+        send({ floors: { ...localFloors } });
+        return async () => void localListeners.delete(send);
+      }
       if (msg?.type === "dreame_control/map/native/subscribe") {
         if (!nativeEvent) throw new Error("no map camera");
         cb(nativeEvent as T);
@@ -176,9 +202,9 @@ const hass: HomeAssistant = {
         return async () => undefined;
       }
       let step = 0;
-      cb({ map: fakeMap(true, step), names: roomNames } as T);
+      cb({ map: fakeMap(true, step, !localDemo), names: roomNames } as T);
       if (params.get("static") === "1") return async () => undefined;
-      const timer = setInterval(() => cb({ map: fakeMap(true, ++step % 8), names: roomNames } as T), 3000);
+      const timer = setInterval(() => cb({ map: fakeMap(true, ++step % 8, !localDemo), names: roomNames } as T), 3000);
       return async () => clearInterval(timer);
     },
   },
@@ -201,10 +227,18 @@ const hass: HomeAssistant = {
         return { map: fakeMap(true, 20), names: roomNames } as T;
       case "dreame_control/maps/list":
         return { maps: [{ map_id: 1, map_index: 1, custom_name: tr("Rez-de-chaussée", "Ground floor"), selected: true, recovery: [] }], multi_map: false, can_recover: true, running: false } as T;
+      case "dreame_control/local_map/background":
+        setLocal(msg.floor, "background", msg.background);
+        return null as T;
+      case "dreame_control/local_map/furnitures":
+        setLocal(msg.floor, "furnitures", msg.furnitures);
+        return null as T;
       default:
         return undefined as T;
     }
   },
+  // Envoi d'image (image_upload de HA) : la démo sert toujours son plan (harness.mjs).
+  fetchWithAuth: async () => new Response(JSON.stringify({ id: "e".repeat(32) }), { status: 200 }),
   callService: async () => undefined,
   // Lecture REST du fichier des automatisations (chemin administrateur de l'interface).
   callApi: async <T,>(_method: string, path: string) => {

@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## Non publié
+
+- **Image de fond de la carte** (Carte & zones › Image de fond) : un plan de votre logement affiché sur la carte, par étage, sur tous vos écrans. Faites glisser sa poignée centrale pour la placer, tirez un coin pour la taille ; quart de tour, rotation fine, opacité, « Ajuster à la carte ». Gardée dans Home Assistant : le robot ne la voit pas.
+- **Toucher un meuble ou un tapis en mode Zone** : la zone de nettoyage qui l'entoure est créée (toucher de nouveau la retire). Meubles du robot ou de Home Assistant, tapis dessinés ou détectés.
+- **Meubles pour les robots qui n'en gèrent pas** (comme le D10 Plus) : l'outil Meubles de Carte & zones les garde dans Home Assistant. Ils s'affichent sur la carte et servent à créer des zones ; le robot ne les connaît pas.
+
 ## 1.5.0 — 2026-12-08
 
 - **Présence des programmations expliquée et au choix** : l'éditeur du Planning indique sur quoi se base « maison vide » (par défaut la zone Maison de Home Assistant, c'est-à-dire les personnes à la maison) et ce qui détecte une présence en ce moment. Vous pouvez la baser sur les entités de votre choix : personnes, traceurs, capteurs de présence, d'occupation ou de mouvement (une entité indisponible compte comme une présence). Une condition modifiée dans Home Assistant reste conservée.

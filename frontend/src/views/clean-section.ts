@@ -6,6 +6,9 @@ import { callDreame, callVacuum, errorText, isAdmin } from "../api";
 import { icon, mdiDelete, mdiPencil, mdiBroom, mdiBullseye, mdiFan, mdiGamepad, mdiMapMarker, mdiHomeImportOutline, mdiPause, mdiPlay, mdiPlus, mdiRepeat, mdiStop } from "../icons";
 import type { MapTapDetail } from "../map/map-view";
 import { normalized, pointAt, rectAround, type Shape } from "../map/shapes";
+import { objectZoneAt } from "../map/object-zone";
+import { localFurnituresFor } from "../map/local-map";
+import { zonesAfterObjectTap } from "./zone-rules";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
 import { canResume, isAvailable, vacuumActions } from "./vacuum-actions";
 import { sectionStyles } from "./styles";
@@ -31,6 +34,8 @@ export class DcCleanSection extends SectionBase {
   @state() private _remote = false;
 
   @state() private _target?: Shape;
+  /** Zone posée d'office en passant en mode Zone, pas encore touchée : un meuble touché la remplace. */
+  private _autoZone?: string;
   /** Étage (carte enregistrée) de la sélection en cours : un autre étage a d'autres pièces. */
   private _mapId?: number;
   /** Tableau de formes stable tant que le point visé ne change pas (pas de redessin à chaque hass). */
@@ -60,11 +65,31 @@ export class DcCleanSection extends SectionBase {
       this._target = pointAt(detail.mm[0], detail.mm[1]);
       return;
     }
+    if (this._mode === "zone") {
+      this._objectTap(detail.mm);
+      return;
+    }
     if (this._mode !== "rooms" || !detail.room) return;
     haptic("selection");
     const next = new Set(this._selected);
     next.has(detail.room) ? next.delete(detail.room) : next.add(detail.room);
     this._selected = next;
+  }
+
+  /** Meuble ou tapis touché en mode Zone : une zone qui l'entoure (le toucher encore la retire). */
+  private _objectTap([x, y]: [number, number]): void {
+    const rect = this.model ? objectZoneAt(this.model, localFurnituresFor(this.model, this.localFloor), x, y) : null;
+    if (!rect) return;
+    const next = zonesAfterObjectTap(this._zones, rect, this._autoZone, MAX_ZONES);
+    if (next === this._zones) return;
+    haptic("selection");
+    this._zones = next;
+    this._autoZone = undefined;
+  }
+
+  /** Zone touchée sans être déplacée : le meuble ou le tapis dessous compte (retirer sa zone). */
+  onShapeTap(shape: Shape, mm: [number, number]): void {
+    if (this._mode === "zone" && shape.style === "zone") this._objectTap(mm);
   }
 
   onShapeChange(shape: Shape): void {
@@ -73,6 +98,7 @@ export class DcCleanSection extends SectionBase {
       return;
     }
     this._zones = this._zones.map((z) => (z.id === shape.id ? shape : z));
+    if (shape.id === this._autoZone) this._autoZone = undefined;
   }
 
   onShapeDelete(shape: Shape): void {
@@ -90,7 +116,11 @@ export class DcCleanSection extends SectionBase {
     if (mode !== "rooms") this._selected = EMPTY_SELECTION;
     if (mode !== "zone") this._zones = [];
     if (mode !== "point") this._target = undefined;
-    if (mode === "zone" && !this._zones.length) this._addZone();
+    if (mode === "zone" && !this._zones.length) {
+      this._addZone();
+      // Posée d'office (pas demandée) : un meuble touché la remplacera tant qu'elle n'a pas bougé.
+      this._autoZone = this._zones[0]?.id;
+    }
   }
 
   private _addZone(): void {
@@ -281,7 +311,7 @@ export class DcCleanSection extends SectionBase {
       ${this._mode === "zone"
         ? html`<div class="actions" style="align-items:center;justify-content:space-between;flex-wrap:nowrap">
             <span class="hint">${this.t("zone_hint")}</span>
-            <button class="btn outline" ?disabled=${this._zones.length >= MAX_ZONES} @click=${this._addZone}>
+            <button class="btn outline" style="flex-shrink:0;white-space:nowrap" ?disabled=${this._zones.length >= MAX_ZONES} @click=${this._addZone}>
               ${icon(mdiPlus, 18)} ${this.t("add_zone")}
             </button>
           </div>`

@@ -103,7 +103,8 @@ Configurable dans l'éditeur visuel :
 - **Pièces** : touchez les pièces sur la carte ou dans la liste ; l'ordre des
   touches est l'ordre de nettoyage.
 - **Zone** : jusqu'à **5 rectangles** à ajouter, déplacer et redimensionner
-  sur la carte.
+  sur la carte. **Touchez un meuble ou un tapis** : la zone qui l'entoure est
+  créée (toucher de nouveau la retire).
 - **Point** : touchez la carte, ajustez le repère, puis **Aller ici** ou
   **Nettoyer autour**.
 - **Nombre de passages** pour les pièces, les zones et « Nettoyer autour ».
@@ -173,6 +174,9 @@ qu'elle le remplace.
 - **Tapis** et **seuils** (modèles compatibles).
 - **Meubles** (lits, canapés, tables, toilettes, gamelle, réfrigérateur,
   lave-linge, armoire…) et **rideaux** (expérimental, confirmation demandée).
+  **Robot qui ne gère pas les meubles** : ils sont gardés dans Home Assistant,
+  affichés sur la carte de tous vos écrans et utilisables pour créer une zone
+  de nettoyage ; le robot ne les connaît pas.
 - **Enregistrer** ou **annuler les modifications** ; prévient si vous quittez
   l'onglet sans enregistrer.
 - **Versions précédentes** des zones interdites, zones sans serpillière et
@@ -210,6 +214,14 @@ serpillière, aspirer et laver, ignorer…).
   l'ancienne**.
 - **Carte de couverture Wi-Fi** (vert = excellent → rouge = mauvais) avec la
   **position du routeur**, que vous pouvez placer (appui long sur la carte).
+
+### Image de fond
+- Un **plan de votre logement** (PNG, JPEG, GIF, WebP, SVG) affiché sur la
+  carte, **par étage**, à l'**opacité** choisie, sur tous vos écrans.
+- **Régler** : faire glisser la poignée centrale (position), tirer un coin (taille),
+  quart de tour ou **rotation** fine, **ajuster à la carte**.
+- Gardé dans Home Assistant : le robot ne le voit pas. Les très grandes images
+  sont réduites (3 000 px de côté au plus).
 
 ## 6. Onglet Planning
 

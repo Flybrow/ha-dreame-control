@@ -12,11 +12,13 @@ from homeassistant.helpers import instance_id
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from ..const import DOMAIN
+from . import local_map as local_map_api
 from . import settings as settings_api
 from .assist import async_setup_assist
 from .devices import DATA_ROBOT_SALT
 from .const import DATA_CONTROL, DATA_STREAMS
 from .history import async_remove_history
+from .local_map import async_remove_local_map
 from .migration import async_remove_migration
 from .notifier import Notifier
 from .panel import async_hide_panel, async_setup_panel, async_show_panel
@@ -43,6 +45,7 @@ async def async_setup_control(hass: HomeAssistant) -> None:
     hass.data[DATA_ROBOT_SALT] = await instance_id.async_get(hass)
     async_setup_websocket(hass)
     settings_api.register(hass)
+    local_map_api.register(hass)
     await async_setup_panel(hass)
     if hass.config_entries.async_entries(DOMAIN):
         await async_show_panel(hass)
@@ -78,7 +81,7 @@ def async_unload_entry_control(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
 
 async def async_remove_entry_control(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Appareil supprimé : ses réglages, son historique de zones et sa bascule aussi.
+    """Appareil supprimé : ses réglages, son historique de zones, sa bascule, son image de fond et ses meubles aussi.
 
     Dernier appareil : panneau latéral et phrases Assist retirés (rien à piloter).
     Un simple rechargement ne les retire pas (pas de clignotement du panneau).
@@ -86,6 +89,7 @@ async def async_remove_entry_control(hass: HomeAssistant, entry: ConfigEntry) ->
     await async_remove_settings(hass, entry.entry_id)
     await async_remove_history(hass, entry.entry_id)
     await async_remove_migration(hass, entry.entry_id)
+    await async_remove_local_map(hass, entry.entry_id)
     if not any(e.entry_id != entry.entry_id for e in hass.config_entries.async_entries(DOMAIN)):
         async_hide_panel(hass)
         if unregister := hass.data.pop(DATA_ASSIST, None):

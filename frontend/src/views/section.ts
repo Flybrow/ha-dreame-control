@@ -11,6 +11,7 @@ import { localize, type StringKey } from "../i18n";
 import type { DcMapView, MapTapDetail } from "../map/map-view";
 import type { MapModel } from "../map/model";
 import type { Shape } from "../map/shapes";
+import { EMPTY_FLOOR, type Background, type LocalFloor } from "../map/local-map";
 
 export interface MapState {
   shapes: Shape[];
@@ -21,6 +22,8 @@ export interface MapState {
   override?: { model: MapModel; label: string };
   /** Rangs affichés sur les pièces à la place de ceux du robot (ordre en cours de choix). */
   order?: ReadonlyMap<number, number>;
+  /** Image de fond en cours de réglage (à la place de celle enregistrée). */
+  background?: Background;
 }
 
 export const EMPTY_SELECTION: ReadonlySet<number> = new Set();
@@ -34,6 +37,8 @@ export abstract class SectionBase extends LitElement {
   @property({ attribute: false }) device?: DeviceInfo;
   @property({ attribute: false }) model?: MapModel;
   @property({ attribute: false }) mapView?: DcMapView;
+  /** Ajouts gardés par HA pour l'étage affiché (image de fond, meubles). */
+  @property({ attribute: false }) localFloor: LocalFloor = EMPTY_FLOOR;
 
   private _lastState?: MapState;
 
@@ -68,6 +73,8 @@ export abstract class SectionBase extends LitElement {
   onMapTap(_detail: MapTapDetail): void {}
   onShapeChange(_shape: Shape): void {}
   onShapeDelete(_shape: Shape): void {}
+  /** Forme touchée sans être déplacée (point touché en mm). */
+  onShapeTap(_shape: Shape, _mm: [number, number]): void {}
   onOverrideClose(): void {}
 
   /**
@@ -77,7 +84,7 @@ export abstract class SectionBase extends LitElement {
   stableMapState(): MapState {
     const state = this.mapState();
     const prev = this._lastState;
-    if (prev && sameShapes(prev.shapes, state.shapes) && prev.selected === state.selected && prev.hideRestrictions === state.hideRestrictions && prev.override === state.override && prev.order === state.order) {
+    if (prev && sameShapes(prev.shapes, state.shapes) && prev.selected === state.selected && prev.hideRestrictions === state.hideRestrictions && prev.override === state.override && prev.order === state.order && prev.background === state.background) {
       return prev;
     }
     this._lastState = state;

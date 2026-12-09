@@ -1,0 +1,204 @@
+"""Ajouts de carte gardés par HA (image de fond, meubles) : lecture pour tous, modification par
+les administrateurs, images remplacées supprimées, cartes ouvertes prévenues."""
+
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.dreame_control.const import DOMAIN
+from custom_components.dreame_control.control import local_map as local_map_api
+
+IMG_A = "a" * 32
+IMG_B = "b" * 32
+SOFA = {"type": 4, "x": 1000, "y": -500, "width": 1500, "height": 900, "angle": 0}
+
+
+class FakeImages:
+    """Collection image_upload réduite à ce que le module utilise."""
+
+    def __init__(self, *ids: str) -> None:
+        self.data = {i: {"id": i, "name": f"dreame_control_plan_{i[0]}.png"} for i in ids}
+        self.deleted: list[str] = []
+
+    async def async_delete_item(self, image_id: str) -> None:
+        self.deleted.append(image_id)
+        del self.data[image_id]
+
+
+def background(image_id: str = IMG_A, **changes) -> dict:
+    return {"image_id": image_id, "width": 800, "height": 600, "x": 100, "y": -200, "scale": 12.5, "angle": 0, "opacity": 0.5, **changes}
+
+
+async def setup(hass, *ids: str) -> tuple[str, FakeImages]:
+    entry = MockConfigEntry(domain=DOMAIN, data={})
+    entry.add_to_hass(hass)
+    images = FakeImages(*ids)
+    hass.data[local_map_api.IMAGE_UPLOAD] = images
+    local_map_api.register(hass)
+    return entry.entry_id, images
+
+
+def set_background(entry_id: str, floor: int, value, msg_id: int) -> dict:
+    return {"id": msg_id, "type": "dreame_control/local_map/background", "entry_id": entry_id, "floor": floor, "background": value}
+
+
+async def test_subscribe_then_set_and_replace(hass, hass_ws_client):
+    entry_id, images = await setup(hass, IMG_A, IMG_B)
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": "dreame_control/local_map/subscribe", "entry_id": entry_id})
+    assert (await client.receive_json())["success"]
+    assert (await client.receive_json())["event"] == {"floors": {}}
+
+    await client.send_json(set_background(entry_id, 3, background(), 2))
+    event = await client.receive_json()
+    assert event["event"]["floors"]["3"]["background"]["scale"] == 12.5
+    assert (await client.receive_json())["success"]
+
+    # Nouvelle image pour le même étage : l'ancienne est supprimée.
+    await client.send_json(set_background(entry_id, 3, background(IMG_B), 3))
+    assert (await client.receive_json())["event"]["floors"]["3"]["background"]["image_id"] == IMG_B
+    assert (await client.receive_json())["success"]
+    assert images.deleted == [IMG_A]
+
+    # Meubles : gardés à côté de l'image ; liste vide = retirés, l'image reste.
+    await client.send_json({"id": 4, "type": "dreame_control/local_map/furnitures", "entry_id": entry_id, "floor": 3, "furnitures": [SOFA]})
+    floors = (await client.receive_json())["event"]["floors"]
+    assert floors["3"]["furnitures"] == [{**SOFA, "x": 1000.0, "y": -500.0, "width": 1500.0, "height": 900.0, "angle": 0.0}]
+    assert floors["3"]["background"]["image_id"] == IMG_B
+    assert (await client.receive_json())["success"]
+    await client.send_json({"id": 5, "type": "dreame_control/local_map/furnitures", "entry_id": entry_id, "floor": 3, "furnitures": []})
+    assert "furnitures" not in (await client.receive_json())["event"]["floors"]["3"]
+    assert (await client.receive_json())["success"]
+
+    # Image retirée : l'étage vide disparaît, l'image est supprimée.
+    await client.send_json(set_background(entry_id, 3, None, 6))
+    assert (await client.receive_json())["event"]["floors"] == {}
+    assert (await client.receive_json())["success"]
+    assert images.deleted == [IMG_A, IMG_B]
+
+
+async def test_image_shared_by_two_floors_is_kept(hass, hass_ws_client):
+    entry_id, images = await setup(hass, IMG_A)
+    client = await hass_ws_client(hass)
+    for floor in (1, 2):
+        await client.send_json(set_background(entry_id, floor, background(), floor))
+        assert (await client.receive_json())["success"]
+    await client.send_json(set_background(entry_id, 1, None, 3))
+    assert (await client.receive_json())["success"]
+    assert images.deleted == []
+    await client.send_json(set_background(entry_id, 2, None, 4))
+    assert (await client.receive_json())["success"]
+    assert images.deleted == [IMG_A]
+
+
+async def test_changes_admin_only_reading_allowed(hass, hass_ws_client, hass_read_only_access_token):
+    entry_id, _ = await setup(hass, IMG_A)
+    client = await hass_ws_client(hass, hass_read_only_access_token)
+    await client.send_json(set_background(entry_id, 3, background(), 1))
+    assert (await client.receive_json())["error"]["code"] == "unauthorized"
+    await client.send_json({"id": 2, "type": "dreame_control/local_map/furnitures", "entry_id": entry_id, "floor": 3, "furnitures": [SOFA]})
+    assert (await client.receive_json())["error"]["code"] == "unauthorized"
+    await client.send_json({"id": 3, "type": "dreame_control/local_map/subscribe", "entry_id": entry_id})
+    assert (await client.receive_json())["success"]
+
+
+async def test_invalid_requests_change_nothing(hass, hass_ws_client):
+    entry_id, _ = await setup(hass, IMG_A)
+    client = await hass_ws_client(hass)
+    cases = [
+        (set_background(entry_id, 3, background("c" * 32), 0), "not_found"),  # image inconnue
+        (set_background(entry_id, 3, background(opacity=0), 0), "invalid_format"),
+        (set_background(entry_id, 3, background(image_id="../x"), 0), "invalid_format"),
+        (set_background(entry_id, 3, background(scale=-1), 0), "invalid_format"),
+        (set_background("other", 3, background(), 0), "not_found"),
+        ({"type": "dreame_control/local_map/furnitures", "entry_id": entry_id, "floor": 3, "furnitures": [{**SOFA, "width": 0}]}, "invalid_format"),
+        ({"type": "dreame_control/local_map/furnitures", "entry_id": entry_id, "floor": 3, "furnitures": [SOFA] * 201}, "invalid_format"),
+    ]
+    for i, (msg, code) in enumerate(cases):
+        await client.send_json({**msg, "id": i + 1})
+        reply = await client.receive_json()
+        assert reply["error"]["code"] == code, reply
+    assert await local_map_api.get_local_map(hass, entry_id).async_floors() == {}
+
+
+async def test_failed_save_changes_nothing(hass, hass_ws_client):
+    entry_id, images = await setup(hass, IMG_A, IMG_B)
+    local = local_map_api.get_local_map(hass, entry_id)
+    await local.async_set_background(3, background())
+
+    async def fail(_data):
+        raise PermissionError("cannot write")
+
+    local._store.async_save = fail
+    client = await hass_ws_client(hass)
+    await client.send_json(set_background(entry_id, 3, background(IMG_B), 1))
+    assert (await client.receive_json())["error"]["code"] == "failed"
+    assert (await local.async_floors())["3"]["background"]["image_id"] == IMG_A
+    assert images.deleted == []
+
+
+async def test_device_removed_deletes_images(hass):
+    entry_id, images = await setup(hass, IMG_A, IMG_B)
+    local = local_map_api.get_local_map(hass, entry_id)
+    await local.async_set_background(1, background())
+    await local.async_set_background(2, background(IMG_B))
+    await local.async_set_furnitures(2, [SOFA])
+    await local_map_api.async_remove_local_map(hass, entry_id)
+    assert sorted(images.deleted) == [IMG_A, IMG_B]
+    assert await local_map_api.get_local_map(hass, entry_id).async_floors() == {}
+
+
+async def test_saved_across_restart(hass):
+    entry_id, _ = await setup(hass, IMG_A)
+    await local_map_api.get_local_map(hass, entry_id).async_set_background(3, background())
+    hass.data.pop(local_map_api.DATA_LOCAL_MAPS)
+    floors = await local_map_api.get_local_map(hass, entry_id).async_floors()
+    assert floors["3"]["background"]["image_id"] == IMG_A
+
+
+async def test_concurrent_changes_are_all_kept(hass):
+    """Deux écrans enregistrent en même temps (meubles et image) : aucun n'efface l'autre,
+    et une image remplacée deux fois de suite n'est jamais oubliée."""
+    import asyncio
+
+    entry_id, images = await setup(hass, IMG_A, IMG_B, "c" * 32)
+    local = local_map_api.get_local_map(hass, entry_id)
+    await local.async_set_background(3, background())
+    store_save = local._store.async_save
+
+    async def slow_save(data):
+        await asyncio.sleep(0.01)
+        await store_save(data)
+
+    local._store.async_save = slow_save
+    await asyncio.gather(
+        local.async_set_furnitures(3, [SOFA]),
+        local.async_set_background(3, background(IMG_B)),
+        local.async_set_background(3, background("c" * 32)),
+    )
+    floors = await local.async_floors()
+    assert floors["3"]["furnitures"]
+    assert floors["3"]["background"]["image_id"] == "c" * 32
+    assert sorted(images.deleted) == [IMG_A, IMG_B]
+
+
+async def test_clear_floor_removes_image_and_furniture(hass):
+    entry_id, images = await setup(hass, IMG_A)
+    local = local_map_api.get_local_map(hass, entry_id)
+    await local.async_set_background(3, background())
+    await local.async_set_furnitures(3, [SOFA])
+    await local.async_set_furnitures(4, [SOFA])
+    await local.async_clear_floor(3)
+    await local.async_clear_floor(9)  # étage sans ajout : rien à faire
+    assert set(await local.async_floors()) == {"4"}
+    assert images.deleted == [IMG_A]
+
+
+async def test_only_images_sent_by_dreame_control(hass, hass_ws_client):
+    """Une photo de profil (autre image de HA) ne peut pas servir de fond : elle ne risque donc
+    jamais d'être supprimée en retirant ou remplaçant le fond."""
+    entry_id, images = await setup(hass, IMG_A)
+    images.data[IMG_B] = {"id": IMG_B, "name": "photo.jpg"}
+    client = await hass_ws_client(hass)
+    await client.send_json(set_background(entry_id, 3, background(IMG_B), 1))
+    assert (await client.receive_json())["error"]["code"] == "not_found"
+    await local_map_api.async_delete_image(hass, IMG_B)
+    assert IMG_B in images.data and images.deleted == []
