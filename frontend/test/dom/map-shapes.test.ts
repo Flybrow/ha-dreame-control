@@ -25,8 +25,8 @@ const mount = async (shapes: Shape[]) => {
   return view;
 };
 
-const pointer = (type: string, x: number, y: number, pointerType = "touch") =>
-  new PointerEvent(type, { bubbles: true, composed: true, pointerId: 1, clientX: x, clientY: y, pointerType });
+const pointer = (type: string, x: number, y: number, pointerType = "touch", button = 0) =>
+  new PointerEvent(type, { bubbles: true, composed: true, pointerId: 1, clientX: x, clientY: y, pointerType, button });
 
 afterEach(() => {
   document.body.innerHTML = "";
@@ -93,6 +93,28 @@ describe("formes sur la carte", () => {
     body.dispatchEvent(pointer("pointerup", 103, 100));
     expect(changed).not.toHaveBeenCalled();
     expect(tapped).toHaveBeenCalledTimes(1);
+  });
+
+  it("clic droit ou appui long sur une zone : ni toucher ni modification", async () => {
+    const view = await mount([zone]);
+    const tapped = vi.fn();
+    const changed = vi.fn();
+    view.addEventListener("shape-tap", tapped);
+    view.addEventListener("shape-change", changed);
+    const body = view.shadowRoot!.querySelector("polygon.body")!;
+    (body as Element & { setPointerCapture?: () => void }).setPointerCapture = () => undefined;
+    body.dispatchEvent(pointer("pointerdown", 100, 100, "mouse", 2));
+    body.dispatchEvent(pointer("pointerup", 100, 100, "mouse", 2));
+    vi.useFakeTimers();
+    try {
+      body.dispatchEvent(pointer("pointerdown", 100, 100));
+      vi.advanceTimersByTime(700);
+      body.dispatchEvent(pointer("pointerup", 100, 100));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(tapped).not.toHaveBeenCalled();
+    expect(changed).not.toHaveBeenCalled();
   });
 
   it("cadre de l'image de fond : intérieur laissé aux gestes de la carte, poignée centrale, pas de bouton supprimer", async () => {

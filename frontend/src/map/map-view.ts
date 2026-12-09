@@ -54,6 +54,8 @@ interface ShapeDrag {
   slop: number;
   /** Déplacement commencé (définitif pour ce geste) : la forme suit le pointeur. */
   moved: boolean;
+  /** Heure de l'appui : un appui long n'est pas un toucher (il ouvre le menu de la carte). */
+  t: number;
   original: Shape;
 }
 
@@ -64,6 +66,8 @@ export interface ShapeTapDetail {
 }
 
 const TAP_TOLERANCE = 8;
+/** Durée maximale d'un toucher (ms), comme sur la carte. */
+const TAP_MAX_MS = 600;
 /** Souris : un glisser de quelques pixels déplace déjà une forme (réglage fin). */
 const MOUSE_SHAPE_SLOP = 2;
 /** Durée d'un appui long (ms). */
@@ -523,7 +527,7 @@ export class DcMapView extends LitElement {
     this._tapStart = undefined;
     // Défilement de la page (pointercancel) ou deuxième doigt : pas un appui.
     if (ev.type !== "pointerup") return;
-    if (!start || !this.model || Date.now() - start.t > 600) return;
+    if (!start || !this.model || Date.now() - start.t > TAP_MAX_MS) return;
     const [sx, sy] = this._unproject(start.x, start.y);
     const detail: MapTapDetail = { room: this.model.roomAt(sx, sy), mm: this.model.toMm(sx, sy) };
     this.dispatchEvent(new CustomEvent("map-tap", { detail, bubbles: true, composed: true }));
@@ -594,6 +598,8 @@ export class DcMapView extends LitElement {
   }
 
   private _onShapeDown(ev: PointerEvent, shape: Shape, mode: ShapeDrag["mode"]): void {
+    // Clic droit, molette : ni déplacement ni toucher (comme sur la carte).
+    if (ev.pointerType === "mouse" && ev.button !== 0) return;
     ev.stopPropagation();
     (ev.currentTarget as Element).setPointerCapture(ev.pointerId);
     this._drag = {
@@ -603,6 +609,7 @@ export class DcMapView extends LitElement {
       startPx: { x: ev.clientX, y: ev.clientY },
       slop: ev.pointerType === "mouse" ? MOUSE_SHAPE_SLOP : TAP_TOLERANCE,
       moved: false,
+      t: Date.now(),
       original: shape,
       current: shape,
     };
@@ -632,6 +639,8 @@ export class DcMapView extends LitElement {
     // Pas de déplacement (au doigt près) : un toucher, pas une modification. La forme n'a
     // pas bougé, et la section peut traiter le toucher (ex. un meuble sous une zone).
     if (!drag.moved) {
+      // Appui long : le menu de la carte s'en charge, ce n'est pas un toucher de la forme.
+      if (Date.now() - drag.t > TAP_MAX_MS) return;
       const detail: ShapeTapDetail = { shape: drag.original, mm: drag.start };
       this.dispatchEvent(new CustomEvent("shape-tap", { detail, bubbles: true, composed: true }));
       return;
