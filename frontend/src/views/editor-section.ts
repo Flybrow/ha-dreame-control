@@ -47,27 +47,10 @@ import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
 import { renderChoice, renderRoomButtons, renderSwitch } from "./widgets";
 import type { StringKey } from "../i18n";
 import { sectionStyles } from "./styles";
+import { FURNITURE_TYPES } from "../map/furniture-types";
 
 type Tool = "no-go" | "no-mop" | "wall" | "carpet" | "threshold" | "furniture" | "curtain" | "rooms" | "maps" | "background";
 
-/** Types de meubles proposés à l'ajout, avec une taille par défaut (mm). */
-const FURNITURE_TYPES: Array<{ type: number; label: StringKey; w: number; h: number }> = [
-  { type: 1, label: "fur_single_bed", w: 900, h: 2000 },
-  { type: 2, label: "fur_double_bed", w: 1600, h: 2000 },
-  { type: 3, label: "fur_armchair", w: 800, h: 800 },
-  { type: 4, label: "fur_sofa2", w: 1500, h: 900 },
-  { type: 5, label: "fur_sofa3", w: 2100, h: 900 },
-  { type: 6, label: "fur_dining_table", w: 1600, h: 900 },
-  { type: 8, label: "fur_coffee_table", w: 1100, h: 600 },
-  { type: 9, label: "fur_toilet", w: 400, h: 700 },
-  { type: 11, label: "fur_pet_bed", w: 700, h: 600 },
-  { type: 12, label: "fur_food_bowl", w: 300, h: 300 },
-  { type: 14, label: "fur_fridge", w: 700, h: 700 },
-  { type: 15, label: "fur_washing_machine", w: 600, h: 600 },
-  { type: 18, label: "fur_tv_cabinet", w: 1800, h: 450 },
-  { type: 21, label: "fur_wardrobe", w: 1500, h: 600 },
-  { type: 26, label: "fur_table", w: 1200, h: 700 },
-];
 type RoomAction = "rename" | "split" | "merge" | undefined;
 
 /** Délai pendant lequel on attend que la carte reflète un enregistrement (ms). */

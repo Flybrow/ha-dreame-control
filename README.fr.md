@@ -42,7 +42,7 @@ Liste complète, onglet par onglet : [FEATURES.fr.md](FEATURES.fr.md).
 - **Nettoyage** : complet, **par pièces** (touchées sur la carte ou dans la
   liste, ordre des touches = ordre de nettoyage), **par zones** (jusqu'à 5
   rectangles à déplacer et redimensionner, ou créés en touchant un meuble ou un
-  tapis), point précis, passages, aspiration, pause / arrêt / base, raccourcis,
+  tapis, ou en le cochant dans la liste), point précis, passages, aspiration, pause / arrêt / base, raccourcis,
   **télécommande** (aussi au clavier), progression du nettoyage en cours.
 - **Éditeur de carte** : zones interdites, zones sans serpillière, murs
   virtuels, tapis et seuils (modèles compatibles). Chaque enregistrement garde
@@ -60,9 +60,11 @@ Liste complète, onglet par onglet : [FEATURES.fr.md](FEATURES.fr.md).
   sur la carte** avant restauration ; renommer, supprimer, cartographie rapide
   ou complète ; carte Wi-Fi avec la position du routeur.
 - **Programmations exécutées par Home Assistant** (de vraies automatisations,
-  rien n'est écrit dans le robot) : heure et jours, complet / pièces / zones,
-  passages, aspiration, *seulement si personne n'est à la maison* (ou attendre
-  que la maison soit vide), pas deux fois par jour, lancement immédiat.
+  la programmation n'est pas stockée dans le robot) : heure et jours, complet / pièces / zones,
+  passages, aspiration, réglages du robot avant le nettoyage (mode, eau,
+  renfort sur tapis, réglages par pièce… selon le modèle), *seulement si
+  personne n'est à la maison* (ou attendre que la maison soit vide), pas deux
+  fois par jour, lancement immédiat.
 - **Réglages** groupés par thème, avec recherche, adaptés à chaque modèle (ne
   pas déranger, vidage automatique, tapis, serpillière, son, verrouillage
   enfant…). **Raccourcis** de l'appli : lancer, renommer, supprimer.

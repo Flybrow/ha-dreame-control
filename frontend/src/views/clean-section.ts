@@ -6,7 +6,8 @@ import { callDreame, callVacuum, errorText, isAdmin } from "../api";
 import { icon, mdiDelete, mdiPencil, mdiBroom, mdiBullseye, mdiFan, mdiGamepad, mdiMapMarker, mdiHomeImportOutline, mdiPause, mdiPlay, mdiPlus, mdiRepeat, mdiStop } from "../icons";
 import type { MapTapDetail } from "../map/map-view";
 import { normalized, pointAt, rectAround, type Shape } from "../map/shapes";
-import { objectZoneAt } from "../map/object-zone";
+import { hasZone, mapObjects, objectZoneAt, type MapObject, type Rect } from "../map/object-zone";
+import { furnitureLabel } from "../map/furniture-types";
 import { localFurnituresFor } from "../map/local-map";
 import { zonesAfterObjectTap } from "./zone-rules";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
@@ -14,6 +15,7 @@ import { canResume, isAvailable, vacuumActions } from "./vacuum-actions";
 import { sectionStyles } from "./styles";
 import { renderChoice, renderRepeats, renderRoomButtons } from "./widgets";
 import { entityLabel, isUsable } from "./entity-controls";
+import { QUICK_SELECTS } from "./clean-settings";
 import "./remote-control";
 import { haptic } from "../haptics";
 
@@ -22,8 +24,6 @@ type Mode = "all" | "rooms" | "zone" | "point";
 /** Nombre maximal de zones d'un nettoyage, comme dans l'appli. */
 export const MAX_ZONES = 5;
 export const DEFAULT_ZONE_SIZE = 1500;
-/** Réglages rapides : listes de choix de l'intégration (affichées si le robot les a). Clés vérifiées par tests/test_contract.py. */
-const QUICK_SELECTS = ["cleangenius", "cleangenius_mode", "cleaning_mode", "water_volume", "mop_pad_humidity", "cleaning_route", "mopping_type"];
 
 @customElement("dc-clean-section")
 export class DcCleanSection extends SectionBase {
@@ -79,12 +79,52 @@ export class DcCleanSection extends SectionBase {
   /** Meuble ou tapis touché en mode Zone : une zone qui l'entoure (le toucher encore la retire). */
   private _objectTap([x, y]: [number, number]): void {
     const rect = this.model ? objectZoneAt(this.model, localFurnituresFor(this.model, this.localFloor), x, y) : null;
-    if (!rect) return;
+    if (rect) this._toggleObjectZone(rect);
+  }
+
+  /** Zone d'un meuble ou d'un tapis ajoutée ou retirée (carte ou liste). */
+  private _toggleObjectZone(rect: Rect): void {
     const next = zonesAfterObjectTap(this._zones, rect, this._autoZone, MAX_ZONES);
     if (next === this._zones) return;
     haptic("selection");
     this._zones = next;
     this._autoZone = undefined;
+  }
+
+  /** Meubles et tapis de la carte, nommés (type · pièce, numérotés s'ils se répètent). */
+  private _objects(): Array<{ object: MapObject; label: string }> {
+    if (!this.model) return [];
+    const model = this.model;
+    const named = mapObjects(model, localFurnituresFor(model, this.localFloor)).map((object) => {
+      const kind = this.t(object.kind === "carpet" ? "object_carpet" : furnitureLabel(object.type));
+      const room = model.rooms.find((r) => r.id === object.room)?.name;
+      return { object, label: room ? `${kind} · ${room}` : kind };
+    });
+    const total = new Map<string, number>();
+    for (const n of named) total.set(n.label, (total.get(n.label) ?? 0) + 1);
+    const seen = new Map<string, number>();
+    return named.map((n) => {
+      if ((total.get(n.label) ?? 0) < 2) return n;
+      const k = (seen.get(n.label) ?? 0) + 1;
+      seen.set(n.label, k);
+      return { ...n, label: `${n.label} ${k}` };
+    });
+  }
+
+  /** Sous « Ajouter une zone » : les meubles et tapis à cocher, en plus du toucher sur la carte. */
+  private _renderObjects() {
+    const objects = this._objects();
+    if (!objects.length) return nothing;
+    const full = this._zones.length >= MAX_ZONES;
+    return html`<div class="hint">${this.t("zone_objects")}</div>
+      <div class="actions" role="group" aria-label=${this.t("zone_objects")}>
+      ${objects.map(({ object, label }) => {
+        const on = hasZone(this._zones, object.zone);
+        return html`<button class="btn ${on ? "primary" : "outline"}" aria-pressed=${on ? "true" : "false"} ?disabled=${!on && full} @click=${() => this._toggleObjectZone(object.zone)}>
+          ${label}
+        </button>`;
+      })}
+    </div>`;
   }
 
   /** Zone touchée sans être déplacée : le meuble ou le tapis dessous compte (retirer sa zone). */
@@ -314,7 +354,8 @@ export class DcCleanSection extends SectionBase {
             <button class="btn outline" style="flex-shrink:0;white-space:nowrap" ?disabled=${this._zones.length >= MAX_ZONES} @click=${this._addZone}>
               ${icon(mdiPlus, 18)} ${this.t("add_zone")}
             </button>
-          </div>`
+          </div>
+          ${this._renderObjects()}`
         : nothing}
       ${this._mode === "point"
         ? html`<div class="hint center">${this._target ? this.t("point_ready") : this.t("point_hint")}</div>

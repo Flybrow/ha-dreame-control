@@ -38,7 +38,8 @@ Full list, tab by tab: [FEATURES.md](FEATURES.md).
   point, clean around it.
 - **Cleaning**: full, **by rooms** (tapped on the map or in the list, tap order
   = cleaning order), **by zones** (up to 5 rectangles to move and resize, or
-  created by tapping a piece of furniture or a rug), exact spot, passes,
+  created by tapping a piece of furniture or a rug, or ticking it in the
+  list), exact spot, passes,
   suction, pause / stop / dock, shortcuts, **remote control** (keyboard too),
   live cleaning progress.
 - **Map editor**: no-go zones, no-mop zones, virtual walls, carpets and
@@ -55,9 +56,11 @@ Full list, tab by tab: [FEATURES.md](FEATURES.md).
 - **Maps**: the recovery versions kept by the robot, **previewed on the map**
   before restoring; rename, delete, fast or full mapping; Wi-Fi map with the
   router position.
-- **Schedules run by Home Assistant** (real automations, nothing written to
-  the robot): time and days, full / rooms / zones, passes, suction, *only when
-  nobody is home* (or wait until the home is empty), not twice a day, run now.
+- **Schedules run by Home Assistant** (real automations, the schedule is
+  not stored in the robot): time and days, full / rooms / zones, passes, suction, robot
+  settings before cleaning (mode, water, carpet boost, per-room settings…
+  depending on the model), *only when nobody is home* (or wait until the home
+  is empty), not twice a day, run now.
 - **Settings** grouped by theme, with search, adapting to each model (do not
   disturb, auto empty, carpets, mop, sound, child lock…). App **shortcuts**:
   run, rename, delete.

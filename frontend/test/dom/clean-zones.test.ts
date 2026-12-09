@@ -24,6 +24,8 @@ interface Internals {
   onMapTap(detail: { room: number; mm: [number, number] }): void;
   onShapeTap(shape: Shape, mm: [number, number]): void;
   onShapeDelete(shape: Shape): void;
+  _objects(): Array<{ object: { zone: number[] }; label: string }>;
+  _toggleObjectZone(rect: number[]): void;
 }
 
 const section = () => {
@@ -71,5 +73,27 @@ describe("mode Zone et meubles", () => {
     el.onShapeTap(el._zones[0], [4000, 4000]);
     el.onMapTap({ room: 1, mm: sofa });
     expect(el._zones.map((z) => z.points)).toEqual([around]);
+  });
+
+  it("meuble coché dans la liste : sa zone, comme en le touchant ; décoché : retirée", () => {
+    const el = section();
+    el._setMode("zone");
+    const objects = el._objects();
+    expect(objects).toHaveLength(1);
+    expect(objects[0].object.zone).toEqual(around);
+    el._toggleObjectZone(objects[0].object.zone);
+    expect(el._zones.map((z) => z.points)).toEqual([around]);
+    // Touché ensuite sur la carte : même zone, donc retirée (liste et carte restent d'accord).
+    el.onMapTap({ room: 1, mm: sofa });
+    expect(el._zones).toEqual([]);
+  });
+
+  it("meubles du même type dans la même pièce : numérotés", () => {
+    const el = section();
+    el.model = new MapModel({ ...raw, furnitures: [...raw.furnitures!, [3000, 3000, 2000, 800, 4, 0, 0, 1, 1, 2]] } as RawMap, {});
+    const labels = el._objects().map((o) => o.label);
+    expect(labels).toHaveLength(2);
+    expect(labels[0]).not.toBe(labels[1]);
+    expect(labels[0].replace(/ 1$/, "")).toBe(labels[1].replace(/ 2$/, ""));
   });
 });

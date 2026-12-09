@@ -1,6 +1,6 @@
 // Règles de l'import d'une sauvegarde (sans interface : testées à part).
 
-import { isSafeId, parseConfig, scheduleFloor, type LiveFloor, type SimpleSchedule } from "./automations";
+import { isSafeId, parseConfig, scheduleFloor, usesMap, type LiveFloor, type SimpleSchedule } from "./automations";
 
 /** Ce qu'il faut savoir du fichier pour décider. */
 export interface BackupOrigin {
@@ -90,7 +90,7 @@ export const importablesOf = (automations: unknown[]): Importable[] =>
 
 /**
  * Empreinte d'une programmation : même heure, mêmes jours, même nettoyage, mêmes réglages
- * (puissance, passages, présence, « pas deux fois ») = doublon. Le nom n'en fait pas partie.
+ * (puissance, passages, réglages du robot, présence, « pas deux fois ») = doublon. Le nom n'en fait pas partie.
  */
 export const signature = (s: SimpleSchedule) =>
   JSON.stringify([
@@ -101,7 +101,8 @@ export const signature = (s: SimpleSchedule) =>
     s.zones,
     s.mapId,
     s.suction,
-    s.mode === "all" ? 1 : s.repeats,
+    s.repeats,
+    Object.entries(s.settings ?? {}).sort(([a], [b]) => a.localeCompare(b)),
     s.presence,
     s.presence === "wait" ? s.waitHours : null,
     s.notToday,
@@ -145,7 +146,7 @@ export const planImport = (
 ): ImportStep[] => {
   const present = new Set(opts.existing.filter((a) => a.simple).map((a) => signature(a.simple!)));
   return items.map(({ id, schedule: original }): ImportStep => {
-    if (opts.otherRobot && original.mode !== "all") return { action: "skip", reason: "other_robot_rooms" };
+    if (opts.otherRobot && usesMap(original)) return { action: "skip", reason: "other_robot_rooms" };
     const schedule: SimpleSchedule = {
       ...original,
       suction: keepSuction(original.suction, opts.suctions),

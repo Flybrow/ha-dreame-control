@@ -19,6 +19,7 @@ import {
   ORGANISE_ENTITY_NOT_FOUND,
   saveAutomation,
   targetsOf,
+  usesMap,
 } from "./automations";
 import { foreignAutomationIds, importablesOf, isOtherRobot, planImport, zonesBlocked, zonesFloor } from "./backup-rules";
 import { formatDateTime } from "./format";
@@ -231,7 +232,7 @@ export class DcBackupCard extends LitElement {
     const skipped = p ? p.automations.length - importables.length : 0;
     const blocked = p ? this._zonesBlocked(p) : undefined;
     // Autre robot : seuls les nettoyages complets sont importés (pièces et zones n'y correspondent pas).
-    const otherRooms = p && this._otherRobot(p) ? importables.filter((i) => i.schedule.mode !== "all").length : 0;
+    const otherRooms = p && this._otherRobot(p) ? importables.filter((i) => usesMap(i.schedule)).length : 0;
     return html`
       <h3 class="block-title">${this._t("backup_title")}</h3>
       <div class="hint">${this._t("backup_hint")}</div>

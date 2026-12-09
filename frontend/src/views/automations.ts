@@ -7,6 +7,7 @@
 
 import { DOMAIN, isAdmin, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
+import { SCHEDULE_SELECTS, SCHEDULE_SWITCHES } from "./clean-settings";
 import { awayTemplate, cleanEntities, entitiesOfCondition, entitiesOfTemplate, replacePresenceCondition, ZONE_AWAY_TEMPLATE } from "./presence-rules";
 
 const LABEL_NAME = "Dreame Control";
@@ -58,7 +59,7 @@ export const editableName = (s: SimpleSchedule, robotNames: string | readonly st
 
 /** Programmations (pièces ou zones) liées à un étage : elles ne partiront plus s'il est supprimé. */
 export const schedulesOnFloor = <A extends { simple?: SimpleSchedule }>(items: readonly A[], floorId: number): A[] =>
-  items.filter((a) => a.simple && a.simple.mode !== "all" && a.simple.mapId === floorId);
+  items.filter((a) => a.simple && usesMap(a.simple) && a.simple.mapId === floorId);
 
 /** Identifiants des étages du robot (attribut `maps` de l'aspirateur). */
 export const knownFloorsOf = (vacuum?: { attributes: Record<string, unknown> }): number[] =>
@@ -92,7 +93,21 @@ export interface SimpleSchedule {
   notToday: boolean;
   /** Carte des pièces / zones choisies : la programmation ne part que si elle est sélectionnée. */
   mapId: number | null;
+  /**
+   * Réglages du robot appliqués juste avant le nettoyage (clé de l'entité : option d'une liste
+   * de choix, ou marche / arrêt d'un interrupteur). Absent = inchangé.
+   */
+  settings: Record<string, string | boolean>;
 }
+
+/**
+ * Nettoyage complet en plusieurs passages : le robot ne sait répéter que des pièces ; toutes
+ * les pièces de l'étage sont alors nettoyées (liste prise à l'enregistrement).
+ */
+export const allRoomsPasses = (s: Pick<SimpleSchedule, "mode" | "repeats">): boolean => s.mode === "all" && s.repeats > 1;
+
+/** Pièces ou zones d'un étage précis : la programmation ne part que sur cette carte. */
+export const usesMap = (s: Pick<SimpleSchedule, "mode" | "repeats">): boolean => s.mode !== "all" || allRoomsPasses(s);
 
 export interface RobotAutomation {
   entityId: string;
@@ -119,6 +134,7 @@ export const newSchedule = (): SimpleSchedule => ({
   waitHours: 2,
   notToday: false,
   mapId: null,
+  settings: {},
 });
 
 /**
@@ -138,13 +154,48 @@ interface Targets {
   vacuum: string;
   suction?: string;
   history?: string;
+  /** Entités des réglages de nettoyage du robot, par clé (listes de choix et interrupteurs). */
+  selects?: Record<string, string>;
+  switches?: Record<string, string>;
 }
+
+const pick = (entities: Record<string, string> | undefined, keys: readonly string[]): Record<string, string> =>
+  Object.fromEntries(keys.filter((k) => entities?.[k]).map((k) => [k, entities![k]]));
 
 export const targetsOf = (device: DeviceInfo, vacuum: string): Targets => ({
   vacuum,
   suction: device.entities.select?.suction_level,
   history: device.entities.sensor?.cleaning_history,
+  selects: pick(device.entities.select, SCHEDULE_SELECTS),
+  switches: pick(device.entities.switch, SCHEDULE_SWITCHES),
 });
+
+/** Alias de l'action qui applique un réglage du robot. */
+const SETTING_ALIAS = "dc:set:";
+
+/**
+ * Actions des réglages choisis, dans l'ordre des listes (stable d'un enregistrement à
+ * l'autre). Un réglage indisponible au moment du départ (serpillière retirée…) ne doit pas
+ * empêcher le nettoyage : continue_on_error.
+ */
+const settingActions = (settings: Record<string, string | boolean>, t: Targets): Record<string, unknown>[] => {
+  const out: Record<string, unknown>[] = [];
+  for (const key of SCHEDULE_SELECTS) {
+    const value = settings[key];
+    const entity = t.selects?.[key];
+    if (typeof value === "string" && entity) {
+      out.push({ alias: SETTING_ALIAS + key, action: "select.select_option", target: { entity_id: entity }, data: { option: value }, continue_on_error: true });
+    }
+  }
+  for (const key of SCHEDULE_SWITCHES) {
+    const value = settings[key];
+    const entity = t.switches?.[key];
+    if (typeof value === "boolean" && entity) {
+      out.push({ alias: SETTING_ALIAS + key, action: value ? "switch.turn_on" : "switch.turn_off", target: { entity_id: entity }, continue_on_error: true });
+    }
+  }
+  return out;
+};
 
 /** Heure valide pour un déclencheur HA (« HH:MM » ou « HH:MM:SS ») : sinon HA refuse l'automatisation. */
 export const isValidTime = (time: string) => /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(time);
@@ -183,7 +234,7 @@ export const buildConfig = (s: SimpleSchedule, t: Targets, id: string, fallbackN
   }
 
   // Pièces et zones n'existent que sur leur carte : autre étage sélectionné = pas de nettoyage.
-  if (s.mode !== "all" && s.mapId != null) {
+  if (usesMap(s) && s.mapId != null) {
     conditions.push({
       alias: "dc:map",
       condition: "template",
@@ -200,6 +251,7 @@ export const buildConfig = (s: SimpleSchedule, t: Targets, id: string, fallbackN
       continue_on_timeout: false,
     });
   }
+  actions.push(...settingActions(s.settings, t));
   if (s.suction && t.suction) {
     actions.push({ alias: "dc:suction", action: "select.select_option", target: { entity_id: t.suction }, data: { option: s.suction } });
   }
@@ -208,6 +260,8 @@ export const buildConfig = (s: SimpleSchedule, t: Targets, id: string, fallbackN
     actions.push({ alias: "dc:clean", action: "dreame_control.vacuum_clean_segment", target, data: { segments: s.rooms, repeats: s.repeats } });
   } else if (s.mode === "zone" && s.zones.length) {
     actions.push({ alias: "dc:clean", action: "dreame_control.vacuum_clean_zone", target, data: { zone: s.zones, repeats: s.repeats } });
+  } else if (allRoomsPasses(s) && s.rooms.length) {
+    actions.push({ alias: "dc:clean_all", action: "dreame_control.vacuum_clean_segment", target, data: { segments: s.rooms, repeats: s.repeats } });
   } else {
     actions.push({ alias: "dc:clean", action: "vacuum.start", target });
   }
@@ -269,7 +323,8 @@ export const mergeConfig = (
         return { ...o, timeout: a.timeout, ...(replace ? { wait_template: a.wait_template } : {}) };
       case "dc:suction":
         return { ...o, data: { ...o.data, option: a.data.option } };
-      case "dc:clean": {
+      case "dc:clean":
+      case "dc:clean_all": {
         // Même action : les clés ajoutées dans HA (suction_level…) sont gardées, seules
         // celles de l'éditeur simple changent. Autre action (pièces → zones) : données neuves.
         const sameAction = (o.action ?? o.service) === a.action;
@@ -280,8 +335,14 @@ export const mergeConfig = (
         if (!a.data) delete merged.data;
         return merged;
       }
-      default:
-        return o;
+      default: {
+        if (!a.alias.startsWith(SETTING_ALIAS)) return o;
+        // Réglage : valeur de l'éditeur ; cible (comme dc:suction) et ajouts faits dans HA gardés.
+        const merged = { ...o, action: a.action, data: a.data };
+        delete merged.service;
+        if (!a.data) delete merged.data;
+        return merged;
+      }
     }
   });
 
@@ -353,7 +414,23 @@ export const parseConfig = (config: Record<string, any>): SimpleSchedule | undef
       const option = a.data?.option ?? null;
       if (option !== null && typeof option !== "string") return undefined;
       s.suction = option;
+    } else if (typeof a.alias === "string" && a.alias.startsWith(SETTING_ALIAS)) {
+      const key = a.alias.slice(SETTING_ALIAS.length);
+      const service = a.action ?? a.service;
+      if (SCHEDULE_SELECTS.includes(key) && service === "select.select_option" && typeof a.data?.option === "string") s.settings[key] = a.data.option;
+      else if (SCHEDULE_SWITCHES.includes(key) && (service === "switch.turn_on" || service === "switch.turn_off")) s.settings[key] = service === "switch.turn_on";
+      else return undefined;
+    } else if (a.alias === "dc:clean_all") {
+      // Nettoyage complet en plusieurs passages (toutes les pièces de l'étage).
+      if (clean || (a.action ?? a.service) !== "dreame_control.vacuum_clean_segment") return undefined;
+      clean = true;
+      const rooms: unknown[] = [].concat(a.data?.segments ?? []);
+      s.repeats = a.data?.repeats ?? 1;
+      if (!rooms.length || !rooms.every((r) => Number.isInteger(r)) || !Number.isInteger(s.repeats) || s.repeats < 2) return undefined;
+      s.mode = "all";
+      s.rooms = rooms as number[];
     } else if (a.alias === "dc:clean") {
+      if (clean) return undefined;
       clean = true;
       const service = a.action ?? a.service;
       s.repeats = a.data?.repeats ?? 1;

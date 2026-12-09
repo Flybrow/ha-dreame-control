@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import { MapModel, PX_CARPET, type RawMap } from "../src/map/model";
-import { boxBounds, insideBox, objectZoneAt } from "../src/map/object-zone";
+import { boxBounds, hasZone, insideBox, mapObjects, objectZoneAt } from "../src/map/object-zone";
 import type { Shape } from "../src/map/shapes";
 import { zonesAfterObjectTap } from "../src/views/zone-rules";
 
@@ -108,5 +108,33 @@ describe("zones créées en touchant un objet", () => {
   it("toucher de nouveau le même objet retire sa zone", () => {
     const zones = [zone("a", [0, 0, 1500, 1500]), zone("b", [10, 20, 30, 40])];
     expect(zonesAfterObjectTap(zones, [10, 20, 30, 40], undefined, 5).map((z) => z.id)).toEqual(["a"]);
+  });
+});
+
+describe("liste des meubles et tapis (mode Zone)", () => {
+  const carpet = [3000, 3000, 4000, 3000, 4000, 3600, 3000, 3600, 3, null, 2, null, 7, false];
+  const local = { type: 3, x: 4000, y: 1000, width: 800, height: 800, angle: 0 };
+
+  it("meubles du robot, gardés par HA et tapis, avec la zone créée en les touchant", () => {
+    const model = new MapModel(raw({ furnitures: [sofa], detected_carpets: [carpet] }), {});
+    const objects = mapObjects(model, [local]);
+    expect(objects.map((o) => [o.kind, o.type])).toEqual([
+      ["furniture", 4],
+      ["carpet", 0],
+      ["furniture", 3],
+    ]);
+    expect(objects[0].zone).toEqual(objectZoneAt(model, [local], 1000, 1000));
+    expect(objects[1].zone).toEqual(objectZoneAt(model, [local], 3500, 3300));
+    expect(objects[2].zone).toEqual(objectZoneAt(model, [local], 4000, 1000));
+  });
+
+  it("carte sans meuble ni tapis : liste vide", () => {
+    expect(mapObjects(new MapModel(raw(), {}), [])).toEqual([]);
+  });
+
+  it("zone déjà choisie : même rectangle au mm près", () => {
+    const zone = (points: [number, number, number, number]): Shape => ({ id: "z", kind: "rect", style: "zone", points });
+    expect(hasZone([zone([0.4, 600, 2000, 1400.2])], [0, 600, 2000, 1400])).toBe(true);
+    expect(hasZone([zone([0, 600, 2000, 1500])], [0, 600, 2000, 1400])).toBe(false);
   });
 });

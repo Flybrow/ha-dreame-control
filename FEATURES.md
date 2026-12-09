@@ -100,7 +100,8 @@ Set up in the visual editor:
   cleaning order.
 - **Zone**: up to **5 rectangles** to add, move and resize on the map. **Tap a
   piece of furniture or a rug**: the zone around it is created (tap it again to
-  remove it).
+  remove it). Below "Add zone", the **list of furniture and rugs** (type and
+  room) lets you tick them too.
 - **Point**: tap the map, adjust the marker, then **Go here** or **Clean
   around**.
 - **Number of passes** for rooms, zones and "Clean around".
@@ -215,14 +216,23 @@ mop, ignore…).
 
 ## 6. Schedules tab
 
-Schedules are **real Home Assistant automations** (nothing is written to the
+Schedules are **real Home Assistant automations** (they are not stored in the
 robot), filed under the "Dreame Control" category and label. The Schedules tab
 also lists your other automations that drive this robot ("custom", to edit in
 Home Assistant).
 
 - **Time** and **days** (or every day), optional name.
 - **What**: full cleaning, rooms picked on the map, or zones.
-- **Passes** (rooms and zones) and **suction**.
+- **Passes** (1 to 3) and **suction**. Full cleaning with several passes: all
+  the rooms of the floor shown when saving, in their order (a full cleaning
+  cannot be repeated); the schedule then only runs on that floor. After the
+  rooms change, the Schedules tab shows it needs saving again.
+- **Robot settings** applied just before cleaning, those your model offers:
+  cleaning mode, water, CleanGenius, route, mop humidity and mopping type,
+  carpet cleaning, carpet boost, customised per-room settings, cleaning
+  sequence, max suction, edge and corner cleaning, mopping under furniture…
+  ("Don't change" by default). They then stay on the robot; a setting that
+  cannot be applied at that moment (mop removed…) does not stop the cleaning.
 - **Presence**: always, **skip if someone is home**, or **wait until the
   house is empty** (for at most X hours).
   - By default, based on Home Assistant's **Home zone**: the people (person
@@ -237,7 +247,8 @@ Home Assistant).
 - **Open in the Home Assistant editor** to add more triggers and conditions; an
   automation changed by hand is never rewritten.
 - Reminder of the Home Assistant time zone when it differs from the device's.
-- Several floors: a room or zone schedule only runs (or can be started by
+- Several floors: a room or zone schedule (or a full one with several passes)
+  only runs (or can be started by
   hand) when its map is selected; from another floor, only the time, days and
   options can be changed.
 - Warns if you leave a changed schedule without saving it.

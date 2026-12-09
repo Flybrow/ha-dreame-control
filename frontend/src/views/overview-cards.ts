@@ -8,7 +8,7 @@ import { vacuumEntityOf, wearThreshold, WEAR_THRESHOLD_CHANGED, type DeviceInfo 
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import { icon, mdiAlertCircle, mdiCalendarClock, mdiCheckCircle, mdiChevronRight, mdiHistoryTab, mdiWrench } from "../icons";
-import { listRobotAutomations, nextOccurrence, SCHEDULES_CHANGED } from "./automations";
+import { listRobotAutomations, nextOccurrence, SCHEDULES_CHANGED, usesMap } from "./automations";
 import { formatDateTime, WEAR_THRESHOLD } from "./format";
 import { historyEntries } from "./history-data";
 import type { CleaningProgress } from "./progress";
@@ -286,7 +286,7 @@ export class DcAgendaCard extends LitElement {
         const vac = this.device && vacuumEntityOf(this.device);
         const floor = vac ? this.hass?.states[vac]?.attributes.selected_map_id : undefined;
         const onFloor = (s: NonNullable<(typeof items)[number]["simple"]>) =>
-          s.mode === "all" || s.mapId == null || floor == null || s.mapId === Number(floor);
+          !usesMap(s) || s.mapId == null || floor == null || s.mapId === Number(floor);
         this._next = items
           .filter((a) => a.enabled && a.simple && onFloor(a.simple))
           .map((a) => ({ date: nextOccurrence(a.simple!, new Date(), this.hass?.config?.time_zone), name: a.name }))

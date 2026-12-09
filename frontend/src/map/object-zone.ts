@@ -144,3 +144,35 @@ export const objectZoneAt = (model: MapModel, localFurnitures: readonly Box[], x
   const patch = carpetPatchAt(model, x, y);
   return patch ? zoneOf(patch) : null;
 };
+
+/** Meuble ou tapis de la carte, avec la zone de nettoyage qui l'entoure (liste du mode Zone). */
+export interface MapObject {
+  kind: "furniture" | "carpet";
+  /** Type de meuble (appli Dreame) ; 0 pour un tapis. */
+  type: number;
+  /** Pièce où se trouve son centre (0 : hors des pièces). */
+  room: number;
+  /** Zone de nettoyage : la même que celle créée en le touchant seul. */
+  zone: Rect;
+}
+
+/**
+ * Meubles (du robot ou gardés par HA) et tapis à contour (dessinés ou détectés), dans l'ordre
+ * des pièces puis de gauche à droite. Les tapis dessinés par cases n'y sont pas (pas d'objet
+ * distinct à nommer) : ils se touchent sur la carte.
+ */
+export const mapObjects = (model: MapModel, localFurnitures: readonly (Box & { type: number })[]): MapObject[] => {
+  const roomOf = (x: number, y: number) => model.roomAt(...model.toScreen(x, y));
+  const furnitures = [...model.furnitures, ...localFurnitures].map((f): MapObject => ({ kind: "furniture", type: f.type, room: roomOf(f.x, f.y), zone: zoneOf(boxBounds(f)) }));
+  const carpets = [...(model.carpets ?? []).filter((_, i) => !model.carpetHidden[i]), ...model.detectedCarpets].map((p): MapObject => {
+    const r = polygonBounds(p);
+    return { kind: "carpet", type: 0, room: roomOf((r[0] + r[2]) / 2, (r[1] + r[3]) / 2), zone: zoneOf(r) };
+  });
+  const order = new Map(model.rooms.map((r, i) => [r.id, i]));
+  const rank = (o: MapObject) => order.get(o.room) ?? Number.MAX_SAFE_INTEGER;
+  return [...furnitures, ...carpets].sort((a, b) => rank(a) - rank(b) || a.zone[0] - b.zone[0] || a.zone[1] - b.zone[1]);
+};
+
+/** La zone de l'objet est-elle déjà choisie (même rectangle, au mm près) ? */
+export const hasZone = (zones: ReadonlyArray<{ points: readonly number[] }>, zone: Rect): boolean =>
+  zones.some((z) => z.points.every((v, i) => Math.round(v) === zone[i]));

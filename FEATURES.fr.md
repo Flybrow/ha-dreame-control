@@ -104,7 +104,8 @@ Configurable dans l'éditeur visuel :
   touches est l'ordre de nettoyage.
 - **Zone** : jusqu'à **5 rectangles** à ajouter, déplacer et redimensionner
   sur la carte. **Touchez un meuble ou un tapis** : la zone qui l'entoure est
-  créée (toucher de nouveau la retire).
+  créée (toucher de nouveau la retire). Sous « Ajouter une zone », la **liste
+  des meubles et tapis** (type et pièce) permet aussi de les cocher.
 - **Point** : touchez la carte, ajustez le repère, puis **Aller ici** ou
   **Nettoyer autour**.
 - **Nombre de passages** pour les pièces, les zones et « Nettoyer autour ».
@@ -225,14 +226,25 @@ serpillière, aspirer et laver, ignorer…).
 
 ## 6. Onglet Planning
 
-Les programmations sont de **vraies automatisations Home Assistant** (rien
-n'est écrit dans le robot), rangées dans la catégorie et l'étiquette
+Les programmations sont de **vraies automatisations Home Assistant** (elles ne
+sont pas stockées dans le robot), rangées dans la catégorie et l'étiquette
 « Dreame Control ». Le Planning liste aussi vos autres automatisations qui
 pilotent ce robot (« personnalisée », à modifier dans Home Assistant).
 
 - **Heure** et **jours** (ou tous les jours), nom facultatif.
 - **Quoi** : nettoyage complet, pièces choisies sur la carte, ou zones.
-- **Passages** (pièces et zones) et **aspiration**.
+- **Passages** (1 à 3) et **aspiration**. Nettoyage complet en plusieurs
+  passages : les pièces de l'étage affiché au moment de l'enregistrement, dans
+  leur ordre (un nettoyage complet ne se répète pas) ; la programmation ne part
+  alors que sur cet étage. Après une modification des pièces, le Planning
+  signale qu'elle est à réenregistrer.
+- **Réglages du robot** appliqués juste avant le nettoyage, ceux que votre
+  modèle propose : mode de nettoyage, eau, CleanGenius, trajet, humidité et
+  type de lavage, nettoyage des tapis, renfort sur tapis, réglages
+  personnalisés par pièce, ordre de nettoyage, aspiration maximale, nettoyage
+  des bords et des angles, serpillière sous les meubles… (« Ne pas changer »
+  par défaut). Ils restent ensuite sur le robot ; un réglage impossible à ce
+  moment-là (serpillière retirée…) n'empêche pas le nettoyage.
 - **Présence** : toujours, **annuler si quelqu'un est là**, ou **attendre que
   la maison soit vide** (pendant au plus X heures).
   - Par défaut, basée sur la **zone Maison** de Home Assistant : les personnes
@@ -249,7 +261,8 @@ pilotent ce robot (« personnalisée », à modifier dans Home Assistant).
   jamais réécrite.
 - Rappel du fuseau horaire de Home Assistant s'il diffère de celui de
   l'appareil.
-- Plusieurs étages : une programmation par pièces ou zones ne part (et ne se
+- Plusieurs étages : une programmation par pièces ou zones (ou complète en
+  plusieurs passages) ne part (et ne se
   lance à la main) que si sa carte est sélectionnée ; depuis un autre étage,
   seuls l'heure, les jours et les options sont modifiables.
 - Prévient si vous quittez une programmation modifiée sans l'enregistrer.

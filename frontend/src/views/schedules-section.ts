@@ -9,6 +9,8 @@ import { icon, mdiClose, mdiDelete, mdiFan, mdiOpenInNew, mdiPencil, mdiPlayCirc
 import type { MapTapDetail } from "../map/map-view";
 import { newShapeId, normalized, rectAround, type Shape } from "../map/shapes";
 import {
+  allRoomsPasses,
+  usesMap,
   buildConfig,
   defaultScheduleName,
   deleteAutomation,
@@ -37,6 +39,9 @@ import { presenceCandidates, presentNow } from "./presence-rules";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
 import { sectionStyles } from "./styles";
 import { renderChoice, renderRepeats, renderRoomButtons, renderSwitch } from "./widgets";
+import { SCHEDULE_SELECTS, SCHEDULE_SWITCHES } from "./clean-settings";
+import { entityLabel } from "./entity-controls";
+import type { HassEntity } from "../ha-types";
 
 const EMPTY_SHAPES: Shape[] = [];
 
@@ -59,6 +64,8 @@ export class DcSchedulesSection extends SectionBase {
   @state() private _rooms: ReadonlySet<number> = EMPTY_SELECTION;
   /** Carte sur laquelle les pièces / zones du brouillon ont été choisies. */
   private _mapId?: number;
+  /** Réglages du robot dépliés à l'ouverture de la programmation. */
+  private _settingsOpen = false;
 
   protected willUpdate(changed: Map<string, unknown>): void {
     super.willUpdate?.(changed);
@@ -129,7 +136,7 @@ export class DcSchedulesSection extends SectionBase {
    */
   private _locked(d?: SimpleSchedule): boolean {
     const floor = d ? scheduleFloor(d.mapId, this.model, this._floors) : null;
-    return !!d && d.mode !== "all" && floor != null && this.model?.floorId !== undefined && floor !== this.model.floorId;
+    return !!d && usesMap(d) && floor != null && this.model?.floorId !== undefined && floor !== this.model.floorId;
   }
 
   mapState(): MapState {
@@ -169,11 +176,17 @@ export class DcSchedulesSection extends SectionBase {
       ? { ...item.simple, name: editableName(item.simple, [scheduleRobotName(this.device, this.t("robot_name")), this.t("robot_name")]), days: [...item.simple.days] }
       : newSchedule();
     this._draft = { schedule, source: item, id: item?.id ?? newAutomationId() };
+    this._settingsOpen = Object.keys(schedule.settings).length > 0;
     this._changed = false;
     this._rooms = new Set(schedule.rooms);
     this._zones = schedule.zones.map(
       (p): Shape => ({ id: newShapeId(), kind: "rect", style: "zone", points: p.slice(0, 4) as Shape["points"] }),
     );
+  }
+
+  /** Pièces de l'étage affiché, dans leur ordre de nettoyage (masquées exclues). */
+  private _allRooms(): number[] {
+    return [...(this.model?.rooms ?? [])].filter((r) => !r.hidden).sort((a, b) => a.order - b.order || a.id - b.id).map((r) => r.id);
   }
 
   private _close(): void {
@@ -232,6 +245,65 @@ export class DcSchedulesSection extends SectionBase {
     </div>`;
   }
 
+  /**
+   * Réglages du robot que la programmation applique avant de nettoyer : ceux que ce modèle
+   * propose (au moins deux choix). « Ne pas changer » par défaut ; un réglage enregistré
+   * reste visible même si son entité est indisponible maintenant (serpillière retirée…).
+   */
+  private _renderSettings(d: SimpleSchedule) {
+    const keep = this.t("keep_setting");
+    const set = (key: string, value: string | boolean | null) => {
+      const settings = { ...d.settings };
+      if (value === null) delete settings[key];
+      else settings[key] = value;
+      this._patch({ settings });
+    };
+    const rows = [
+      ...SCHEDULE_SELECTS.map((key) => {
+        const sel = this.entity("select", key);
+        const saved = d.settings[key];
+        // Liste de l'entité même indisponible maintenant (CleanGenius actif, serpillière retirée…) :
+        // la programmation peut la régler plus tard ; HA garde les choix possibles.
+        const options = (Array.isArray(sel?.attributes.options) ? (sel!.attributes.options as unknown[]) : []).filter(
+          (o): o is string => typeof o === "string" && o !== "unavailable",
+        );
+        const choices = typeof saved === "string" && !options.includes(saved) ? [...options, saved] : options;
+        if ((!sel && saved === undefined) || (choices.length < 2 && saved === undefined)) return nothing;
+        return renderChoice(
+          nothing,
+          sel ? entityLabel(sel, this.device?.name) : key,
+          [{ value: null as string | null, label: keep }, ...choices.map((o) => ({ value: o as string | null, label: sel ? this.format(sel, o) : o }))],
+          typeof saved === "string" ? saved : null,
+          (value) => set(key, value),
+        );
+      }),
+      ...SCHEDULE_SWITCHES.map((key) => {
+        const sw: HassEntity | undefined = this.entity("switch", key);
+        const saved = d.settings[key];
+        if (!sw && saved === undefined) return nothing;
+        return renderChoice(
+          nothing,
+          sw ? entityLabel(sw, this.device?.name) : key,
+          [
+            { value: null as boolean | null, label: keep },
+            { value: true as boolean | null, label: sw ? this.format(sw, "on") : "on" },
+            { value: false as boolean | null, label: sw ? this.format(sw, "off") : "off" },
+          ],
+          typeof saved === "boolean" ? saved : null,
+          (value) => set(key, value),
+        );
+      }),
+    ].filter((r) => r !== nothing);
+    if (!rows.length) return nothing;
+    // Ouverte d'office si la programmation a des réglages (fixé à l'ouverture : remettre le dernier
+    // à « Ne pas changer » ne la referme pas pendant qu'on s'en sert).
+    return html`<details class="settings" ?open=${this._settingsOpen}>
+      <summary>${this.t("schedule_settings")}</summary>
+      <div class="hint">${this.t("schedule_settings_hint")}</div>
+      ${rows}
+    </details>`;
+  }
+
   private _patch(patch: Partial<SimpleSchedule>): void {
     if (!this._draft) return;
     this._draft = { ...this._draft, schedule: { ...this._draft.schedule, ...patch } };
@@ -275,9 +347,10 @@ export class DcSchedulesSection extends SectionBase {
       ? { ...draft.schedule, mapId: scheduleFloor(draft.schedule.mapId, this.model, this._floors) }
       : {
           ...draft.schedule,
-          rooms: draft.schedule.mode === "rooms" ? [...this._rooms] : [],
+          // Nettoyage complet en plusieurs passages : toutes les pièces (non masquées) de l'étage.
+          rooms: draft.schedule.mode === "rooms" ? [...this._rooms] : allRoomsPasses(draft.schedule) ? this._allRooms() : [],
           zones: draft.schedule.mode === "zone" ? this._zones.map(normalized) : [],
-          mapId: draft.schedule.mode === "all" ? null : (this.model?.floorId ?? draft.schedule.mapId),
+          mapId: usesMap(draft.schedule) ? (this.model?.floorId ?? draft.schedule.mapId) : null,
         };
     const id = draft.id;
     const built = buildConfig(schedule, targetsOf(this.device, vacuum), id, defaultScheduleName(scheduleRobotName(this.device, this.t("robot_name")), schedule.time));
@@ -317,7 +390,7 @@ export class DcSchedulesSection extends SectionBase {
     // Automatisation « avancée » : le lancement manuel saute toutes ses conditions.
     if (!item.simple && !confirm(this.t("run_advanced_confirm", { name: item.name }))) return;
     // Lancement manuel = conditions sautées : il ne doit pas nettoyer des pièces d'un autre étage.
-    const mapId = item.simple && item.simple.mode !== "all" ? scheduleFloor(item.simple.mapId, this.model, this._floors) : null;
+    const mapId = item.simple && usesMap(item.simple) ? scheduleFloor(item.simple.mapId, this.model, this._floors) : null;
     const floor = this._selectedFloor();
     if (mapId != null && floor !== undefined && mapId !== floor) {
       this._message = { text: this.t("schedule_run_other_map"), error: true };
@@ -346,7 +419,7 @@ export class DcSchedulesSection extends SectionBase {
     const days = s.days.length === 7 ? this.t("every_day") : s.days.map((d) => names[d]).join(", ");
     // Pièces ou zones d'un autre étage : la programmation ne part que sur cette carte-là.
     const floor = scheduleFloor(s.mapId, this.model, this._floors);
-    const otherFloor = s.mode !== "all" && floor != null && !!this.model && floor !== this.model.floorId;
+    const otherFloor = usesMap(s) && floor != null && !!this.model && floor !== this.model.floorId;
     const otherMap = otherFloor ? this.t("schedule_other_map") : "";
     const what =
       s.mode === "rooms"
@@ -355,7 +428,16 @@ export class DcSchedulesSection extends SectionBase {
         : s.mode === "zone"
           ? this.t("zones_count", { count: s.zones.length })
           : this.t("mode_all");
-    const extra = [s.presence === "skip" ? this.t("cond_away") : s.presence === "wait" ? this.t("cond_wait") : "", s.notToday ? this.t("cond_not_today") : "", otherMap]
+    const settings = Object.keys(s.settings).length + (s.suction ? 1 : 0);
+    // Complet en plusieurs passages : pièces prises à l'enregistrement ; carte modifiée depuis
+    // (pièce divisée, fusionnée, ajoutée) = à réenregistrer.
+    const current = !otherFloor && allRoomsPasses(s) && this.model ? this._allRooms() : undefined;
+    const outdated = !!current && (current.length !== s.rooms.length || current.some((id) => !s.rooms.includes(id)));
+    const extra = [
+      outdated ? this.t("schedule_rooms_outdated") : "",
+      s.repeats > 1 ? this.t("passes_count", { count: s.repeats }) : "",
+      settings ? this.t("settings_count", { count: settings }) : "",
+      s.presence === "skip" ? this.t("cond_away") : s.presence === "wait" ? this.t("cond_wait") : "", s.notToday ? this.t("cond_not_today") : "", otherMap]
       .filter(Boolean)
       .join(" · ");
     return [days, what, extra].filter(Boolean).join(" · ");
@@ -442,7 +524,8 @@ export class DcSchedulesSection extends SectionBase {
       ${d.mode === "zone" && !locked
         ? html`<button class="btn outline" ?disabled=${this._zones.length >= MAX_ZONES} @click=${this._addZone}>${icon(mdiPlus, 18)} ${this.t("add_zone")}</button>`
         : nothing}
-      ${d.mode !== "all" ? renderRepeats(icon(mdiRepeat, 18), this.t("passes"), d.repeats, (repeats) => this._patch({ repeats })) : nothing}
+      ${renderRepeats(icon(mdiRepeat, 18), this.t("passes"), d.repeats, (repeats) => this._patch({ repeats }))}
+      ${allRoomsPasses(d) && !locked ? html`<div class="hint">${this.t("passes_all_rooms")}</div>` : nothing}
       ${sel && suctions.length
         ? renderChoice(
             icon(mdiFan, 18),
@@ -452,6 +535,7 @@ export class DcSchedulesSection extends SectionBase {
             (suction) => this._patch({ suction }),
           )
         : nothing}
+      ${this._renderSettings(d)}
       ${renderChoice(
         nothing,
         this.t("presence"),
@@ -486,7 +570,8 @@ export class DcSchedulesSection extends SectionBase {
           !isValidTime(d.time) ||
           !d.days.length ||
           (!locked && d.mode === "rooms" && !this._rooms.size) ||
-          (!locked && d.mode === "zone" && !this._zones.length)}
+          (!locked && d.mode === "zone" && !this._zones.length) ||
+          (!locked && allRoomsPasses(d) && !this._allRooms().length)}
           @click=${this._save}
         >
           ${this.t("save")}
@@ -538,6 +623,22 @@ export class DcSchedulesSection extends SectionBase {
       }
       .presence select {
         max-width: 100%;
+      }
+      details.settings {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      details.settings > summary {
+        cursor: pointer;
+        font-weight: 500;
+        padding: 4px 0;
+      }
+      details.settings[open] > summary {
+        margin-bottom: 8px;
+      }
+      details.settings > :not(summary) + :not(summary) {
+        margin-top: 8px;
       }
     `,
   ];

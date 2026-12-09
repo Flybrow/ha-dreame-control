@@ -5,6 +5,8 @@
 - **Map background image** (Map & zones › Background image): a plan of your home shown on the map, per floor, on all your screens. Drag its centre handle to place it, pull a corner to resize it; quarter turn, fine rotation, opacity, "Fit to map". Kept in Home Assistant: the robot does not see it.
 - **Tap a piece of furniture or a rug in Zone mode**: the cleaning zone around it is created (tap again to remove it). Robot or Home Assistant furniture, drawn or detected rugs.
 - **Furniture for robots that do not handle it** (such as the D10 Plus): the Furniture tool of Map & zones keeps it in Home Assistant. It shows on the map and is used to create zones; the robot does not know about it.
+- **Schedules: more options**: number of passes for a full cleaning too (all the rooms of the floor), and **robot settings** applied just before cleaning, depending on the model (cleaning mode, water, CleanGenius, route, carpet boost, customised per-room settings, cleaning sequence, mop…).
+- **Zone: list of furniture and rugs** below "Add zone", to tick to create their zone, besides tapping the map.
 - **Fix — moving a shape with a finger**: on phones, a zone, a piece of furniture, a virtual wall… did not move when dragged (the browser took the gesture for a page scroll and cancelled it).
 
 ## 1.5.0 — 2026-12-08

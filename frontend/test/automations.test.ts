@@ -22,7 +22,13 @@ import {
   type SimpleSchedule,
 } from "../src/views/automations";
 
-const targets = { vacuum: "vacuum.robot", suction: "select.robot_suction_level", history: "sensor.robot_cleaning_history" };
+const targets = {
+  vacuum: "vacuum.robot",
+  suction: "select.robot_suction_level",
+  history: "sensor.robot_cleaning_history",
+  selects: { cleaning_mode: "select.robot_cleaning_mode", water_volume: "select.robot_water_volume" },
+  switches: { carpet_boost: "switch.robot_carpet_boost", customized_cleaning: "switch.robot_customized_cleaning" },
+};
 
 const rooms = (mapId: number | null): SimpleSchedule => ({
   ...newSchedule(),
@@ -46,8 +52,8 @@ describe("condition d'étage (dc:map)", () => {
     expect(map!.value_template).toBe("{{ state_attr('vacuum.robot', 'selected_map_id') | int(-1) == 3 }}");
   });
 
-  it("absente pour un nettoyage complet ou sans étage connu", () => {
-    expect(conditionsOf(buildConfig({ ...rooms(3), mode: "all", rooms: [] }, targets, "a", "R")).some((c) => c.alias === "dc:map")).toBe(false);
+  it("absente pour un nettoyage complet (un passage) ou sans étage connu", () => {
+    expect(conditionsOf(buildConfig({ ...rooms(3), mode: "all", rooms: [], repeats: 1 }, targets, "a", "R")).some((c) => c.alias === "dc:map")).toBe(false);
     expect(conditionsOf(buildConfig(rooms(null), targets, "a", "R")).some((c) => c.alias === "dc:map")).toBe(false);
   });
 });
@@ -61,12 +67,14 @@ describe("aller-retour buildConfig → parseConfig", () => {
     ["absent + pas deux fois par jour", { ...rooms(3), presence: "skip", notToday: true }],
     ["puissance d'aspiration", { ...rooms(3), suction: "turbo" }],
     ["heure réglée à la seconde dans HA", { ...newSchedule(), name: "Matin", time: "07:45:30" }],
+    ["complet en 2 passages (toutes les pièces de l'étage)", { ...newSchedule(), name: "Grand ménage", rooms: [3, 1, 2], repeats: 2, mapId: 3 }],
+    ["réglages du robot", { ...rooms(3), settings: { cleaning_mode: "sweeping", carpet_boost: true, customized_cleaning: false } }],
   ];
   for (const [name, schedule] of cases) {
     it(name, () => {
       const parsed = parseConfig(buildConfig(schedule, targets, "dreame_control_x", "Robot"));
       expect(parsed).toBeDefined();
-      for (const key of ["name", "time", "days", "mode", "rooms", "zones", "repeats", "suction", "presence", "notToday", "mapId"] as const) {
+      for (const key of ["name", "time", "days", "mode", "rooms", "zones", "repeats", "suction", "presence", "notToday", "mapId", "settings"] as const) {
         expect(parsed![key], key).toEqual(schedule[key]);
       }
       if (schedule.presence === "wait") expect(parsed!.waitHours).toBe(schedule.waitHours);
@@ -362,5 +370,85 @@ describe("alias « dc: » en double", () => {
     expect(parseConfig(twoCleans)).toBeUndefined();
     const away = base.conditions.find((c: any) => c.alias === "dc:away");
     expect(parseConfig({ ...base, conditions: [...base.conditions, { ...away }] })).toBeUndefined();
+  });
+});
+
+describe("nettoyage complet en plusieurs passages", () => {
+  const all = (repeats: number): SimpleSchedule => ({ ...newSchedule(), rooms: [2, 1], repeats, mapId: 3 });
+
+  it("toutes les pièces de l'étage, répétées, et seulement sur cet étage", () => {
+    const config = buildConfig(all(3), targets, "a", "R") as Record<string, any>;
+    const clean = config.actions.find((a: any) => a.alias === "dc:clean_all");
+    expect(clean).toMatchObject({ action: "dreame_control.vacuum_clean_segment", data: { segments: [2, 1], repeats: 3 } });
+    expect(conditionsOf(config).some((c) => c.alias === "dc:map")).toBe(true);
+  });
+
+  it("un passage : départ normal du robot, sans étage", () => {
+    const config = buildConfig(all(1), targets, "a", "R") as Record<string, any>;
+    expect(config.actions.at(-1)).toMatchObject({ alias: "dc:clean", action: "vacuum.start" });
+    expect(conditionsOf(config).some((c) => c.alias === "dc:map")).toBe(false);
+  });
+
+  it("deux nettoyages (dc:clean et dc:clean_all) ou un seul passage : avancée", () => {
+    const config = buildConfig(all(2), targets, "a", "R") as Record<string, any>;
+    const both = { ...config, actions: [...config.actions, { alias: "dc:clean", action: "vacuum.start", target: { entity_id: "vacuum.robot" } }] };
+    expect(parseConfig(both)).toBeUndefined();
+    const once = structuredClone(config);
+    once.actions.find((a: any) => a.alias === "dc:clean_all").data.repeats = 1;
+    expect(parseConfig(once)).toBeUndefined();
+  });
+
+  it("passer de 2 passages à 1 remplace le nettoyage de toutes les pièces", () => {
+    const original = buildConfig(all(2), targets, "a", "R");
+    const merged = mergeConfig(original, buildConfig({ ...all(1), rooms: [], mapId: null }, targets, "a", "R")) as Record<string, any>;
+    expect(merged.actions.map((a: any) => a.alias)).toEqual(["dc:clean"]);
+    expect(conditionsOf(merged).some((c) => c.alias === "dc:map")).toBe(false);
+  });
+});
+
+describe("réglages du robot avant le nettoyage", () => {
+  const withSettings = (settings: SimpleSchedule["settings"]) => buildConfig({ ...rooms(3), suction: "turbo", settings }, targets, "a", "R") as Record<string, any>;
+
+  it("une action par réglage, avant l'aspiration et le nettoyage, sans bloquer le départ si elle échoue", () => {
+    const config = withSettings({ carpet_boost: false, cleaning_mode: "sweeping" });
+    expect(config.actions.map((a: any) => a.alias)).toEqual(["dc:set:cleaning_mode", "dc:set:carpet_boost", "dc:suction", "dc:clean"]);
+    expect(config.actions[0]).toEqual({
+      alias: "dc:set:cleaning_mode",
+      action: "select.select_option",
+      target: { entity_id: "select.robot_cleaning_mode" },
+      data: { option: "sweeping" },
+      continue_on_error: true,
+    });
+    expect(config.actions[1]).toEqual({ alias: "dc:set:carpet_boost", action: "switch.turn_off", target: { entity_id: "switch.robot_carpet_boost" }, continue_on_error: true });
+  });
+
+  it("réglage que ce robot n'a pas : pas d'action", () => {
+    const config = withSettings({ mop_pressure: "high", ultra_clean_mode: true });
+    expect(config.actions.some((a: any) => a.alias.startsWith("dc:set:"))).toBe(false);
+  });
+
+  it("réglage inconnu ou action modifiée dans HA : avancée (jamais réécrite)", () => {
+    const unknown = withSettings({});
+    unknown.actions.unshift({ alias: "dc:set:dnd", action: "switch.turn_on", target: { entity_id: "switch.robot_dnd" } });
+    expect(parseConfig(unknown)).toBeUndefined();
+    const changed = withSettings({ carpet_boost: true });
+    changed.actions[0].action = "switch.toggle";
+    expect(parseConfig(changed)).toBeUndefined();
+  });
+
+  it("modifié dans l'éditeur : la valeur change, ce qui a été ajouté ou modifié dans HA reste", () => {
+    const original = withSettings({ cleaning_mode: "sweeping" });
+    original.actions[0].enabled = true;
+    original.actions[0].target = { entity_id: "select.autre_robot_cleaning_mode" };
+    const merged = mergeConfig(original, withSettings({ cleaning_mode: "mopping" })) as Record<string, any>;
+    expect(merged.actions[0]).toMatchObject({
+      alias: "dc:set:cleaning_mode",
+      data: { option: "mopping" },
+      enabled: true,
+      continue_on_error: true,
+      target: { entity_id: "select.autre_robot_cleaning_mode" },
+    });
+    const removed = mergeConfig(original, withSettings({})) as Record<string, any>;
+    expect(removed.actions.some((a: any) => a.alias === "dc:set:cleaning_mode")).toBe(false);
   });
 });

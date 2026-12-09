@@ -136,8 +136,36 @@ def test_select_keys_parsed():
 
 def test_quick_settings_are_integration_selects():
     device, _ = select_keys()
-    missing = set(_ui_list("views/clean-section.ts", "QUICK_SELECTS")) - device
+    missing = set(_ui_list("views/clean-settings.ts", "QUICK_SELECTS")) - device
     assert not missing, f"réglages rapides inconnus de l'intégration : {sorted(missing)}"
+
+
+SWITCH_DESCRIPTION = re.compile(r"DreameVacuumSwitchEntityDescription\(")
+
+
+def switch_keys() -> set[str]:
+    """Clés des interrupteurs de l'appareil (suffixe de unique_id)."""
+    text = (INTEGRATION / "switch.py").read_text(encoding="utf-8")
+    start = text.index("\nSWITCHES:")
+    block = text[start : text.index("\n)\n", start)]
+    keys = set()
+    for chunk in SWITCH_DESCRIPTION.split(block)[1:]:
+        if m := KEY_LITERAL.search(chunk):
+            keys.add(m.group(1))
+        elif m := PROPERTY_KEY.search(chunk):
+            keys.add(m.group(1).lower())
+    return keys
+
+
+def test_schedule_settings_are_integration_entities():
+    """Options des programmations : une clé inconnue ne serait jamais proposée, sans erreur."""
+    device, _ = select_keys()
+    switches = switch_keys()
+    assert {"carpet_boost", "customized_cleaning", "cleaning_sequence"} <= switches
+    missing = set(_ui_list("views/clean-settings.ts", "SCHEDULE_SELECTS")) - device
+    assert not missing, f"listes de choix inconnues de l'intégration : {sorted(missing)}"
+    missing = set(_ui_list("views/clean-settings.ts", "SCHEDULE_SWITCHES")) - switches
+    assert not missing, f"interrupteurs inconnus de l'intégration : {sorted(missing)}"
 
 
 def test_room_settings_are_integration_selects():
