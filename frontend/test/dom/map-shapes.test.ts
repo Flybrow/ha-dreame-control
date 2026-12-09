@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-// Formes sur la carte (DOM) : toucher une zone sans la déplacer, cadre de l'image de fond.
+// Formes sur la carte (DOM) : toucher une zone sans la déplacer, cadre de l'image de fond,
+// glisser une forme au doigt sur une page qui défile (téléphone).
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "../../src/map/map-view";
@@ -131,5 +132,77 @@ describe("formes sur la carte", () => {
     root.querySelector(".viewport")!.addEventListener("pointerdown", reached);
     root.querySelector("polygon.frame")!.dispatchEvent(pointer("pointerdown", 50, 50));
     expect(reached).toHaveBeenCalled();
+  });
+});
+
+describe("formes au doigt sur une page qui défile (téléphone)", () => {
+  const zone: Shape = { id: "z", kind: "rect", style: "zone", points: [1000, 1000, 2000, 2000] };
+  // Un doigt : sans forme tenue, la page défile ; forme tenue, le navigateur ne doit pas défiler
+  // (sinon il annule le geste par pointercancel et la forme revient à sa place).
+  const touch = (type: string, target: Element) => {
+    const ev = new Event(type, { bubbles: true, cancelable: true, composed: true });
+    Object.defineProperty(ev, "touches", { value: [{ target, clientX: 100, clientY: 100 }] });
+    return ev;
+  };
+  const coop = async () => {
+    const view = await mount([zone]);
+    view.cooperative = true;
+    await view.updateComplete;
+    const body = view.shadowRoot!.querySelector("polygon.body")!;
+    (body as Element & { setPointerCapture?: () => void }).setPointerCapture = () => undefined;
+    return { view, body, viewport: view.shadowRoot!.querySelector(".viewport")! };
+  };
+
+  it("forme tenue : le glissé ne fait pas défiler la page, l'appui reste possible (appui long, menu)", async () => {
+    const { body } = await coop();
+    body.dispatchEvent(pointer("pointerdown", 100, 100));
+    const start = touch("touchstart", body);
+    body.dispatchEvent(start);
+    body.dispatchEvent(pointer("pointermove", 140, 100));
+    const move = touch("touchmove", body);
+    body.dispatchEvent(move);
+    expect(start.defaultPrevented).toBe(false);
+    expect(move.defaultPrevented).toBe(true);
+  });
+
+  it("un doigt hors des formes : la page défile toujours", async () => {
+    const { viewport } = await coop();
+    viewport.dispatchEvent(pointer("pointerdown", 10, 10));
+    const move = touch("touchmove", viewport);
+    viewport.dispatchEvent(move);
+    expect(move.defaultPrevented).toBe(false);
+  });
+
+  it("forme tenue à la souris, doigt sur la carte ailleurs : la page défile toujours", async () => {
+    const { body, viewport } = await coop();
+    body.dispatchEvent(pointer("pointerdown", 100, 100, "mouse"));
+    const move = touch("touchmove", viewport);
+    viewport.dispatchEvent(move);
+    expect(move.defaultPrevented).toBe(false);
+  });
+
+  for (const end of ["pointerup", "pointercancel"]) {
+    it(`forme lâchée (${end}) : la page défile de nouveau`, async () => {
+      const { body, viewport } = await coop();
+      body.dispatchEvent(pointer("pointerdown", 100, 100));
+      body.dispatchEvent(pointer(end, 100, 100));
+      viewport.dispatchEvent(pointer("pointerdown", 10, 10));
+      const move = touch("touchmove", viewport);
+      viewport.dispatchEvent(move);
+      expect(move.defaultPrevented).toBe(false);
+    });
+  }
+
+  it("carte retirée pendant un glissé : rien ne reste bloqué", async () => {
+    const { view, body } = await coop();
+    body.dispatchEvent(pointer("pointerdown", 100, 100));
+    view.remove();
+    document.body.append(view);
+    await view.updateComplete;
+    // Un doigt posé ensuite sur la forme sans la tenir (le glissé interrompu ne compte plus).
+    const shape = view.shadowRoot!.querySelector("polygon.body")!;
+    const move = touch("touchmove", shape);
+    shape.dispatchEvent(move);
+    expect(move.defaultPrevented).toBe(false);
   });
 });

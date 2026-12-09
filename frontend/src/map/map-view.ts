@@ -233,6 +233,8 @@ export class DcMapView extends LitElement {
     cancelAnimationFrame(this._raf);
     window.clearTimeout(this._hintTimer);
     window.clearTimeout(this._holdTimer);
+    // Glissé d'une forme interrompu par le retrait : il ne doit pas survivre (il bloquerait le défilement).
+    this._drag = undefined;
     window.clearTimeout(this._retryTimer);
     this._retryTimer = undefined;
     window.clearTimeout(this._selectionTimer);
@@ -555,6 +557,15 @@ export class DcMapView extends LitElement {
   private _touchHandler = {
     passive: false,
     handleEvent: (ev: TouchEvent) => {
+      // Doigt glissé sur une forme tenue (zone, meuble…) : le geste la déplace. Sans cela, sur
+      // une page qui défile, le navigateur le prend pour un défilement et l'annule
+      // (pointercancel). Seul touchmove est annulé : touchstart garde l'appui long (menu).
+      // Un doigt seulement : à deux doigts, le pincement ci-dessous garde la main.
+      const target = ev.target as Element | null;
+      if (ev.type === "touchmove" && this._drag && ev.cancelable && ev.touches.length < 2 && target?.closest?.(".shapes")) {
+        ev.preventDefault();
+        return;
+      }
       if (!this.cooperative || this.locked) return;
       const touches = this._mapTouches(ev);
       if (ev.type === "touchend" || ev.type === "touchcancel" || touches.length < 2) {

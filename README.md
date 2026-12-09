@@ -37,12 +37,16 @@ Full list, tab by tab: [FEATURES.md](FEATURES.md).
   map: clean this room, add it to the selection, open its settings, go to this
   point, clean around it.
 - **Cleaning**: full, **by rooms** (tapped on the map or in the list, tap order
-  = cleaning order), **by zones** (up to 5 rectangles to move and resize), exact
-  spot, passes, suction, pause / stop / dock, shortcuts, **remote control**
-  (keyboard too), live cleaning progress.
+  = cleaning order), **by zones** (up to 5 rectangles to move and resize, or
+  created by tapping a piece of furniture or a rug), exact spot, passes,
+  suction, pause / stop / dock, shortcuts, **remote control** (keyboard too),
+  live cleaning progress.
 - **Map editor**: no-go zones, no-mop zones, virtual walls, carpets and
   thresholds (supported models). Each save keeps the previous version in Home
-  Assistant: **one-click restore**.
+  Assistant: **one-click restore**. **Furniture**: the robot's own (supported
+  models) or, for robots that do not handle it, kept in Home Assistant to find
+  your way around and create zones. **Background image**: a plan of your home
+  shown on the map, per floor.
 - **Rooms**: rename, split, merge, hide, type; per-room suction, water,
   passes, mode, route and mop settings (depending on the model), **cleaning
   order** (tap the rooms in order on the map), floor selection.
@@ -173,6 +177,12 @@ no longer need them.
   it differs from the device's). An "advanced" automation (changed in HA
   outside the Schedules template) is never rewritten by Dreame Control and asks
   for confirmation before running.
+- **Background image and furniture kept in Home Assistant**: saved per floor
+  in Home Assistant (the image among its uploaded images); the robot does not
+  know about them. Deleting a map from Dreame Control deletes them too.
+  Administrators only, like the other map changes.
+- **On phones**: one finger scrolls the page, two fingers pan and zoom the map;
+  zones, furniture and other shapes move with one finger.
 - **Wall tablet**: the map pauses when the tab has been hidden for 30 s and
   resumes as soon as it comes back.
 - **After an update**: an already open page offers to reload. If a tab cannot
@@ -187,6 +197,7 @@ no longer need them.
 |---|---|
 | Live map, rooms / zone cleaning, settings, care, history, schedules, editor (zones, walls), errors, remote control, new map choice after mapping, recovery map restore | Tested (DreameBot D10 Plus) |
 | Room split / merge, multi-floor | To be confirmed |
+| Background image, furniture kept in Home Assistant, zone created by tapping furniture | New, to be confirmed (DreameBot D10 Plus) |
 | Carpets (type and cleaning per carpet), thresholds, furniture, obstacle photos and ignored obstacles, shortcuts (run, rename, delete), per-room mop settings, router position on the Wi-Fi map, full mapping | Models with these features only, to be confirmed |
 
 ## Known limitations
@@ -195,7 +206,7 @@ no longer need them.
 - **Robot position while driving by hand**: the robot does not report it (remote control, idle). The map updates again at the next cleaning or mapping.
 - **Low-lying areas** are shown but cannot be edited (not supported by the device backend).
 - **Angled zones** (drawn at an angle in the Dreame app, recent models): shown with their angle, but straightened if you save zones from Dreame Control (the backend can only write straight zones; a warning says so before saving).
-- **Furniture and curtain editing** is experimental: not yet tested on a real robot (a confirmation is asked before sending).
+- **Editing the robot's furniture and curtains** (models that handle them) is experimental: not yet tested on a real robot (a confirmation is asked before sending). Furniture kept in Home Assistant is not affected: nothing is sent to the robot.
 - **Voice commands** (Assist): French and English sentences.
 - **Voice packs, patrols and predefined points** (camera models): not offered
   (no catalogue of packs; patrols are tied to the video).

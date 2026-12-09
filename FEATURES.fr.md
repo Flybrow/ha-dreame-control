@@ -148,7 +148,7 @@ flèches, ou Z Q S D (W A S D en QWERTY). Relâchez pour arrêter.
 - **Zoom** au pincement ou à la molette, **déplacement** au doigt ou à la
   souris. Sur la carte de tableau de bord et sur téléphone : deux doigts pour
   déplacer et Ctrl + molette pour zoomer, pour ne pas gêner le défilement de
-  la page.
+  la page ; les zones, meubles et autres formes se déplacent toujours à un doigt.
 - **Localiser le robot** (nouvel appui : toute la carte).
 - **Verrouiller la carte** (évite les déplacements involontaires).
 - Sur la carte de tableau de bord, ces boutons se rangent dans un **bouton

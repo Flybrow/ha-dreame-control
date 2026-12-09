@@ -142,7 +142,8 @@ AZERTY). Release to stop.
 ### Navigation
 - **Zoom** with pinch or mouse wheel, **pan** with a finger or the mouse. On
   the dashboard card and on phones: two fingers to pan and Ctrl + wheel to
-  zoom, so the page still scrolls.
+  zoom, so the page still scrolls; zones, furniture and other shapes always
+  move with one finger.
 - **Locate the robot** (tap again: whole map).
 - **Lock the map** (no accidental moves).
 - On the dashboard card, these buttons fold into a **menu button**; a dot shows

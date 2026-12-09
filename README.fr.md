@@ -41,12 +41,15 @@ Liste complète, onglet par onglet : [FEATURES.fr.md](FEATURES.fr.md).
   à la sélection, ouvrir ses réglages, aller à ce point, nettoyer autour.
 - **Nettoyage** : complet, **par pièces** (touchées sur la carte ou dans la
   liste, ordre des touches = ordre de nettoyage), **par zones** (jusqu'à 5
-  rectangles à déplacer et redimensionner), point précis, passages,
-  aspiration, pause / arrêt / base, raccourcis, **télécommande** (aussi au
-  clavier), progression du nettoyage en cours.
+  rectangles à déplacer et redimensionner, ou créés en touchant un meuble ou un
+  tapis), point précis, passages, aspiration, pause / arrêt / base, raccourcis,
+  **télécommande** (aussi au clavier), progression du nettoyage en cours.
 - **Éditeur de carte** : zones interdites, zones sans serpillière, murs
   virtuels, tapis et seuils (modèles compatibles). Chaque enregistrement garde
   la version précédente dans Home Assistant : **restauration en un clic**.
+  **Meubles** : ceux du robot (modèles compatibles) ou, pour les robots qui n'en
+  gèrent pas, gardés dans Home Assistant pour se repérer et créer des zones.
+  **Image de fond** : un plan de votre logement affiché sur la carte, par étage.
 - **Pièces** : renommer, diviser, fusionner, masquer, type ; aspiration,
   eau, passages, mode, trajet et réglages de serpillière par pièce (selon le
   modèle), **ordre de nettoyage** (touchez les pièces dans l'ordre sur la
@@ -192,6 +195,13 @@ si vous n'en avez plus l'usage.
   automatisation « avancée » (modifiée dans HA hors du modèle du Planning)
   n'est jamais réécrite par Dreame Control, et demande confirmation avant d'être
   lancée.
+- **Image de fond et meubles gardés dans Home Assistant** : enregistrés par
+  étage dans Home Assistant (l'image dans ses images téléversées) ; le robot
+  ne les connaît pas. Supprimer une carte depuis Dreame Control les supprime
+  aussi. Réservés aux administrateurs, comme les autres modifications de
+  carte.
+- **Sur téléphone** : un doigt fait défiler la page, deux doigts déplacent et
+  zooment la carte ; les zones, meubles et autres formes se déplacent à un doigt.
 - **Tablette murale** : la carte se met en pause quand l'onglet est caché depuis
   30 s, et reprend dès qu'il revient.
 - **Après une mise à jour** : une page déjà ouverte propose de se recharger.
@@ -206,6 +216,7 @@ si vous n'en avez plus l'usage.
 |---|---|
 | Carte en direct, nettoyage pièces / zones, réglages, entretien, historique, programmations, éditeur (zones, murs), erreurs, télécommande, choix de la nouvelle carte après cartographie, restauration d'une carte de récupération | Testé (DreameBot D10 Plus) |
 | Division / fusion de pièces, multi-étages | À confirmer |
+| Image de fond, meubles gardés dans Home Assistant, zone créée en touchant un meuble | Nouveau, à confirmer (DreameBot D10 Plus) |
 | Tapis (type et nettoyage par tapis), seuils, meubles, photos d'obstacles et obstacles ignorés, raccourcis (lancer, renommer, supprimer), réglages de serpillière par pièce, position du routeur sur la carte Wi-Fi, cartographie complète | Modèles équipés uniquement, à confirmer |
 
 ## Limites connues
@@ -214,7 +225,7 @@ si vous n'en avez plus l'usage.
 - **Position du robot piloté à la main** : le robot ne la transmet pas (télécommande, arrêt). La carte se remet à jour au prochain nettoyage ou à la prochaine cartographie.
 - **Zones basses** : affichées mais non modifiables (non pris en charge par le backend de l'appareil).
 - **Zones en biais** (dessinées en biais dans l'appli Dreame, modèles récents) : affichées avec leur angle, mais redressées si vous enregistrez les zones depuis Dreame Control (le backend ne sait écrire que des zones droites ; un avertissement le rappelle avant l'enregistrement).
-- **Édition des meubles et rideaux** : expérimentale, pas encore testée sur un vrai robot (confirmation demandée avant l'envoi).
+- **Édition des meubles du robot et des rideaux** (modèles qui en gèrent) : expérimentale, pas encore testée sur un vrai robot (confirmation demandée avant l'envoi). Les meubles gardés dans Home Assistant ne sont pas concernés : rien n'est envoyé au robot.
 - **Commandes vocales** (Assist) : phrases en français et en anglais.
 - **Packs de voix, patrouilles et points prédéfinis** (modèles à caméra) :
   non proposés (pas de catalogue des packs ; patrouilles liées à la vidéo).
