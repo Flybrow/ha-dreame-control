@@ -380,7 +380,8 @@ def write_manifest(upstream: dict, tag: str) -> None:
         "after_dependencies": sorted(set(upstream.get("after_dependencies", [])) | OWN_AFTER_DEPENDENCIES),
         "codeowners": ["@Flybrow"],
         "config_flow": True,
-        "dependencies": sorted(set(upstream.get("dependencies", [])) | {"frontend", "http", "panel_custom", "websocket_api"}),
+        # image_upload : images de fond de la carte (control/local_map.py).
+        "dependencies": sorted(set(upstream.get("dependencies", [])) | {"frontend", "http", "image_upload", "panel_custom", "websocket_api"}),
         "documentation": "https://github.com/Flybrow/ha-dreame-control",
         "iot_class": upstream.get("iot_class", "cloud_polling"),
         "issue_tracker": "https://github.com/Flybrow/ha-dreame-control/issues",
