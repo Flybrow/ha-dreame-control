@@ -302,6 +302,17 @@ def patch_device() -> None:
             "                return self.update_map_data_async(data, cb)\n",
             "dreame/device.py",
         )
+        # Suppression d'une programmation du robot : la spécification MIoT donne le paramètre
+        # « timer-id » (8.3) au format chaîne ; envoyé en nombre, le robot répond « code 0 » mais
+        # ne supprime rien (D10 Plus : la programmation revient à la relecture suivante).
+        t = replace_once(
+            t,
+            '                    "piid": PIID(DreameVacuumProperty.SCHEDULE_ID, self.property_mapping),\n'
+            '                    "value": schedule_id,\n',
+            '                    "piid": PIID(DreameVacuumProperty.SCHEDULE_ID, self.property_mapping),\n'
+            '                    "value": str(schedule_id),\n',
+            "dreame/device.py",
+        )
         # Restauration sans réponse du robot : l'amont lit response[0] même quand response
         # vaut None (TypeError incompréhensible) ; il lève maintenant son vrai refus.
         return replace_once(

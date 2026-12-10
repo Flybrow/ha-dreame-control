@@ -4419,7 +4419,7 @@ class DreameVacuumDevice:
             [
                 {
                     "piid": PIID(DreameVacuumProperty.SCHEDULE_ID, self.property_mapping),
-                    "value": schedule_id,
+                    "value": str(schedule_id),
                 }
             ],
         )
