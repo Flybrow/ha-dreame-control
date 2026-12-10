@@ -216,7 +216,12 @@ mop, ignore…).
 
 ## 6. Schedules tab
 
-Schedules are **real Home Assistant automations** (they are not stored in the
+Two kinds of schedules, your choice: **Home Assistant** ones (the most options)
+and the ones **stored in the robot** (like the Dreame app).
+
+### Home Assistant schedules
+
+They are **real Home Assistant automations** (they are not stored in the
 robot), filed under the "Dreame Control" category and label. The Schedules tab
 also lists your other automations that drive this robot ("custom", to edit in
 Home Assistant).
@@ -252,6 +257,24 @@ Home Assistant).
   hand) when its map is selected; from another floor, only the time, days and
   options can be changed.
 - Warns if you leave a changed schedule without saving it.
+
+### Robot schedules
+
+Below the Home Assistant ones, the Schedules tab also lists the **schedules
+stored in the robot**, the same as in the Dreame app (on models that have
+them).
+
+- **Time**, **every week** (days of your choice) or **once**.
+- **What**: full cleaning, or rooms picked on the map (of the floor shown;
+  from another floor, the rooms of a schedule cannot be changed).
+- **Suction**, and **water** on models that set it.
+- **Turn on / off**, **create**, **edit**, **delete**.
+- They run **even when Home Assistant is off**, at the robot's time (its time
+  zone is shown when it differs from Home Assistant's). In exchange, no passes,
+  zones, presence condition or settings before cleaning: use a Home Assistant
+  schedule for those.
+- Only the edited schedule changes: the others are sent back to the robot as
+  they are. A schedule deleted meanwhile (in the app) is never recreated.
 
 ## 7. Settings tab
 

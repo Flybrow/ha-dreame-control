@@ -226,7 +226,12 @@ serpillière, aspirer et laver, ignorer…).
 
 ## 6. Onglet Planning
 
-Les programmations sont de **vraies automatisations Home Assistant** (elles ne
+Deux sortes de programmations, au choix : celles de **Home Assistant** (le plus
+d'options) et celles **enregistrées dans le robot** (comme l'appli Dreame).
+
+### Programmations Home Assistant
+
+Ce sont de **vraies automatisations Home Assistant** (elles ne
 sont pas stockées dans le robot), rangées dans la catégorie et l'étiquette
 « Dreame Control ». Le Planning liste aussi vos autres automatisations qui
 pilotent ce robot (« personnalisée », à modifier dans Home Assistant).
@@ -266,6 +271,26 @@ pilotent ce robot (« personnalisée », à modifier dans Home Assistant).
   lance à la main) que si sa carte est sélectionnée ; depuis un autre étage,
   seuls l'heure, les jours et les options sont modifiables.
 - Prévient si vous quittez une programmation modifiée sans l'enregistrer.
+
+### Programmations du robot
+
+Sous celles de Home Assistant, le Planning liste aussi les **programmations
+enregistrées dans le robot**, les mêmes que dans l'appli Dreame (sur les
+modèles qui en ont).
+
+- **Heure**, **chaque semaine** (jours au choix) ou **une seule fois**.
+- **Quoi** : nettoyage complet, ou pièces choisies sur la carte (de l'étage
+  affiché ; depuis un autre étage, les pièces d'une programmation ne se
+  modifient pas).
+- **Aspiration**, et **eau** sur les modèles qui la règlent.
+- **Activer / désactiver**, **créer**, **modifier**, **supprimer**.
+- Elles partent **même si Home Assistant est arrêté**, à l'heure du robot (son
+  fuseau est rappelé s'il diffère de celui de Home Assistant). En échange, pas
+  de passages, de zones, de condition de présence ni de réglages avant le
+  nettoyage : pour cela, une programmation Home Assistant.
+- Seule la programmation modifiée change : les autres sont renvoyées au robot
+  telles quelles. Une programmation supprimée entre-temps (dans l'appli) n'est
+  jamais recréée.
 
 ## 7. Onglet Réglages
 

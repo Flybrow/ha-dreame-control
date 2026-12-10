@@ -61,6 +61,9 @@ Full list, tab by tab: [FEATURES.md](FEATURES.md).
   settings before cleaning (mode, water, carpet boost, per-room settings…
   depending on the model), *only when nobody is home* (or wait until the home
   is empty), not twice a day, run now.
+- **Robot schedules** (like in the Dreame app, they run even without Home
+  Assistant): time, every week or once, full or rooms, suction and water; turn
+  on / off, create, edit, delete.
 - **Settings** grouped by theme, with search, adapting to each model (do not
   disturb, auto empty, carpets, mop, sound, child lock…). App **shortcuts**:
   run, rename, delete.

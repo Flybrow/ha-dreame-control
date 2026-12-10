@@ -1,0 +1,230 @@
+// @vitest-environment happy-dom
+// Planning : programmations enregistrées dans le robot (liste, bascule, édition, carte).
+
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import type { HomeAssistant } from "../../src/ha-types";
+import { loadLanguage } from "../../src/i18n";
+import { MapModel, type RawMap } from "../../src/map/model";
+
+const raw = {
+  size: [0, 0, 0, 0, 100, 100, 50, 0, [0, 0, 0, 0], null],
+  data: { "1": [0, 0, 100] },
+  map_id: 3,
+  segments: [],
+} as unknown as RawMap;
+
+const SCHEDULE = [
+  { id: 2, enabled: true, invalid: false, time: "10:30", repeats: "0000001", once: false, map_id: "3", suction_level: 3, water_volume: 3, options: ["1", "2"] },
+  { id: 1, enabled: true, invalid: false, time: "20:09", repeats: "1111111", once: false, map_id: "0", suction_level: 3, water_volume: 3, options: null },
+];
+
+interface Block extends HTMLElement {
+  hass: unknown;
+  device: unknown;
+  model?: MapModel;
+  updateComplete: Promise<boolean>;
+  shadowRoot: ShadowRoot;
+  editing: boolean;
+  isDirty(): boolean;
+  mapState(): { selected: ReadonlySet<number> };
+  onMapTap(detail: { room: number; mm: [number, number] }): void;
+}
+
+const setup = async (schedule: unknown = SCHEDULE, admin = true) => {
+  const callWS = vi.fn(async () => ({ id: 9 }));
+  const el = document.createElement("dc-robot-schedules") as Block;
+  el.hass = {
+    states: {
+      "vacuum.robot": { entity_id: "vacuum.robot", state: "docked", attributes: { schedule, timezone: "Europe/Paris" } },
+      "select.robot_suction_level": { entity_id: "select.robot_suction_level", state: "strong", attributes: { options: ["quiet", "standard", "strong", "turbo"] } },
+    },
+    language: "fr",
+    locale: { language: "fr" },
+    config: { time_zone: "Europe/Paris" },
+    user: { is_admin: admin },
+    callWS,
+  };
+  el.device = { entry_id: "e1", name: "Robot", entities: { vacuum: { vacuum: "vacuum.robot" }, select: { suction_level: "select.robot_suction_level" } } };
+  el.model = new MapModel(raw, {});
+  document.body.append(el);
+  await el.updateComplete;
+  return { el, callWS };
+};
+
+const $ = (el: Block, sel: string) => el.shadowRoot.querySelector(sel) as HTMLElement | null;
+const $$ = (el: Block, sel: string) => [...el.shadowRoot.querySelectorAll(sel)] as HTMLElement[];
+const button = (el: Block, text: string) => $$(el, "button").find((b) => b.textContent!.trim() === text)!;
+
+describe("programmations du robot", () => {
+  beforeAll(async () => {
+    await loadLanguage({ language: "fr", locale: { language: "fr" } } as HomeAssistant);
+    await import("../../src/views/robot-schedules-block");
+  });
+
+  it("liste : heure, jours, pièces de la carte, aspiration", async () => {
+    const { el } = await setup();
+    expect($$(el, ".item .title").map((t) => t.textContent)).toEqual(["10:30", "20:09"]);
+    const subs = $$(el, ".item .sub").map((t) => t.textContent);
+    expect(subs[0]).toMatch(/^sam\..*#1, #2 · turbo$/);
+    expect(subs[1]).toMatch(/^Tous les jours · /);
+  });
+
+  it("bascule : seul l'état change (la programmation n'est pas réécrite)", async () => {
+    const { el, callWS } = await setup();
+    $$(el, ".switch")[0].click();
+    expect(callWS).toHaveBeenCalledWith({ type: "dreame_control/robot_schedule/toggle", entry_id: "e1", schedule_id: 2, enabled: false });
+  });
+
+  it("autre étage affiché pendant l'édition : pièces choisies oubliées", async () => {
+    const { el } = await setup([]);
+    button(el, "Nouvelle programmation du robot").click();
+    await el.updateComplete;
+    button(el, "Pièces").click();
+    await el.updateComplete;
+    el.onMapTap({ room: 4, mm: [0, 0] });
+    expect(el.mapState().selected.size).toBe(1);
+    el.model = new MapModel({ ...raw, map_id: 8 } as RawMap, {});
+    await el.updateComplete;
+    expect(el.mapState().selected.size).toBe(0);
+    expect((button(el, "Enregistrer") as HTMLButtonElement).disabled).toBe(true);
+    // Retour sur l'étage des pièces choisies : elles sont toujours là.
+    el.model = new MapModel(raw, {});
+    await el.updateComplete;
+    expect([...el.mapState().selected]).toEqual([4]);
+  });
+
+  it("programmation d'une autre carte : ses pièces reviennent quand sa carte est affichée", async () => {
+    const { el, callWS } = await setup([{ ...SCHEDULE[0], map_id: "5" }]);
+    $(el, ".item .icon-button")!.click();
+    await el.updateComplete;
+    el.model = new MapModel({ ...raw, map_id: 5 } as RawMap, {});
+    await el.updateComplete;
+    expect([...el.mapState().selected]).toEqual([1, 2]);
+    el.onMapTap({ room: 3, mm: [0, 0] });
+    el.model = new MapModel(raw, {});
+    await el.updateComplete;
+    el.model = new MapModel({ ...raw, map_id: 5 } as RawMap, {});
+    await el.updateComplete;
+    expect([...el.mapState().selected]).toEqual([1, 2, 3]);
+    button(el, "Enregistrer").click();
+    await vi.waitFor(() => expect(callWS).toHaveBeenCalledWith(expect.objectContaining({ task: expect.objectContaining({ id: 2, map_id: 5, rooms: [1, 2, 3] }) })));
+  });
+
+  it("nouvelle : pièces touchées sur la carte, aspiration actuelle, envoi", async () => {
+    const { el, callWS } = await setup([]);
+    expect($(el, ".hint.center")!.textContent).toContain("Aucune programmation");
+    button(el, "Nouvelle programmation du robot").click();
+    await el.updateComplete;
+    expect(el.editing).toBe(true);
+    // Mode complet : la carte n'est pas sélectionnable.
+    el.onMapTap({ room: 4, mm: [0, 0] });
+    expect(el.mapState().selected.size).toBe(0);
+    button(el, "Pièces").click();
+    await el.updateComplete;
+    el.onMapTap({ room: 4, mm: [0, 0] });
+    expect([...el.mapState().selected]).toEqual([4]);
+    expect(el.isDirty()).toBe(true);
+    await el.updateComplete;
+    button(el, "Enregistrer").click();
+    await vi.waitFor(() => expect(callWS).toHaveBeenCalled());
+    expect(callWS).toHaveBeenCalledWith({
+      type: "dreame_control/robot_schedule/save",
+      entry_id: "e1",
+      task: { enabled: true, time: "10:00", days: "0111110", once: false, map_id: 3, suction: 2, water: 2, rooms: [4] },
+    });
+    await vi.waitFor(() => expect(el.editing).toBe(false));
+  });
+
+  it("une fois : plus de jours à choisir, enregistrable sans jour", async () => {
+    const { el } = await setup([]);
+    button(el, "Nouvelle programmation du robot").click();
+    await el.updateComplete;
+    const days = () => $$(el, ".segmented").find((s) => s.querySelectorAll("button").length === 7);
+    expect(days()).toBeTruthy();
+    button(el, "Une fois").click();
+    await el.updateComplete;
+    expect(days()).toBeUndefined();
+    expect((button(el, "Enregistrer") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("pièces d'une autre carte : non modifiables, carte et pièces gardées", async () => {
+    const other = [{ ...SCHEDULE[0], map_id: "5" }];
+    const { el, callWS } = await setup(other);
+    $(el, ".item .icon-button")!.click();
+    await el.updateComplete;
+    expect($(el, ".message")!.textContent).toBeTruthy();
+    el.onMapTap({ room: 4, mm: [0, 0] });
+    expect(el.mapState().selected.size).toBe(0);
+    button(el, "Enregistrer").click();
+    await vi.waitFor(() => expect(callWS).toHaveBeenCalled());
+    expect(callWS).toHaveBeenCalledWith(expect.objectContaining({ task: expect.objectContaining({ id: 2, map_id: 5, rooms: [1, 2] }) }));
+  });
+
+  it("suppression après confirmation", async () => {
+    const { el, callWS } = await setup();
+    $(el, ".item .icon-button")!.click();
+    await el.updateComplete;
+    vi.stubGlobal("confirm", () => true);
+    button(el, "Supprimer").click();
+    await vi.waitFor(() => expect(callWS).toHaveBeenCalledWith({ type: "dreame_control/robot_schedule/delete", entry_id: "e1", schedule_id: 2 }));
+    vi.unstubAllGlobals();
+  });
+
+  it("non administrateur : lecture seule ; modèle sans programmations : rien", async () => {
+    const { el } = await setup(SCHEDULE, false);
+    expect($$(el, ".switch")).toHaveLength(0);
+    expect($$(el, ".item .icon-button")).toHaveLength(0);
+    // Attribut absent (modèle sans programmations).
+    const none = await setup(null);
+    expect($(none.el, ".block")).toBeNull();
+  });
+});
+
+describe("onglet Planning : la carte suit la programmation du robot ouverte", () => {
+  beforeAll(async () => {
+    await import("../../src/views/schedules-section");
+  });
+
+  it("bloc Home Assistant masqué et carte confiée pendant l'édition", async () => {
+    const section = document.createElement("dc-schedules-section") as Block;
+    const { el: probe } = await setup([]);
+    section.hass = { ...(probe.hass as object), callWS: vi.fn(async () => ({ automation: [] })) };
+    section.device = probe.device;
+    section.model = probe.model;
+    document.body.append(section);
+    await section.updateComplete;
+    const robot = section.shadowRoot.querySelector("dc-robot-schedules") as Block;
+    await robot.updateComplete;
+    button(robot, "Nouvelle programmation du robot").click();
+    await robot.updateComplete;
+    await section.updateComplete;
+    expect((section.shadowRoot.querySelector(".block") as HTMLElement).hidden).toBe(true);
+    button(robot, "Pièces").click();
+    await robot.updateComplete;
+    section.onMapTap({ room: 7, mm: [0, 0] });
+    expect([...section.mapState().selected]).toEqual([7]);
+    expect(section.isDirty()).toBe(true);
+    // Présentation en cartes posée par la vue après coup : suivie par le bloc du robot.
+    section.toggleAttribute("console", true);
+    await section.updateComplete;
+    expect(robot.hasAttribute("console")).toBe(true);
+  });
+
+  it("ligne de comparaison en haut seulement si le robot a des programmations", async () => {
+    const make = async (schedule: unknown) => {
+      const { el: probe } = await setup(schedule);
+      const section = document.createElement("dc-schedules-section") as Block;
+      section.hass = { ...(probe.hass as object), callWS: vi.fn(async () => ({ automation: [] })) };
+      section.device = probe.device;
+      document.body.append(section);
+      await section.updateComplete;
+      return section.shadowRoot.firstElementChild as HTMLElement;
+    };
+    const compare = await make([]);
+    expect([...compare.children].map((c) => c.textContent)).toEqual([
+      expect.stringMatching(/^Programmation Home Assistant : .*HA doit être allumé\.$/),
+      "Programmation dans le Robot : se déclenche même sans HA, options de base.",
+    ]);
+    expect((await make(null)).classList.contains("block")).toBe(true);
+  });
+});

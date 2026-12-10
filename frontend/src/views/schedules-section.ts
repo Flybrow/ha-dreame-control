@@ -1,9 +1,10 @@
 // <dc-schedules-section> : programmations = automatisations Home Assistant.
 // Liste de toutes les automatisations du robot ; éditeur simple pour celles
 // qui suivent le modèle Dreame Control, éditeur HA pour les autres.
+// En dessous, celles enregistrées dans le robot (<dc-robot-schedules>).
 
 import { css, html, nothing } from "lit";
-import { customElement, state } from "lit/decorators.js";
+import { customElement, property, query, state } from "lit/decorators.js";
 import { errorText, isAdmin, vacuumEntityOf } from "../api";
 import { icon, mdiClose, mdiDelete, mdiFan, mdiOpenInNew, mdiPencil, mdiPlayCircleOutline, mdiPlus, mdiRepeat } from "../icons";
 import type { MapTapDetail } from "../map/map-view";
@@ -42,6 +43,9 @@ import { renderChoice, renderRepeats, renderRoomButtons, renderSwitch } from "./
 import { SCHEDULE_SELECTS, SCHEDULE_SWITCHES } from "./clean-settings";
 import { entityLabel } from "./entity-controls";
 import type { HassEntity } from "../ha-types";
+import "./robot-schedules-block";
+import { robotTasks } from "./robot-schedules";
+import type { DcRobotSchedules } from "./robot-schedules-block";
 
 const EMPTY_SHAPES: Shape[] = [];
 
@@ -66,6 +70,11 @@ export class DcSchedulesSection extends SectionBase {
   private _mapId?: number;
   /** Réglages du robot dépliés à l'ouverture de la programmation. */
   private _settingsOpen = false;
+  /** Une programmation du robot est ouverte : la carte et la place lui reviennent. */
+  @state() private _robotEditing = false;
+  @query("dc-robot-schedules") private _robot?: DcRobotSchedules;
+  /** Présentation en cartes (attribut posé par la vue) : suivie pour le bloc du robot. */
+  @property({ type: Boolean, attribute: "console" }) consoleLook = false;
 
   protected willUpdate(changed: Map<string, unknown>): void {
     super.willUpdate?.(changed);
@@ -93,7 +102,7 @@ export class DcSchedulesSection extends SectionBase {
   private _loadedFor?: string;
 
   isDirty(): boolean {
-    return !!this._draft && this._changed;
+    return (!!this._draft && this._changed) || (this._robotEditing && !!this._robot?.isDirty());
   }
 
   /** État réel de l'automatisation (basculée ailleurs dans HA aussi). */
@@ -140,6 +149,7 @@ export class DcSchedulesSection extends SectionBase {
   }
 
   mapState(): MapState {
+    if (this._robotEditing && this._robot) return this._robot.mapState();
     if (this._locked(this._draft?.schedule)) return { shapes: EMPTY_SHAPES, selected: EMPTY_SELECTION, hideRestrictions: false };
     const mode = this._draft?.schedule.mode;
     if (mode === "rooms") return { shapes: EMPTY_SHAPES, selected: this._rooms, hideRestrictions: false };
@@ -148,6 +158,10 @@ export class DcSchedulesSection extends SectionBase {
   }
 
   onMapTap(detail: MapTapDetail): void {
+    if (this._robotEditing) {
+      this._robot?.onMapTap(detail);
+      return;
+    }
     if (this._draft?.schedule.mode !== "rooms" || !detail.room || this._locked(this._draft.schedule)) return;
     const next = new Set(this._rooms);
     next.has(detail.room) ? next.delete(detail.room) : next.add(detail.room);
@@ -466,6 +480,7 @@ export class DcSchedulesSection extends SectionBase {
   private _renderList() {
     const items = this._items;
     return html`
+      <h3 class="block-title">${this.t("ha_schedules")}</h3>
       ${items === undefined
         ? html`<div class="hint center">…</div>`
         : items.length
@@ -589,10 +604,23 @@ export class DcSchedulesSection extends SectionBase {
   }
 
   render() {
-    return html`<div class="block">
-      ${this._draft ? this._renderEditor(this._draft) : this._renderList()}
-      ${this._message?.text ? html`<div role="status" aria-live="polite" class="message ${this._message.error ? "error" : ""}">${this._message.text}</div>` : nothing}
-    </div>`;
+    // Le robot a ses propres programmations : la différence en une ligne, en haut.
+    const compare = !this._draft && !this._robotEditing && robotTasks(this.vacuum) !== undefined;
+    return html`${compare ? html`<div class="hint compare">${this.t("schedules_compare").split("\n").map((line) => html`<div>${line}</div>`)}</div>` : nothing}
+      <div class="block" ?hidden=${this._robotEditing}>
+        ${this._draft ? this._renderEditor(this._draft) : this._renderList()}
+        ${this._message?.text ? html`<div role="status" aria-live="polite" class="message ${this._message.error ? "error" : ""}">${this._message.text}</div>` : nothing}
+      </div>
+      ${this._draft
+        ? nothing
+        : html`<dc-robot-schedules
+            ?console=${this.consoleLook}
+            .hass=${this.hass}
+            .device=${this.device}
+            .model=${this.model}
+            .mapView=${this.mapView}
+            @robot-editing=${(e: CustomEvent<{ editing: boolean }>) => (this._robotEditing = e.detail.editing)}
+          ></dc-robot-schedules>`}`;
   }
 
   static styles = [
@@ -623,6 +651,11 @@ export class DcSchedulesSection extends SectionBase {
       }
       .presence select {
         max-width: 100%;
+      }
+      .compare {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
       }
       details.settings {
         display: flex;

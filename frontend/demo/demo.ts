@@ -91,6 +91,11 @@ const states: Record<string, HassEntity> = Object.fromEntries(
       ap: { ssid: tr("Maison", "Home"), ip: "192.168.1.42", rssi: -54 },
       timezone: "Europe/Paris",
       voice_packet_id: tr("FR", "EN"),
+      // Programmations enregistrées dans le robot (format de l'attribut amont).
+      schedule: [
+        { id: 1, enabled: true, invalid: false, time: "09:30", repeats: "0111110", once: false, map_id: "0", suction_level: 1, water_volume: 2, options: null },
+        { id: 2, enabled: false, invalid: false, time: "11:00", repeats: "0000001", once: false, map_id: "1", suction_level: 2, water_volume: 2, options: ["2", "4"] },
+      ],
     }),
     ent("select.robot_suction_level", "standard", { options: ["quiet", "standard", "strong", "turbo"], name: tr("Aspiration", "Suction") }),
     ent("select.robot_auto_empty_frequency", "1x", { options: ["1x", "2x", "3x"], name: tr("Fréquence de vidage automatique", "Auto-empty frequency") }),
@@ -233,6 +238,30 @@ const hass: HomeAssistant = {
       case "dreame_control/local_map/furnitures":
         setLocal(msg.floor, "furnitures", msg.furnitures);
         return null as T;
+      case "dreame_control/robot_schedule/save": {
+        const vacuum = states["vacuum.robot"];
+        const list = (vacuum.attributes.schedule as Record<string, unknown>[]).slice();
+        const t = msg.task as Record<string, unknown> & { rooms: number[] };
+        const id = (t.id as number | undefined) ?? Math.max(0, ...list.map((x) => Number(x.id))) + 1;
+        const entry = { id, enabled: t.enabled, invalid: false, time: t.time, repeats: t.days, once: t.once, map_id: String(t.map_id), suction_level: t.suction, water_volume: t.water, options: t.rooms.length ? t.rooms.map(String) : null };
+        const i = list.findIndex((x) => x.id === id);
+        if (i < 0) list.push(entry);
+        else list[i] = entry;
+        states["vacuum.robot"] = { ...vacuum, attributes: { ...vacuum.attributes, schedule: list } };
+        return { id } as T;
+      }
+      case "dreame_control/robot_schedule/toggle": {
+        const vacuum = states["vacuum.robot"];
+        const list = (vacuum.attributes.schedule as Record<string, unknown>[]).map((x) => (x.id === msg.schedule_id ? { ...x, enabled: msg.enabled } : x));
+        states["vacuum.robot"] = { ...vacuum, attributes: { ...vacuum.attributes, schedule: list } };
+        return null as T;
+      }
+      case "dreame_control/robot_schedule/delete": {
+        const vacuum = states["vacuum.robot"];
+        const list = (vacuum.attributes.schedule as Record<string, unknown>[]).filter((x) => x.id !== msg.schedule_id);
+        states["vacuum.robot"] = { ...vacuum, attributes: { ...vacuum.attributes, schedule: list } };
+        return null as T;
+      }
       default:
         return undefined as T;
     }

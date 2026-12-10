@@ -7,6 +7,7 @@
 - **Furniture for robots that do not handle it** (such as the D10 Plus): the Furniture tool of Map & zones keeps it in Home Assistant. It shows on the map and is used to create zones; the robot does not know about it.
 - **Schedules: more options**: number of passes for a full cleaning too (all the rooms of the floor), and **robot settings** applied just before cleaning, depending on the model (cleaning mode, water, CleanGenius, route, carpet boost, customised per-room settings, cleaning sequence, mop…).
 - **Zone: list of furniture and rugs** below "Add zone", to tick to create their zone, besides tapping the map.
+- **Robot schedules** in the Schedules tab, below the Home Assistant ones: those stored in the robot, as in the Dreame app (they run even when Home Assistant is off). Time, every week or once, full cleaning or rooms picked on the map, suction and water; turn on / off, create, edit, delete. Only the edited schedule changes, the others are sent back as they are.
 - **Fix — moving a shape with a finger**: on phones, a zone, a piece of furniture, a virtual wall… did not move when dragged (the browser took the gesture for a page scroll and cancelled it).
 
 ## 1.5.0 — 2026-12-08

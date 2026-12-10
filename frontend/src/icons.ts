@@ -12,6 +12,7 @@ export {
   mdiTimerOutline,
   mdiFloorPlan,
   mdiFan,
+  mdiWater,
   mdiPlus,
   mdiRepeat,
   mdiContentSave,

@@ -7,6 +7,7 @@
 - **Meubles pour les robots qui n'en gèrent pas** (comme le D10 Plus) : l'outil Meubles de Carte & zones les garde dans Home Assistant. Ils s'affichent sur la carte et servent à créer des zones ; le robot ne les connaît pas.
 - **Planning : plus d'options** : nombre de passages aussi pour un nettoyage complet (toutes les pièces de l'étage), et **réglages du robot** appliqués juste avant le nettoyage, selon le modèle (mode de nettoyage, eau, CleanGenius, trajet, renfort sur tapis, réglages personnalisés par pièce, ordre de nettoyage, serpillière…).
 - **Zone : liste des meubles et tapis** sous « Ajouter une zone », à cocher pour créer leur zone, en plus du toucher sur la carte.
+- **Programmations du robot** dans le Planning, sous celles de Home Assistant : celles enregistrées dans le robot, comme dans l'appli Dreame (elles partent même si Home Assistant est arrêté). Heure, chaque semaine ou une fois, nettoyage complet ou pièces choisies sur la carte, aspiration et eau ; activer, créer, modifier, supprimer. Seule la programmation modifiée change, les autres sont renvoyées telles quelles.
 - **Correction — déplacer une forme au doigt** : sur téléphone, une zone, un meuble, un mur virtuel… ne se déplaçait pas en le faisant glisser (le navigateur prenait le geste pour un défilement de la page et l'annulait).
 
 ## 1.5.0 — 2026-12-08

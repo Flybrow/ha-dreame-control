@@ -65,6 +65,9 @@ Liste complète, onglet par onglet : [FEATURES.fr.md](FEATURES.fr.md).
   renfort sur tapis, réglages par pièce… selon le modèle), *seulement si
   personne n'est à la maison* (ou attendre que la maison soit vide), pas deux
   fois par jour, lancement immédiat.
+- **Programmations du robot** (comme dans l'appli Dreame, elles partent même
+  sans Home Assistant) : heure, chaque semaine ou une fois, complet ou pièces,
+  aspiration et eau ; activer, créer, modifier, supprimer.
 - **Réglages** groupés par thème, avec recherche, adaptés à chaque modèle (ne
   pas déranger, vidage automatique, tapis, serpillière, son, verrouillage
   enfant…). **Raccourcis** de l'appli : lancer, renommer, supprimer.

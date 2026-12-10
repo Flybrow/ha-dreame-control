@@ -1,0 +1,114 @@
+// Programmations enregistrées dans le robot (comme l'appli Dreame), lues dans l'attribut
+// `schedule` de l'aspirateur et écrites par les commandes WebSocket « robot_schedule » du serveur.
+//
+// Jours : dans l'interface, 0 = lundi … 6 = dimanche (comme le Planning) ; le robot les
+// code sur 7 chiffres du dimanche (à gauche) au samedi (à droite).
+
+import { DOMAIN, type DeviceInfo } from "../api";
+import type { HassEntity, HomeAssistant } from "../ha-types";
+
+export interface RobotTask {
+  /** Absent : nouvelle programmation (le serveur choisit le numéro). */
+  id?: number;
+  enabled: boolean;
+  /** Marquée invalide par le robot (carte supprimée…). */
+  invalid: boolean;
+  time: string;
+  days: number[];
+  once: boolean;
+  /** Carte des pièces (0 : carte du moment, nettoyage complet). */
+  mapId: number;
+  suction: number;
+  water: number;
+  /** Vide : nettoyage complet. */
+  rooms: number[];
+}
+
+/** Aspiration : code du robot = rang dans cette liste (options de l'entité select). */
+export const SUCTION_CODES = ["quiet", "standard", "strong", "turbo"] as const;
+/** Débit d'eau : code du robot = rang + 1. */
+export const WATER_CODES = ["low", "medium", "high"] as const;
+
+/** Position (0 = dimanche) dans le code du robot → jour de l'interface (0 = lundi). */
+const dayOf = (pos: number) => (pos + 6) % 7;
+
+export const daysFromRobot = (code: string): number[] =>
+  [...code.padStart(7, "0").slice(-7)].flatMap((c, pos) => (c === "1" ? [dayOf(pos)] : [])).sort((a, b) => a - b);
+
+export const daysToRobot = (days: readonly number[]): string =>
+  [0, 1, 2, 3, 4, 5, 6].map((pos) => (days.includes(dayOf(pos)) ? "1" : "0")).join("");
+
+const isTime = (v: unknown): v is string => typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+
+/** Programmations du robot ; undefined si le modèle n'en a pas (attribut absent). */
+export function robotTasks(vacuum?: HassEntity): RobotTask[] | undefined {
+  const raw = vacuum?.attributes.schedule;
+  if (!Array.isArray(raw)) return undefined;
+  const tasks: RobotTask[] = [];
+  for (const t of raw as Record<string, unknown>[]) {
+    const id = Number(t?.id);
+    if (!Number.isInteger(id) || id < 1 || !isTime(t.time)) continue;
+    const rooms = Array.isArray(t.options) ? t.options.map(Number).filter((n) => Number.isInteger(n) && n > 0) : [];
+    tasks.push({
+      id,
+      enabled: !!t.enabled,
+      invalid: !!t.invalid,
+      time: t.time,
+      days: t.once ? [] : daysFromRobot(String(t.repeats ?? "")),
+      once: !!t.once,
+      mapId: Number(t.map_id) || 0,
+      suction: Number(t.suction_level) || 0,
+      water: Number(t.water_volume) || 0,
+      rooms,
+    });
+  }
+  return tasks.sort((a, b) => a.time.localeCompare(b.time) || a.id! - b.id!);
+}
+
+/** Code d'aspiration de l'état d'une entité select ; `fallback` si inconnu. */
+export const suctionCode = (state: string | undefined, fallback = 1) => {
+  const i = SUCTION_CODES.indexOf(state as (typeof SUCTION_CODES)[number]);
+  return i < 0 ? fallback : i;
+};
+
+export const waterCode = (state: string | undefined, fallback = 2) => {
+  const i = WATER_CODES.indexOf(String(state ?? "").toLowerCase() as (typeof WATER_CODES)[number]);
+  return i < 0 ? fallback : i + 1;
+};
+
+/** Nouvelle programmation : réglages actuels du robot, du lundi au vendredi à 10:00. */
+export const newRobotTask = (suction: number, water: number): RobotTask => ({
+  enabled: true,
+  invalid: false,
+  time: "10:00",
+  days: [0, 1, 2, 3, 4],
+  once: false,
+  mapId: 0,
+  suction,
+  water,
+  rooms: [],
+});
+
+export const saveRobotTask = (hass: HomeAssistant, device: DeviceInfo, task: RobotTask) =>
+  hass.callWS<{ id: number }>({
+    type: `${DOMAIN}/robot_schedule/save`,
+    entry_id: device.entry_id,
+    task: {
+      ...(task.id ? { id: task.id } : {}),
+      enabled: task.enabled,
+      time: task.time,
+      days: daysToRobot(task.days),
+      once: task.once,
+      map_id: task.rooms.length ? task.mapId : 0,
+      suction: task.suction,
+      water: task.water,
+      rooms: task.rooms,
+    },
+  });
+
+/** Activer / désactiver : seul l'état change dans le robot. */
+export const toggleRobotTask = (hass: HomeAssistant, device: DeviceInfo, id: number, enabled: boolean) =>
+  hass.callWS<null>({ type: `${DOMAIN}/robot_schedule/toggle`, entry_id: device.entry_id, schedule_id: id, enabled });
+
+export const deleteRobotTask = (hass: HomeAssistant, device: DeviceInfo, id: number) =>
+  hass.callWS<null>({ type: `${DOMAIN}/robot_schedule/delete`, entry_id: device.entry_id, schedule_id: id });
