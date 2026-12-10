@@ -29,6 +29,8 @@ const LABELS: Record<string, string> = {
   standard: tr("Classique", "Standard"),
   strong: tr("Forte", "Strong"),
   turbo: "Turbo",
+  armed_away: tr("Armée (absence)", "Armed away"),
+  disarmed: tr("Désarmée", "Disarmed"),
   brush: tr("Brosse principale emmêlée", "Main brush tangled"),
   "1x": tr("Après chaque tâche", "After every task"),
   "2x": tr("Après deux nettoyages", "After two cleanings"),
@@ -139,6 +141,8 @@ for (const id of Object.keys(states)) {
   const key = platform === "vacuum" ? "dreame_control" : object.replace(/^robot_/, "");
   (entities[platform] ??= {})[key] = id;
 }
+// Entité de la maison (pas du robot) : déclencheur d'exemple du Planning.
+states["alarm_control_panel.maison"] = { ...ent("alarm_control_panel.maison", "disarmed"), attributes: { friendly_name: tr("Alarme", "Alarm") } };
 
 const device = { entry_id: "demo", name: "Robot", model: "dreame.vacuum.demo", firmware: "4.3.9_1453", entities, device_ids: ["demo-device"] };
 
@@ -150,7 +154,21 @@ const automations: Record<string, Record<string, unknown>> = {
     { ...newSchedule(), name: tr("Cuisine après le dîner", "Kitchen after dinner"), time: "21:30", days: [0, 1, 2, 3, 4, 5, 6], mode: "rooms", rooms: [2], repeats: 2, suction: "strong" },
     targets, "b", "",
   ),
-  "automation.robot_week_end": buildConfig({ ...newSchedule(), name: tr("Week-end", "Weekend"), time: "14:00", days: [5], mode: "rooms", rooms: [4, 5], notToday: true }, targets, "c", ""),
+  // Avec « Plus de déclencheurs » et « Plus de conditions ».
+  "automation.robot_week_end": buildConfig(
+    {
+      ...newSchedule(),
+      name: tr("Week-end", "Weekend"),
+      time: "14:00",
+      days: [5],
+      mode: "rooms",
+      rooms: [4, 5],
+      notToday: true,
+      triggers: [{ kind: "state", entity: "alarm_control_panel.maison", to: "armed_away", minutes: 5 }],
+      conditions: [{ kind: "time", after: "09:00", before: "19:00" }],
+    },
+    targets, "c", "",
+  ),
   "automation.robot_depart": { id: "d", alias: tr("Nettoyer au départ de tout le monde", "Clean when everyone leaves"), triggers: [{ trigger: "state", entity_id: "zone.home", to: "0" }], actions: [{ action: "vacuum.start" }] },
 };
 for (const [entityId, config] of Object.entries(automations)) {

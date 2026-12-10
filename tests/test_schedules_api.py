@@ -91,3 +91,24 @@ def test_only_pure_dreame_control_schedules_are_detailed():
     assert not is_schedule({"triggers": [{"trigger": "webhook", "webhook_id": "secret"}], "actions": [clean]})
     assert not is_schedule({"triggers": [{"trigger": "time", "at": "input_datetime.x"}], "actions": [clean]})
     assert not is_schedule({"triggers": [at["triggers"][0], at["triggers"][0]], "actions": [clean]})
+    # Plus de déclencheurs et de conditions du Planning : détaillée.
+    more = {
+        "triggers": [
+            {"trigger": "time", "at": ["10:00:00", "15:00:00"]},
+            {"id": "dc:away", "trigger": "template", "value_template": "{{ states('zone.home') | int(-1) == 0 }}", "for": {"minutes": 10}},
+            {"id": "dc:state:2", "trigger": "state", "entity_id": "alarm_control_panel.maison", "to": "armed_away"},
+        ],
+        "conditions": [{"alias": "dc:days", "condition": "time", "weekday": ["mon"]}, {"alias": "dc:if:numeric:0", "condition": "numeric_state"}],
+        "actions": [clean],
+    }
+    assert is_schedule(more)
+    # Sans heure fixe : seulement les déclencheurs du Planning.
+    assert is_schedule({**more, "triggers": more["triggers"][1:]})
+    # Webhook (identifiant secret) déguisé en déclencheur « dc: » : pas détaillé.
+    assert not is_schedule({**at, "triggers": [{"id": "dc:away", "trigger": "webhook", "webhook_id": "secret"}], "actions": [clean]})
+    assert not is_schedule({**at, "triggers": [{"id": "dc:state:0", "trigger": "state", "entity_id": "x.y", "webhook_id": "s"}], "actions": [clean]})
+    # « Tout le monde part » sur des entités choisies : détaillée ; autre gabarit : non.
+    entities_away = "{{ ['person.alex', 'binary_sensor.salon'] | map('states') | select('in', ['home', 'on', 'unknown', 'unavailable']) | list | count == 0 }}"
+    away = {"id": "dc:away", "trigger": "template", "value_template": entities_away}
+    assert is_schedule({**more, "triggers": [away]})
+    assert not is_schedule({**more, "triggers": [{**away, "value_template": "{{ states('input_text.secret') == 'x' }}"}]})

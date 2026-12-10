@@ -43,11 +43,38 @@ import { renderChoice, renderRepeats, renderRoomButtons, renderSwitch } from "./
 import { SCHEDULE_SELECTS, SCHEDULE_SWITCHES } from "./clean-settings";
 import { entityLabel } from "./entity-controls";
 import type { HassEntity } from "../ha-types";
+import type { StringKey } from "../i18n";
 import "./robot-schedules-block";
 import { robotTasks } from "./robot-schedules";
+import { describeAutomation, describeCondition, describeTrigger, type DescribeContext } from "./automation-describe";
+import { buildConditions, buildTriggers, conditionValid, triggerValid } from "./schedule-rules";
+import { newCondition, newTrigger, renderAddCondition, renderAddTrigger, renderCondition, renderEntityLists, renderTrigger, type ExtrasContext } from "./schedule-extras";
 import type { DcRobotSchedules } from "./robot-schedules-block";
 
 const EMPTY_SHAPES: Shape[] = [];
+
+/** Heures valides et toutes différentes (la même deux fois déclencherait deux fois). */
+const fullTime = (t: string) => (t.length === 5 ? `${t}:00` : t);
+const timesValid = (times: string[]) => times.every(isValidTime) && new Set(times.map(fullTime)).size === times.length;
+
+/** Heure à proposer pour « Une autre heure » : une heure après la dernière, sans doublon. */
+const nextFreeTime = (times: string[]): string => {
+  const used = new Set(times.map((t) => t.slice(0, 5)));
+  // Dernière heure valide (un champ vidé n'en est pas une).
+  const last = [...times].reverse().find(isValidTime) ?? "10:00";
+  const [h, m] = last.split(":").map(Number);
+  for (let i = 1; i <= 24; i++) {
+    const candidate = `${String((h + i) % 24).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+    if (!used.has(candidate)) return candidate;
+  }
+  return last;
+};
+
+/**
+ * « Tout le monde part » sur une présence modifiée dans HA (remise par le choix de présence
+ * après l'ajout) : l'éditeur ne saurait pas l'écrire, la programmation deviendrait « avancée ».
+ */
+const awayOnCustomPresence = (d: SimpleSchedule) => d.presenceEntities === null && d.triggers.some((t) => t.kind === "away");
 
 interface Draft {
   schedule: SimpleSchedule;
@@ -187,7 +214,14 @@ export class DcSchedulesSection extends SectionBase {
     this._message = undefined;
     // Nom par défaut (« Aspirateur 10:00 ») non repris : il suivra l'heure à l'enregistrement.
     const schedule = item?.simple
-      ? { ...item.simple, name: editableName(item.simple, [scheduleRobotName(this.device, this.t("robot_name")), this.t("robot_name")]), days: [...item.simple.days] }
+      ? {
+          ...item.simple,
+          name: this._editableName(item.simple),
+          days: [...item.simple.days],
+          extraTimes: [...item.simple.extraTimes],
+          triggers: item.simple.triggers.map((t) => ({ ...t })),
+          conditions: item.simple.conditions.map((c) => ({ ...c })),
+        }
       : newSchedule();
     this._draft = { schedule, source: item, id: item?.id ?? newAutomationId() };
     this._settingsOpen = Object.keys(schedule.settings).length > 0;
@@ -196,6 +230,18 @@ export class DcSchedulesSection extends SectionBase {
     this._zones = schedule.zones.map(
       (p): Shape => ({ id: newShapeId(), kind: "rect", style: "zone", points: p.slice(0, 4) as Shape["points"] }),
     );
+  }
+
+  /** Moment du nom par défaut : l'heure, ou sans heure fixe le premier déclencheur. */
+  private _defaultWhen(s: SimpleSchedule): string {
+    return s.timeEnabled ? s.time : `· ${this.t(`trigger_kind_${s.triggers[0]?.kind ?? "time"}` as StringKey)}`;
+  }
+
+  /** Nom à proposer : vide si c'est un nom par défaut (il suivra l'heure ou le déclencheur). */
+  private _editableName(s: SimpleSchedule): string {
+    const robots = [scheduleRobotName(this.device, this.t("robot_name")), this.t("robot_name")];
+    if (!editableName(s, robots)) return "";
+    return robots.some((r) => s.name === defaultScheduleName(r, this._defaultWhen(s))) ? "" : s.name;
   }
 
   /** Pièces de l'étage affiché, dans leur ordre de nettoyage (masquées exclues). */
@@ -367,7 +413,12 @@ export class DcSchedulesSection extends SectionBase {
           mapId: usesMap(draft.schedule) ? (this.model?.floorId ?? draft.schedule.mapId) : null,
         };
     const id = draft.id;
-    const built = buildConfig(schedule, targetsOf(this.device, vacuum), id, defaultScheduleName(scheduleRobotName(this.device, this.t("robot_name")), schedule.time));
+    // Heures triées : la plus tôt est l'heure affichée (titre, tri de la liste).
+    const times = [schedule.time, ...schedule.extraTimes].sort();
+    schedule.time = times[0];
+    schedule.extraTimes = times.slice(1);
+    // Sans heure fixe : nom par défaut d'après le premier déclencheur (« Robot · Quand tout le monde part »).
+    const built = buildConfig(schedule, targetsOf(this.device, vacuum), id, defaultScheduleName(scheduleRobotName(this.device, this.t("robot_name")), this._defaultWhen(schedule)));
     // Une programmation existante garde ce qui a été ajouté ou modifié dans l'éditeur de HA.
     const config = mergeConfig(draft.source?.config, built, schedule.presenceEntities === null);
     let warning: string | undefined;
@@ -428,6 +479,28 @@ export class DcSchedulesSection extends SectionBase {
     return [0, 1, 2, 3, 4, 5, 6].map((d) => new Date(2024, 0, 1 + d).toLocaleDateString(lang, { weekday: "short" }));
   }
 
+  /** Contexte du résumé lisible des déclencheurs et conditions. */
+  private _describeCtx(): DescribeContext {
+    const hass = this.hass;
+    return {
+      t: (key, vars) => this.t(key, vars),
+      name: (id) => String(hass?.states[id]?.attributes.friendly_name ?? id),
+      state: (id, value) => (hass?.states[id] ? this.format(hass.states[id], value) : value),
+      dayNames: this._dayNames(),
+    };
+  }
+
+  /** Déclencheurs et conditions ajoutés, en clair (« ou quand … », « si … »). */
+  private _extrasSummary(s: SimpleSchedule): string[] {
+    const ctx = this._describeCtx();
+    return [
+      ...(s.timeEnabled && s.extraTimes.length ? [this.t("desc_at", { times: s.extraTimes.join(", ") })] : []),
+      // Désactivés dans HA : sans effet, pas résumés (comme pour les automatisations personnalisées).
+      ...buildTriggers(s.triggers, s.presenceEntities ?? []).filter((t) => t.enabled !== false).map((t) => describeTrigger(t, ctx)),
+      ...buildConditions(s.conditions).filter((c) => c.enabled !== false).map((c) => describeCondition(c, ctx)),
+    ];
+  }
+
   private _summary(s: SimpleSchedule): string {
     const names = this._dayNames();
     const days = s.days.length === 7 ? this.t("every_day") : s.days.map((d) => names[d]).join(", ");
@@ -451,7 +524,8 @@ export class DcSchedulesSection extends SectionBase {
       outdated ? this.t("schedule_rooms_outdated") : "",
       s.repeats > 1 ? this.t("passes_count", { count: s.repeats }) : "",
       settings ? this.t("settings_count", { count: settings }) : "",
-      s.presence === "skip" ? this.t("cond_away") : s.presence === "wait" ? this.t("cond_wait") : "", s.notToday ? this.t("cond_not_today") : "", otherMap]
+      s.presence === "skip" ? this.t("cond_away") : s.presence === "wait" ? this.t("cond_wait") : "", s.notToday ? this.t("cond_not_today") : "", otherMap,
+      ...this._extrasSummary(s)]
       .filter(Boolean)
       .join(" · ");
     return [days, what, extra].filter(Boolean).join(" · ");
@@ -463,8 +537,8 @@ export class DcSchedulesSection extends SectionBase {
     return html`<div class="item">
       ${renderSwitch(this._enabled(item), () => this._toggle(item), item.name)}
       <div class="grow">
-        <div class="title">${s ? `${s.time} · ` : ""}${item.name}</div>
-        <div class="sub">${s ? this._summary(s) : this.t("advanced_automation")}</div>
+        <div class="title">${s?.timeEnabled ? `${s.time} · ` : ""}${item.name}</div>
+        <div class="sub">${s ? this._summary(s) : this._advancedSummary(item)}</div>
       </div>
       <button class="icon-button" title=${this.t("run_now")} aria-label=${this.t("label_value", { label: this.t("run_now"), value: item.name })} @click=${() => this._run(item)}>${icon(mdiPlayCircleOutline)}</button>
       ${!admin
@@ -475,6 +549,16 @@ export class DcSchedulesSection extends SectionBase {
           ? html`<button class="icon-button" title=${this.t("open_in_ha")} aria-label=${this.t("label_value", { label: this.t("open_in_ha"), value: item.name })} @click=${() => openInHa(item.id)}>${icon(mdiOpenInNew)}</button>`
           : nothing}
     </div>`;
+  }
+
+  /** Automatisation personnalisée : ses déclencheurs et conditions en clair (lecture seule). */
+  private _advancedSummary(item: RobotAutomation): string {
+    const described = describeAutomation(item.config, this._describeCtx());
+    return described ? `${this.t("custom_short")} · ${described}` : this.t("advanced_automation");
+  }
+
+  private _extrasCtx(): ExtrasContext {
+    return { hass: this.hass!, t: (key, vars) => this.t(key, vars), format: (obj, state) => this.format(obj, state), uid: "dc-sched" };
   }
 
   private _renderList() {
@@ -499,25 +583,61 @@ export class DcSchedulesSection extends SectionBase {
     const sel = this.entity("select", "suction_level");
     const suctions: string[] = sel?.attributes.options ?? [];
     const locked = this._locked(d);
+    const extras = this._extrasCtx();
     return html`
-      <div class="actions" style="align-items:center">
-        <input type="time" aria-label=${this.t("schedule_time")} .value=${d.time} @change=${(e: Event) => this._patch({ time: (e.target as HTMLInputElement).value })} />
-        <input
-          type="text"
-          style="flex:1;min-width:0"
-          placeholder=${this.t("schedule_name")}
-          aria-label=${this.t("schedule_name")}
-          .value=${d.name}
-          @input=${(e: Event) => this._patch({ name: (e.target as HTMLInputElement).value })}
-        />
-      </div>
+      ${renderEntityLists(extras)}
+      <input
+        type="text"
+        placeholder=${this.t("schedule_name")}
+        aria-label=${this.t("schedule_name")}
+        .value=${d.name}
+        @input=${(e: Event) => this._patch({ name: (e.target as HTMLInputElement).value })}
+      />
+      <div class="group">${this.t("triggers_title")}</div>
+      <label class="check">${renderSwitch(d.timeEnabled, () => this._patch({ timeEnabled: !d.timeEnabled }), this.t("fixed_time"))} ${this.t("fixed_time")}</label>
+      ${d.timeEnabled
+        ? html`<div class="actions times">
+            <input type="time" aria-label=${this.t("schedule_time")} .value=${d.time} @change=${(e: Event) => this._patch({ time: (e.target as HTMLInputElement).value })} />
+            ${d.extraTimes.map(
+              (time, i) => html`<span class="extra-time">
+                <input
+                  type="time"
+                  aria-label=${this.t("schedule_time")}
+                  .value=${time}
+                  @change=${(e: Event) => this._patch({ extraTimes: d.extraTimes.map((x, j) => (j === i ? (e.target as HTMLInputElement).value : x)) })}
+                />
+                <button
+                  class="icon-button"
+                  title=${this.t("delete")}
+                  aria-label=${this.t("label_value", { label: this.t("delete"), value: time })}
+                  @click=${() => this._patch({ extraTimes: d.extraTimes.filter((_, j) => j !== i) })}
+                >
+                  ${icon(mdiClose, 16)}
+                </button>
+              </span>`,
+            )}
+          </div>`
+        : nothing}
       ${serverTimeZoneHint(this.hass) ? html`<div class="hint">${this.t("schedule_time_server", { zone: serverTimeZoneHint(this.hass)! })}</div>` : nothing}
-      <div class="segmented">
+      <div class="segmented" role="group" aria-label=${this.t("days")}>
         ${names.map(
           (n, i) =>
             html`<button class=${d.days.includes(i) ? "on" : ""} aria-pressed=${d.days.includes(i) ? "true" : "false"} @click=${() => this._toggleDay(i)}>${n}</button>`,
         )}
       </div>
+      ${d.triggers.length && d.days.length < 7 ? html`<div class="hint">${this.t("days_condition_hint")}</div>` : nothing}
+      ${d.triggers.map((tr, i) =>
+        renderTrigger(extras, tr, i, triggerValid(tr), (next) =>
+          this._patch({ triggers: next ? d.triggers.map((x, j) => (j === i ? next : x)) : d.triggers.filter((_, j) => j !== i) }),
+        ),
+      )}
+      ${renderAddTrigger(extras, d.triggers, d.presenceEntities !== null, (kind) =>
+        kind === "time"
+          ? this._patch(d.timeEnabled ? { extraTimes: [...d.extraTimes, nextFreeTime([d.time, ...d.extraTimes])] } : { timeEnabled: true })
+          : this._patch({ triggers: [...d.triggers, newTrigger(kind)] }),
+      )}
+      ${!d.timeEnabled && !d.triggers.length ? html`<div class="message">${this.t("no_trigger")}</div>` : nothing}
+      ${awayOnCustomPresence(d) ? html`<div class="message">${this.t("away_custom_presence")}</div>` : nothing}
       ${locked
         ? html`<div class="hint">${this._summary(d)}</div>
             <div class="message">${this.t("schedule_locked_other_map")}</div>`
@@ -551,6 +671,7 @@ export class DcSchedulesSection extends SectionBase {
           )
         : nothing}
       ${this._renderSettings(d)}
+      <div class="group">${this.t("conditions_title")}</div>
       ${renderChoice(
         nothing,
         this.t("presence"),
@@ -566,7 +687,7 @@ export class DcSchedulesSection extends SectionBase {
           if (patch) this._patch(patch);
         },
       )}
-      ${d.presence !== "any" ? this._renderPresenceBasis(d) : nothing}
+      ${d.presence !== "any" || d.triggers.some((t) => t.kind === "away") ? this._renderPresenceBasis(d) : nothing}
       ${d.presence === "wait"
         ? html`<label class="check">
             ${this.t("wait_up_to")}
@@ -578,11 +699,20 @@ export class DcSchedulesSection extends SectionBase {
       ${this.device?.entities.sensor?.cleaning_history
         ? html`<label class="check">${renderSwitch(d.notToday, () => this._patch({ notToday: !d.notToday }), this.t("not_today"))} ${this.t("not_today")}</label>`
         : nothing}
+      ${d.conditions.map((c, i) =>
+        renderCondition(extras, c, i, conditionValid(c), (next) =>
+          this._patch({ conditions: next ? d.conditions.map((x, j) => (j === i ? next : x)) : d.conditions.filter((_, j) => j !== i) }),
+        ),
+      )}
+      ${renderAddCondition(extras, (kind) => this._patch({ conditions: [...d.conditions, newCondition(kind)] }))}
       <div class="actions">
         <button
           class="btn primary big"
           ?disabled=${this._busy ||
-          !isValidTime(d.time) ||
+          !(d.timeEnabled ? timesValid([d.time, ...d.extraTimes]) : d.triggers.length > 0) ||
+          !d.triggers.every(triggerValid) ||
+          !d.conditions.every(conditionValid) ||
+          awayOnCustomPresence(d) ||
           !d.days.length ||
           (!locked && d.mode === "rooms" && !this._rooms.size) ||
           (!locked && d.mode === "zone" && !this._zones.length) ||
@@ -656,6 +786,74 @@ export class DcSchedulesSection extends SectionBase {
         display: flex;
         flex-direction: column;
         gap: 4px;
+      }
+      .extra {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        border: 1px solid var(--divider-color);
+      }
+      .extra.invalid {
+        border-color: var(--warning-color, #ffa600);
+      }
+      .extra-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-weight: 500;
+      }
+      .extra-body {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .field {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        font-size: 13px;
+        color: var(--secondary-text-color);
+        min-width: 0;
+        flex: 1;
+      }
+      .field input,
+      .field select {
+        color: var(--primary-text-color);
+      }
+      .inline {
+        display: flex;
+        gap: 8px;
+        align-items: flex-end;
+      }
+      .inline > input {
+        flex: 1;
+        min-width: 0;
+      }
+      .times {
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      .extra-time {
+        display: inline-flex;
+        align-items: center;
+      }
+      .add-menu > summary {
+        cursor: pointer;
+        color: var(--primary-color);
+        font-weight: 500;
+        padding: 6px 0;
+        width: fit-content;
+      }
+      .add-items {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 6px;
+      }
+      .hint.warn {
+        color: var(--warning-color, #ffa600);
       }
       details.settings {
         display: flex;

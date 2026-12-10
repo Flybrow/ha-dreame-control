@@ -234,9 +234,20 @@ d'options) et celles **enregistrées dans le robot** (comme l'appli Dreame).
 Ce sont de **vraies automatisations Home Assistant** (elles ne
 sont pas stockées dans le robot), rangées dans la catégorie et l'étiquette
 « Dreame Control ». Le Planning liste aussi vos autres automatisations qui
-pilotent ce robot (« personnalisée », à modifier dans Home Assistant).
+pilotent ce robot (« personnalisée », à modifier dans Home Assistant), avec
+leurs déclencheurs et conditions en clair (« quand Alarme passe à Armée », « si
+Batterie > 30 »…).
 
 - **Heure** et **jours** (ou tous les jours), nom facultatif.
+- **Plus de déclencheurs** (la programmation part au premier) : une autre
+  heure (mêmes jours), **quand tout le monde part** (après X minutes, selon la
+  même règle que la présence), **quand une entité change d'état** (alarme
+  armée, porte fermée…, depuis X minutes). L'heure fixe peut être retirée s'il
+  reste un autre déclencheur ; les jours s'appliquent alors comme condition.
+- **Plus de conditions** (toutes doivent être vraies) : **état d'une entité**
+  (égal ou différent), **valeur numérique** (au-dessus, en dessous, entre),
+  **plage horaire**, **jour ouvré** (intégration Workday), **calendrier libre**
+  (aucun événement en cours). Les états proposés suivent l'entité choisie.
 - **Quoi** : nettoyage complet, pièces choisies sur la carte, ou zones.
 - **Passages** (1 à 3) et **aspiration**. Nettoyage complet en plusieurs
   passages : les pièces de l'étage affiché au moment de l'enregistrement, dans
@@ -261,9 +272,9 @@ pilotent ce robot (« personnalisée », à modifier dans Home Assistant).
     moment. Une condition modifiée dans Home Assistant est conservée.
 - **Pas deux fois par jour** : ne pas refaire si déjà nettoyé aujourd'hui.
 - **Activer / désactiver**, **lancer maintenant**, **modifier**, **supprimer**.
-- **Ouvrir dans l'éditeur de Home Assistant** pour ajouter d'autres
-  déclencheurs et conditions ; une automatisation modifiée à la main n'est
-  jamais réécrite.
+- **Ouvrir dans l'éditeur de Home Assistant** pour aller plus loin (actions,
+  autres déclencheurs) ; une automatisation modifiée à la main hors de ce
+  modèle n'est jamais réécrite.
 - Rappel du fuseau horaire de Home Assistant s'il diffère de celui de
   l'appareil.
 - Plusieurs étages : une programmation par pièces ou zones (ou complète en

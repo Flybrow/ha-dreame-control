@@ -8,7 +8,10 @@
 
 import type { HassEntity, HomeAssistant } from "../ha-types";
 
-/** États qui empêchent de nettoyer : présent (home / on) ou inconnu. */
+/**
+ * États qui empêchent de nettoyer : présent (home / on) ou inconnu. Recopiés dans le gabarit
+ * reconnu par le serveur (control/schedules_api.py, ENTITIES_AWAY) : changer les deux ensemble.
+ */
 const PRESENT_STATES = ["home", "on", "unknown", "unavailable"];
 
 /** Domaines proposés et classes de capteur binaire retenues. */

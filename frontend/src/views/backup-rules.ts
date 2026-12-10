@@ -106,6 +106,10 @@ export const signature = (s: SimpleSchedule) =>
     s.presence,
     s.presence === "wait" ? s.waitHours : null,
     s.notToday,
+    s.timeEnabled,
+    [...s.extraTimes].sort(),
+    s.triggers,
+    s.conditions,
   ]);
 
 /** Automatisation existante du robot (liste du Planning). */

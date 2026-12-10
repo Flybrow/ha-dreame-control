@@ -34,6 +34,16 @@ except ImportError:  # pragma: no cover - ancienne API : même clé, sous forme 
 # Clés renvoyées pour une programmation (pas de `variables`, `description`… ajoutés dans HA).
 SCHEDULE_KEYS = ("id", "alias", "triggers", "trigger", "conditions", "condition", "actions", "action", "mode")
 TIME = re.compile(r"\d{1,2}:\d{2}(:\d{2})?")
+DC_STATE = re.compile(r"dc:state:\d+")
+# Gabarits de « maison vide » générés par le Planning (zone Maison, ou entités choisies) :
+# seuls ceux-là sont montrés à un non-administrateur. Mêmes états que PRESENT_STATES
+# (frontend/src/views/presence-rules.ts) : changer les deux ensemble.
+ZONE_AWAY = "{{ states('zone.home') | int(-1) == 0 }}"
+ENTITIES_AWAY = re.compile(
+    r"\{\{ \[(?:'[a-z_]+\.[a-z0-9_]+'(?:, )?)+\] \| map\('states'\) \| select\('in', "
+    r"\['home', 'on', 'unknown', 'unavailable'\]\) \| list \| count == 0 \}\}"
+)
+EXTRA_TRIGGER_KEYS = {"id", "trigger", "platform", "value_template", "entity_id", "to", "for", "enabled"}
 
 
 def is_schedule(config: Any) -> bool:
@@ -45,14 +55,30 @@ def is_schedule(config: Any) -> bool:
     """
     if not isinstance(config, dict):
         return False
-    # Un seul déclencheur horaire « HH:MM(:SS) », comme le Planning (pas de webhook, d'entité…).
+    # Comme le Planning : au plus un déclencheur horaire (une ou plusieurs heures « HH:MM(:SS) »)
+    # et ceux de « Plus de déclencheurs » (identifiant « dc:… ») ; pas de webhook ni autre.
     triggers = config.get("triggers", config.get("trigger"))
     triggers = triggers if isinstance(triggers, list) else [triggers]
-    if len(triggers) != 1 or not isinstance(triggers[0], dict):
+    if not triggers or not all(isinstance(t, dict) for t in triggers):
         return False
-    trigger = triggers[0]
-    kind = trigger.get("trigger", trigger.get("platform"))
-    if kind != "time" or not isinstance(trigger.get("at"), str) or not TIME.fullmatch(trigger["at"]):
+    times = 0
+    for trigger in triggers:
+        kind = trigger.get("trigger", trigger.get("platform"))
+        # Seulement les formes que génère le Planning : jamais un webhook (identifiant secret)
+        # ou un autre déclencheur qui porterait un identifiant « dc: ».
+        if trigger.get("id") == "dc:away" and kind == "template" and set(trigger) <= EXTRA_TRIGGER_KEYS:
+            template = trigger.get("value_template")
+            if template != ZONE_AWAY and not (isinstance(template, str) and ENTITIES_AWAY.fullmatch(template)):
+                return False
+            continue
+        if DC_STATE.fullmatch(str(trigger.get("id", ""))) and kind == "state" and set(trigger) <= EXTRA_TRIGGER_KEYS:
+            continue
+        at = trigger.get("at")
+        at = at if isinstance(at, list) else [at]
+        if kind != "time" or not at or not all(isinstance(t, str) and TIME.fullmatch(t) for t in at):
+            return False
+        times += 1
+    if times > 1:
         return False
     items: list[Any] = []
     for key in ("actions", "action", "conditions", "condition"):

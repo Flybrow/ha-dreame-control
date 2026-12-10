@@ -224,9 +224,19 @@ and the ones **stored in the robot** (like the Dreame app).
 They are **real Home Assistant automations** (they are not stored in the
 robot), filed under the "Dreame Control" category and label. The Schedules tab
 also lists your other automations that drive this robot ("custom", to edit in
-Home Assistant).
+Home Assistant), with their triggers and conditions in plain words ("when Alarm
+changes to Armed away", "if Battery > 30"…).
 
 - **Time** and **days** (or every day), optional name.
+- **More triggers** (the schedule starts on the first one): another time (same
+  days), **when everyone leaves** (after X minutes, with the same rule as
+  presence), **when an entity changes state** (alarm armed, door closed…, for X
+  minutes). The set time can be removed when another trigger remains; the days
+  then apply as a condition.
+- **More conditions** (all must be true): **entity state** (equal or not),
+  **numeric value** (above, below, between), **time range**, **workday**
+  (Workday integration), **calendar free** (no event now). The suggested states
+  follow the chosen entity.
 - **What**: full cleaning, rooms picked on the map, or zones.
 - **Passes** (1 to 3) and **suction**. Full cleaning with several passes: all
   the rooms of the floor shown when saving, in their order (a full cleaning
@@ -249,8 +259,9 @@ Home Assistant).
     A condition changed in Home Assistant is kept.
 - **Not twice a day**: skip if already cleaned today.
 - **Enable / disable**, **run now**, **edit**, **delete**.
-- **Open in the Home Assistant editor** to add more triggers and conditions; an
-  automation changed by hand is never rewritten.
+- **Open in the Home Assistant editor** to go further (actions, other
+  triggers); an automation changed by hand outside this model is never
+  rewritten.
 - Reminder of the Home Assistant time zone when it differs from the device's.
 - Several floors: a room or zone schedule (or a full one with several passes)
   only runs (or can be started by

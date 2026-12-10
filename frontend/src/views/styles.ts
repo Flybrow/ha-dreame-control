@@ -177,6 +177,7 @@ export const sectionStyles = css`
   }
   input[type="text"],
   input[type="time"],
+  input[type="number"],
   select {
     font: inherit;
     font-size: 15px;

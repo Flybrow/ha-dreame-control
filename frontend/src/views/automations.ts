@@ -9,6 +9,16 @@ import { DOMAIN, isAdmin, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { SCHEDULE_SELECTS, SCHEDULE_SWITCHES } from "./clean-settings";
 import { awayTemplate, cleanEntities, entitiesOfCondition, entitiesOfTemplate, replacePresenceCondition, ZONE_AWAY_TEMPLATE } from "./presence-rules";
+import {
+  buildConditions,
+  buildTriggers,
+  isExtraConditionAlias,
+  isExtraTriggerId,
+  parseCondition,
+  parseTrigger,
+  type ExtraCondition,
+  type ExtraTrigger,
+} from "./schedule-rules";
 
 const LABEL_NAME = "Dreame Control";
 
@@ -77,6 +87,15 @@ export type Presence = "any" | "skip" | "wait";
 export interface SimpleSchedule {
   name: string;
   time: string; // "HH:MM"
+  /** Heure fixe : `time` et `extraTimes` déclenchent (sinon seulement les autres déclencheurs). */
+  timeEnabled: boolean;
+  /** Autres heures, les mêmes jours. */
+  extraTimes: string[];
+  /** Déclencheurs ajoutés (« Plus de déclencheurs ») : la programmation part au premier. */
+  triggers: ExtraTrigger[];
+  /** Conditions ajoutées (« Plus de conditions ») : toutes doivent être vraies. */
+  conditions: ExtraCondition[];
+  /** Jours : ceux de l'heure, et une condition quand d'autres déclencheurs existent. */
   days: number[]; // 0 = lundi … 6 = dimanche
   mode: "all" | "rooms" | "zone";
   rooms: number[];
@@ -123,6 +142,10 @@ export interface RobotAutomation {
 export const newSchedule = (): SimpleSchedule => ({
   name: "",
   time: "10:00",
+  timeEnabled: true,
+  extraTimes: [],
+  triggers: [],
+  conditions: [],
   days: [0, 1, 2, 3, 4],
   mode: "all",
   rooms: [],
@@ -212,12 +235,19 @@ const pad = (n: number) => String(n).padStart(2, "0");
 const EDITOR_CLEAN_KEYS = ["segments", "zone", "repeats"];
 
 export const buildConfig = (s: SimpleSchedule, t: Targets, id: string, fallbackName: string): Record<string, unknown> => {
-  // « HH:MM:SS » conservé tel quel (heure réglée à la seconde dans HA).
-  const trigger: Record<string, unknown> = { trigger: "time", at: s.time.length > 5 ? s.time : `${s.time}:00` };
-  if (s.days.length && s.days.length < 7) trigger.weekday = [...s.days].sort().map((d) => WEEKDAYS[d]);
+  const presenceEntities = cleanEntities(s.presenceEntities ?? []);
+  const weekday = s.days.length && s.days.length < 7 ? [...s.days].sort().map((d) => WEEKDAYS[d]) : undefined;
+  const triggers: Record<string, unknown>[] = [];
+  if (s.timeEnabled) {
+    // « HH:MM:SS » conservé tel quel (heure réglée à la seconde dans HA).
+    const at = [s.time, ...s.extraTimes].map((t) => (t.length > 5 ? t : `${t}:00`));
+    const trigger: Record<string, unknown> = { trigger: "time", at: at.length === 1 ? at[0] : at };
+    if (weekday) trigger.weekday = weekday;
+    triggers.push(trigger);
+  }
+  triggers.push(...buildTriggers(s.triggers, presenceEntities));
 
   const conditions: Record<string, unknown>[] = [];
-  const presenceEntities = cleanEntities(s.presenceEntities ?? []);
   if (s.presence === "skip") {
     conditions.push(
       presenceEntities.length
@@ -241,6 +271,10 @@ export const buildConfig = (s: SimpleSchedule, t: Targets, id: string, fallbackN
       value_template: `{{ state_attr('${t.vacuum}', 'selected_map_id') | int(-1) == ${s.mapId} }}`,
     });
   }
+
+  // Autres déclencheurs que l'heure : les jours deviennent une condition.
+  if (s.triggers.length && weekday) conditions.push({ alias: "dc:days", condition: "time", weekday });
+  conditions.push(...buildConditions(s.conditions));
 
   const actions: Record<string, unknown>[] = [];
   if (s.presence === "wait") {
@@ -270,7 +304,7 @@ export const buildConfig = (s: SimpleSchedule, t: Targets, id: string, fallbackN
     id,
     alias: s.name.trim() || fallbackName,
     description: LABEL_NAME,
-    triggers: [trigger],
+    triggers,
     conditions,
     actions,
     mode: "single",
@@ -294,10 +328,17 @@ export const mergeConfig = (
 ): Record<string, any> => {
   if (!original) return built;
   const byAlias = (list: any[] | undefined) => new Map((list ?? []).filter((x) => x?.alias).map((x) => [x.alias as string, x]));
-  const builtTrigger = built.triggers[0];
-  const trigger = { ...((original.triggers ?? original.trigger ?? [])[0] ?? {}), ...builtTrigger };
-  delete trigger.platform;
-  if (!builtTrigger.weekday) delete trigger.weekday;
+  const oldTriggers: any[] = objectList(original.triggers ?? original.trigger) ?? [];
+  const oldTime = oldTriggers.find((t) => !isExtraTriggerId(t?.id));
+  const triggers = built.triggers.map((b: any) => {
+    // Déclencheurs ajoutés : entièrement régénérés (leur « désactivé » est relu avec eux).
+    if (b.id) return b;
+    // Heure : identifiant, variables… ajoutés dans HA gardés.
+    const trigger = { ...(oldTime ?? {}), ...b };
+    delete trigger.platform;
+    if (!b.weekday) delete trigger.weekday;
+    return trigger;
+  });
 
   const oldConditions = byAlias(original.conditions ?? original.condition);
   // La carte suit toujours le dernier enregistrement (pièces choisies sur la carte actuelle).
@@ -305,6 +346,7 @@ export const mergeConfig = (
   // Home Assistant et pas rechoisie ici ; « désactivée » dans HA reste désactivée.
   const conditions = built.conditions.map((c: any) => {
     const old = oldConditions.get(c.alias);
+    if (c.alias === "dc:days" || isExtraConditionAlias(c.alias)) return c;
     if (c.alias === "dc:map" || !old) return c;
     const ours = keepPresence === undefined ? entitiesOfCondition(old) !== null : !keepPresence;
     if (c.alias === "dc:away" && ours) return replacePresenceCondition(old, c);
@@ -346,7 +388,7 @@ export const mergeConfig = (
     }
   });
 
-  const out: Record<string, any> = { ...original, alias: built.alias, triggers: [trigger], conditions, actions };
+  const out: Record<string, any> = { ...original, alias: built.alias, triggers, conditions, actions };
   delete out.trigger;
   delete out.condition;
   delete out.action;
@@ -372,9 +414,7 @@ export const parseConfig = (config: Record<string, any>): SimpleSchedule | undef
   const conditions = objectList(config.conditions ?? config.condition);
   const actions = objectList(config.actions ?? config.action);
   if (!triggers || !conditions || !actions) return undefined;
-  if (triggers.length !== 1) return undefined;
-  const tr = triggers[0];
-  if ((tr.trigger ?? tr.platform) !== "time" || typeof tr.at !== "string" || !/^\d{2}:\d{2}(:\d{2})?$/.test(tr.at)) return undefined;
+  if (!triggers.length) return undefined;
   if (config.alias != null && typeof config.alias !== "string") return undefined;
   // Un alias « dc: » en double (action dupliquée dans l'éditeur de HA, qui copie l'alias) :
   // l'éditeur simple n'en relirait qu'un et l'enregistrement supprimerait l'autre.
@@ -383,10 +423,44 @@ export const parseConfig = (config: Record<string, any>): SimpleSchedule | undef
 
   const s = newSchedule();
   s.name = config.alias ?? "";
-  // Secondes gardées si elles ne sont pas nulles (réglées dans HA) : sinon un nouvel enregistrement les perdrait.
-  s.time = tr.at.length > 5 && !tr.at.endsWith(":00") ? tr.at : tr.at.slice(0, 5);
-  s.days = tr.weekday ? (Array.isArray(tr.weekday) ? tr.weekday : [tr.weekday]).map((d: string) => WEEKDAYS.indexOf(d)) : [0, 1, 2, 3, 4, 5, 6];
-  if (s.days.includes(-1)) return undefined;
+  const weekdays = (w: unknown): number[] | undefined => {
+    if (w == null) return [0, 1, 2, 3, 4, 5, 6];
+    const days = (Array.isArray(w) ? w : [w]).map((d) => WEEKDAYS.indexOf(d as string));
+    return days.includes(-1) ? undefined : days;
+  };
+  // Déclencheurs : une heure (une ou plusieurs, mêmes jours) et ceux de « Plus de déclencheurs ».
+  let timeTrigger = false;
+  let triggerDays: number[] | undefined;
+  let awayPresence: string[] | undefined;
+  s.timeEnabled = false;
+  const ids = new Set<string>();
+  for (const tr of triggers) {
+    // Identifiant en double (déclencheur copié dans l'éditeur de HA) : pas représentable.
+    if (typeof tr.id === "string") {
+      if (ids.has(tr.id)) return undefined;
+      ids.add(tr.id);
+    }
+    if (!isExtraTriggerId(tr.id) && (tr.trigger ?? tr.platform) === "time") {
+      const at: unknown[] = Array.isArray(tr.at) ? tr.at : [tr.at];
+      if (timeTrigger || !at.length || !at.every((t) => typeof t === "string" && /^\d{2}:\d{2}(:\d{2})?$/.test(t))) return undefined;
+      timeTrigger = true;
+      s.timeEnabled = true;
+      // Secondes gardées si elles ne sont pas nulles (réglées dans HA) : sinon un nouvel enregistrement les perdrait.
+      const [first, ...rest] = (at as string[]).map((t) => (t.length > 5 && !t.endsWith(":00") ? t : t.slice(0, 5)));
+      s.time = first;
+      s.extraTimes = rest;
+      triggerDays = weekdays(tr.weekday);
+      if (!triggerDays) return undefined;
+      continue;
+    }
+    const extra = parseTrigger(tr);
+    if (!extra) return undefined;
+    if (extra.presence) awayPresence = extra.presence;
+    s.triggers.push(extra.trigger);
+  }
+  if (s.triggers.filter((t) => t.kind === "away").length > 1) return undefined;
+  s.days = triggerDays ?? [0, 1, 2, 3, 4, 5, 6];
+  let daysCondition = false;
 
   for (const c of conditions) {
     if (c.alias === "dc:away") {
@@ -394,6 +468,18 @@ export const parseConfig = (config: Record<string, any>): SimpleSchedule | undef
       s.presenceEntities = entitiesOfCondition(c);
     }
     else if (c.alias === "dc:not_today") s.notToday = true;
+    else if (c.alias === "dc:days") {
+      // Désactivée dans HA : les jours affichés ne s'appliqueraient pas ; pas représentable.
+      daysCondition = true;
+      const days = c.condition === "time" && Object.keys(c).every((k) => ["alias", "condition", "weekday"].includes(k)) ? weekdays(c.weekday) : undefined;
+      // Jours de l'heure et de la condition différents (modifiés dans HA) : pas représentable.
+      if (!days || (timeTrigger && JSON.stringify([...days].sort()) !== JSON.stringify([...s.days].sort()))) return undefined;
+      s.days = days;
+    } else if (isExtraConditionAlias(c.alias)) {
+      const extra = parseCondition(c);
+      if (!extra) return undefined;
+      s.conditions.push(extra);
+    }
     else if (c.alias === "dc:map") {
       const match = /==\s*(\d+)/.exec(String(c.value_template ?? ""));
       if (!match) return undefined;
@@ -454,6 +540,15 @@ export const parseConfig = (config: Record<string, any>): SimpleSchedule | undef
       return undefined;
     }
   }
+  // Jours limités avec d'autres déclencheurs mais sans leur condition (retirée dans HA) : un
+  // nouvel enregistrement la rajouterait et changerait ce que font ces déclencheurs.
+  if (s.triggers.length && s.days.length < 7 && !daysCondition) return undefined;
+  // « Tout le monde part » suit la même base que la présence : différente (modifiée dans HA),
+  // l'éditeur ne saurait pas la représenter.
+  if (awayPresence) {
+    if (s.presence === "any") s.presenceEntities = awayPresence;
+    else if (s.presenceEntities === null || JSON.stringify(s.presenceEntities) !== JSON.stringify(awayPresence)) return undefined;
+  }
   return clean ? s : undefined;
 };
 
@@ -481,7 +576,10 @@ export const timeoutHours = (timeout: unknown): number | undefined => {
 };
 
 const sortAutomations = (list: RobotAutomation[]) =>
-  list.sort((a, b) => (a.simple?.time ?? "99").localeCompare(b.simple?.time ?? "99") || a.name.localeCompare(b.name));
+  list.sort((a, b) => sortTime(a.simple).localeCompare(sortTime(b.simple)) || a.name.localeCompare(b.name));
+
+/** Heure de tri : la première heure fixe ; sans heure (autres déclencheurs) après les autres. */
+const sortTime = (s?: SimpleSchedule) => (s?.timeEnabled ? [s.time, ...s.extraTimes].sort()[0] : "99");
 
 /**
  * Non-administrateur : `automation/config` et l'API du fichier lui sont refusés par HA. Le
@@ -708,15 +806,21 @@ const fromWallClock = (wall: number, timeZone: string) => {
  * @param timeZone fuseau de Home Assistant (celui où l'automatisation se déclenche).
  */
 export const nextOccurrence = (s: SimpleSchedule, from = new Date(), timeZone?: string): Date | undefined => {
-  if (!s.days.length) return undefined;
+  if (!s.days.length || !s.timeEnabled) return undefined;
   const tz = timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const [h, m] = s.time.split(":").map(Number);
   const today = new Date(wallClock(from, tz));
-  for (let i = 0; i < 8; i++) {
-    const wall = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + i, h, m);
-    const weekday = (new Date(wall).getUTCDay() + 6) % 7; // 0 = lundi
-    const at = fromWallClock(wall, tz);
-    if (at > from && s.days.includes(weekday)) return at;
+  let next: Date | undefined;
+  for (const time of [s.time, ...s.extraTimes]) {
+    const [h, m] = time.split(":").map(Number);
+    for (let i = 0; i < 8; i++) {
+      const wall = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + i, h, m);
+      const weekday = (new Date(wall).getUTCDay() + 6) % 7; // 0 = lundi
+      const at = fromWallClock(wall, tz);
+      if (at > from && s.days.includes(weekday)) {
+        if (!next || at < next) next = at;
+        break;
+      }
+    }
   }
-  return undefined;
+  return next;
 };
