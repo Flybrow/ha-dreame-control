@@ -62,7 +62,31 @@ export function robotTasks(vacuum?: HassEntity): RobotTask[] | undefined {
       rooms,
     });
   }
-  return tasks.sort((a, b) => a.time.localeCompare(b.time) || a.id! - b.id!);
+  return sortTasks(tasks);
+}
+
+export const sortTasks = (tasks: RobotTask[]) => tasks.sort((a, b) => a.time.localeCompare(b.time) || (a.id ?? 0) - (b.id ?? 0));
+
+/**
+ * Délai pendant lequel l'effet attendu d'une action (créée, modifiée, supprimée) l'emporte sur
+ * l'attribut : juste après une écriture, une relecture du robot peut encore renvoyer l'ancienne
+ * liste (constaté sur un D10 Plus : programmation créée qui disparaît ~3 s puis revient).
+ * Passé ce délai, l'attribut fait foi (un vrai refus du robot redevient visible).
+ */
+export const PENDING_MS = 30_000;
+
+/** Effet attendu d'une action : la programmation telle qu'enregistrée, ou null (supprimée). */
+export interface Pending {
+  task: RobotTask | null;
+  until: number;
+}
+
+/** Liste du robot avec les effets attendus encore en cours (expirés retirés de `pending`). */
+export function withPending(tasks: RobotTask[], pending: Map<number, Pending>, now: number): RobotTask[] {
+  for (const [id, p] of pending) if (p.until <= now) pending.delete(id);
+  if (!pending.size) return tasks;
+  const kept = tasks.filter((t) => !pending.has(t.id!));
+  return sortTasks([...kept, ...[...pending.values()].flatMap((p) => (p.task ? [p.task] : []))]);
 }
 
 /** Code d'aspiration de l'état d'une entité select ; `fallback` si inconnu. */

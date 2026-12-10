@@ -136,6 +136,7 @@ async def test_ws_save_rejects_bad_input(hass, hass_ws_client):
 
 async def test_ws_delete(hass, hass_ws_client):
     device = _device()
+    device.status.schedule = [SimpleNamespace(id=2), SimpleNamespace(id=1), SimpleNamespace(id=3)]
     msg = await _send(hass, hass_ws_client, device, {"type": "dreame_control/robot_schedule/delete", "schedule_id": 3})
     assert msg["success"], msg
     device.delete_scheduled_task.assert_called_once_with(3)
@@ -203,10 +204,109 @@ async def test_ws_toggle_changes_only_the_state(hass, hass_ws_client):
     assert msg["success"], msg
     # Carte 7 d'un nettoyage complet, champ en plus : gardés tels quels.
     device.set_property.assert_called_once_with(DreameVacuumProperty.SCHEDULE, "5-0-08:00-1000000-1-7-1-2-0-9;6-1-09:00-0000000-0-0-1-2-0")
-    device.set_property.reset_mock()
+
+
+async def test_ws_toggle_already_in_that_state_or_unknown(hass, hass_ws_client):
+    device = _device(raw="5-2-08:00-1000000-1-7-1-2-0-9;6-1-09:00-0000000-0-0-1-2-0")
     # Déjà activée (« 2 ») : rien à écrire.
     msg = await _send(hass, hass_ws_client, device, {"type": "dreame_control/robot_schedule/toggle", "schedule_id": 5, "enabled": True})
     assert msg["success"], msg
     device.set_property.assert_not_called()
     msg = await _send(hass, hass_ws_client, device, {"type": "dreame_control/robot_schedule/toggle", "schedule_id": 8, "enabled": True})
     assert msg["error"]["code"] == "not_found"
+
+
+class _StaleRobot:
+    """Mémoire amont qu'une relecture en retard remet à l'ancienne liste (`stale`)."""
+
+    device_connected = True
+
+    def __init__(self, raw):
+        self.value = raw
+        self.writes = []
+        self.deleted = []
+        self.status = SimpleNamespace(schedule=[])
+        self._parse()
+
+    def _parse(self):
+        self.status.schedule = [SimpleNamespace(id=int(t.split("-")[0])) for t in self.value.split(";") if t]
+
+    def get_property(self, prop):
+        return self.value if prop is DreameVacuumProperty.SCHEDULE else None
+
+    def set_property(self, prop, value):
+        # Comme l'amont : rien n'est envoyé (« échec ») si sa mémoire a déjà cette valeur.
+        if value == self.value:
+            return False
+        self.writes.append(value)
+        self.value = value
+        self._parse()
+        return True
+
+    def stale(self, raw):
+        self.value = raw
+        self._parse()
+
+    def delete_scheduled_task(self, task_id):
+        assert any(t.id == task_id for t in self.status.schedule), "l'amont refuserait : NotFoundException"
+        self.deleted.append(task_id)
+        self.value = ";".join(t for t in self.value.split(";") if t and int(t.split("-")[0]) != task_id)
+        self._parse()
+        return {"code": 0}
+
+
+async def test_stale_reread_after_create_does_not_lose_the_new_schedule(hass, hass_ws_client):
+    robot = _StaleRobot(REAL)
+    msg = await _send(hass, hass_ws_client, robot, {"type": "dreame_control/robot_schedule/save", "task": _task()})
+    assert msg["result"] == {"id": 4}
+    robot.stale(REAL)  # relecture en retard : la n°4 a disparu de la mémoire
+    msg = await _send(hass, hass_ws_client, robot, {"type": "dreame_control/robot_schedule/toggle", "schedule_id": 1, "enabled": False})
+    assert msg["success"], msg
+    assert robot.writes[-1].split(";") == [
+        "2-1-10:30-0000001-1-3-3-3-1,2",
+        "1-0-20:09-1111111-1-0-3-3-0",
+        "3-0-23:10-0000000-0-0-3-3-0",
+        "4-1-09:00-0111110-1-0-2-3-0",
+    ]
+    # Et la nouvelle reste modifiable et supprimable (pas de « n'existe plus »).
+    robot.stale(REAL)
+    msg = await _send(hass, hass_ws_client, robot, {"type": "dreame_control/robot_schedule/delete", "schedule_id": 4})
+    assert msg["success"], msg
+    assert robot.deleted == [4]
+
+
+async def test_stale_reread_after_delete_does_not_bring_it_back(hass, hass_ws_client):
+    robot = _StaleRobot(REAL)
+    msg = await _send(hass, hass_ws_client, robot, {"type": "dreame_control/robot_schedule/delete", "schedule_id": 3})
+    assert msg["success"], msg
+    robot.stale(REAL)  # relecture en retard : la n°3 est revenue en mémoire
+    msg = await _send(hass, hass_ws_client, robot, {"type": "dreame_control/robot_schedule/toggle", "schedule_id": 1, "enabled": False})
+    assert msg["success"], msg
+    assert "3-0-23:10" not in robot.writes[-1]
+
+
+async def test_undo_right_after_a_change_reaches_the_robot(hass, hass_ws_client):
+    """Désactiver, relecture en retard (mémoire amont = activée), réactiver : le robot reçoit bien
+    la réactivation (sinon l'amont, qui croit l'avoir déjà, n'enverrait rien)."""
+    robot = _StaleRobot(REAL)
+    msg = await _send(hass, hass_ws_client, robot, {"type": "dreame_control/robot_schedule/toggle", "schedule_id": 2, "enabled": False})
+    assert msg["success"], msg
+    robot.stale(REAL)
+    msg = await _send(hass, hass_ws_client, robot, {"type": "dreame_control/robot_schedule/toggle", "schedule_id": 2, "enabled": True})
+    assert msg["success"], msg
+    assert robot.writes[-1] == REAL
+    assert robot.value == REAL
+
+
+async def test_last_written_list_is_the_base_only_for_a_while(hass, hass_ws_client):
+    robot = _StaleRobot(REAL)
+    clock = [1000.0]
+    # Horloge du module seulement (pas celle de la boucle asyncio de HA).
+    with patch.object(robot_schedules, "time", SimpleNamespace(monotonic=lambda: clock[0])):
+        await _send(hass, hass_ws_client, robot, {"type": "dreame_control/robot_schedule/delete", "schedule_id": 3})
+        # Plus tard, la programmation a été recréée dans l'appli Dreame : la mémoire amont fait foi.
+        clock[0] += robot_schedules.RECENT_S + 1
+        robot.stale(REAL)
+        msg = await _send(hass, hass_ws_client, robot, {"type": "dreame_control/robot_schedule/toggle", "schedule_id": 1, "enabled": False})
+    assert msg["success"], msg
+    assert "3-0-23:10" in robot.writes[-1]

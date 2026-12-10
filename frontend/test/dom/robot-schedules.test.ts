@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Planning : programmations enregistrées dans le robot (liste, bascule, édition, carte).
 
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { HomeAssistant } from "../../src/ha-types";
 import { loadLanguage } from "../../src/i18n";
 import { MapModel, type RawMap } from "../../src/map/model";
@@ -56,6 +56,11 @@ const $$ = (el: Block, sel: string) => [...el.shadowRoot.querySelectorAll(sel)] 
 const button = (el: Block, text: string) => $$(el, "button").find((b) => b.textContent!.trim() === text)!;
 
 describe("programmations du robot", () => {
+  // Date.now et confirm simulés : toujours rétablis, même si un test échoue.
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
   beforeAll(async () => {
     await loadLanguage({ language: "fr", locale: { language: "fr" } } as HomeAssistant);
     await import("../../src/views/robot-schedules-block");
@@ -168,6 +173,48 @@ describe("programmations du robot", () => {
     button(el, "Supprimer").click();
     await vi.waitFor(() => expect(callWS).toHaveBeenCalledWith({ type: "dreame_control/robot_schedule/delete", entry_id: "e1", schedule_id: 2 }));
     vi.unstubAllGlobals();
+  });
+
+  it("relecture en retard du robot : l'effet attendu l'emporte 30 s, puis l'attribut refait foi", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    const { el, callWS } = await setup();
+    const titles = () => $$(el, ".item .title").map((t) => t.textContent);
+    const setSchedule = async (schedule: unknown) => {
+      const hass = el.hass as { states: Record<string, { attributes: Record<string, unknown> }> };
+      const vac = hass.states["vacuum.robot"];
+      el.hass = { ...hass, states: { ...hass.states, "vacuum.robot": { ...vac, attributes: { ...vac.attributes, schedule } } } };
+      await el.updateComplete;
+    };
+    // Suppression de 10:30 : l'attribut renvoie encore l'ancienne liste.
+    $$(el, ".item .icon-button")[0].click();
+    await el.updateComplete;
+    vi.stubGlobal("confirm", () => true);
+    button(el, "Supprimer").click();
+    await vi.waitFor(() => expect(callWS).toHaveBeenCalled());
+    await vi.waitFor(() => expect(el.editing).toBe(false));
+    await setSchedule(SCHEDULE);
+    expect(titles()).toEqual(["20:09"]);
+    // Bascule de 20:09 : relecture en retard (encore activée) ignorée.
+    $$(el, ".switch")[0].click();
+    await vi.waitFor(() => expect(callWS).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect($$(el, ".switch")[0].getAttribute("aria-checked")).toBe("false"));
+    await setSchedule(SCHEDULE);
+    expect($$(el, ".switch")[0].getAttribute("aria-checked")).toBe("false");
+    // Délai passé : l'attribut fait foi (un vrai refus redevient visible).
+    now.mockReturnValue(1_000_000 + 31_000);
+    await setSchedule(SCHEDULE);
+    expect(titles()).toEqual(["10:30", "20:09"]);
+    expect($$(el, ".switch")[1].getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("création : affichée tout de suite même si une relecture renvoie l'ancienne liste", async () => {
+    const { el } = await setup([]);
+    button(el, "Nouvelle programmation du robot").click();
+    await el.updateComplete;
+    button(el, "Enregistrer").click();
+    await vi.waitFor(() => expect(el.editing).toBe(false));
+    await el.updateComplete;
+    expect($$(el, ".item .title").map((t) => t.textContent)).toEqual(["10:00"]);
   });
 
   it("non administrateur : lecture seule ; modèle sans programmations : rien", async () => {

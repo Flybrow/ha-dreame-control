@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import re
+import time
 from typing import Any
 
 import voluptuous as vol
@@ -128,13 +129,54 @@ def with_state(raw: Any, task_id: int, enabled: bool) -> str:
     return ";".join("-".join(t) for t in tasks)
 
 
-async def _write(hass: HomeAssistant, device, value: str) -> None:
-    """Écrit la propriété ; rien à envoyer si elle ne change pas (l'amont renverrait « échec »
-    sans rien envoyer : une programmation ouverte puis enregistrée telle quelle n'est pas une erreur)."""
-    if value == (device.get_property(DreameVacuumProperty.SCHEDULE) or ""):
-        return
+# Juste après une écriture, l'amont relit parfois le robot qui renvoie encore l'ancienne liste
+# (constaté sur un D10 Plus : programmation créée absente ~3 s puis revenue). Pendant ce délai,
+# la base des modifications suivantes est la dernière liste écrite, pas cette mémoire périmée :
+# sinon basculer une autre programmation réécrirait la liste sans la nouvelle.
+RECENT_S = 30
+
+
+def _recent(hass: HomeAssistant) -> dict[str, tuple[str, float]]:
+    return hass.data.setdefault(f"{DOMAIN}_schedule_recent", {})
+
+
+def _base(hass: HomeAssistant, entry_id: str, device) -> str:
+    """Liste de référence : la dernière écrite si elle est récente, sinon celle du robot."""
+    recent = _recent(hass).get(entry_id)
+    if recent is not None and time.monotonic() - recent[1] < RECENT_S:
+        return recent[0]
+    return device.get_property(DreameVacuumProperty.SCHEDULE) or ""
+
+
+def _remember(hass: HomeAssistant, entry_id: str, value: str) -> None:
+    _recent(hass)[entry_id] = (value, time.monotonic())
+
+
+async def _set(hass: HomeAssistant, device, value: str, what: str) -> None:
     if not await hass.async_add_executor_job(device.set_property, DreameVacuumProperty.SCHEDULE, value):
-        raise RobotError("refused", "The robot did not accept the schedule")
+        raise RobotError("refused", f"The robot did not accept the {what}")
+
+
+async def _sync_memory(hass: HomeAssistant, device, base: str, what: str) -> None:
+    """Rend à l'amont la liste que le robot a (sa mémoire a été remise à une ancienne par une
+    relecture en retard). Sans effet sur le robot, qui l'a déjà ; l'amont n'écrit une valeur
+    que si elle diffère de sa mémoire, et ne supprime qu'une tâche qu'il connaît."""
+    if base != (device.get_property(DreameVacuumProperty.SCHEDULE) or ""):
+        await _set(hass, device, base, what)
+
+
+async def _write(hass: HomeAssistant, entry_id: str, device, base: str, value: str) -> None:
+    """Écrit la nouvelle liste. Identique à la base (programmation enregistrée telle quelle) :
+    rien à envoyer, ce n'est pas une erreur. Identique à la mémoire périmée de l'amont mais pas
+    à la base (annuler une modification juste après) : l'amont n'enverrait rien, la base lui est
+    d'abord rendue."""
+    if value != base:
+        if value == (device.get_property(DreameVacuumProperty.SCHEDULE) or ""):
+            await _sync_memory(hass, device, base, "schedule")
+            if value == (device.get_property(DreameVacuumProperty.SCHEDULE) or ""):
+                raise RobotError("refused", "The robot did not accept the schedule")
+        await _set(hass, device, value, "schedule")
+    _remember(hass, entry_id, value)
 
 
 def _lock(hass: HomeAssistant, entry_id: str) -> asyncio.Lock:
@@ -176,8 +218,9 @@ def _device(hass: HomeAssistant, entry_id: str):
 async def ws_save(hass, connection, msg) -> None:
     device = _device(hass, msg["entry_id"])
     async with _lock(hass, msg["entry_id"]):
-        value, task_id = with_task(device.get_property(DreameVacuumProperty.SCHEDULE), msg["task"])
-        await _write(hass, device, value)
+        base = _base(hass, msg["entry_id"], device)
+        value, task_id = with_task(base, msg["task"])
+        await _write(hass, msg["entry_id"], device, base, value)
     connection.send_result(msg["id"], {"id": task_id})
 
 
@@ -196,8 +239,9 @@ async def ws_toggle(hass, connection, msg) -> None:
     """Activer / désactiver : seul l'état change, la tâche n'est pas réécrite."""
     device = _device(hass, msg["entry_id"])
     async with _lock(hass, msg["entry_id"]):
-        value = with_state(device.get_property(DreameVacuumProperty.SCHEDULE), msg["schedule_id"], msg["enabled"])
-        await _write(hass, device, value)
+        base = _base(hass, msg["entry_id"], device)
+        value = with_state(base, msg["schedule_id"], msg["enabled"])
+        await _write(hass, msg["entry_id"], device, base, value)
     connection.send_result(msg["id"])
 
 
@@ -213,11 +257,19 @@ async def ws_toggle(hass, connection, msg) -> None:
 @_guard
 async def ws_delete(hass, connection, msg) -> None:
     device = _device(hass, msg["entry_id"])
-    async with _lock(hass, msg["entry_id"]):
-        if not any(int(t[0]) == msg["schedule_id"] for t in split_tasks(device.get_property(DreameVacuumProperty.SCHEDULE))):
+    entry_id, task_id = msg["entry_id"], msg["schedule_id"]
+    async with _lock(hass, entry_id):
+        base = _base(hass, entry_id, device)
+        tasks = split_tasks(base)
+        if not any(int(t[0]) == task_id for t in tasks):
             raise RobotError("not_found", "This schedule no longer exists on the robot")
-        response = await hass.async_add_executor_job(device.delete_scheduled_task, msg["schedule_id"])
-    check_response(response, "delete schedule")
+        # Mémoire de l'amont périmée (programmation tout juste créée absente) : il refuserait de
+        # la supprimer ; la liste écrite lui est d'abord rendue (le robot l'a déjà : sans effet).
+        if not any(t.id == task_id for t in device.status.schedule or []):
+            await _sync_memory(hass, device, base, "deletion")
+        response = await hass.async_add_executor_job(device.delete_scheduled_task, task_id)
+        check_response(response, "delete schedule")
+        _remember(hass, entry_id, ";".join("-".join(t) for t in tasks if int(t[0]) != task_id))
     connection.send_result(msg["id"])
 
 

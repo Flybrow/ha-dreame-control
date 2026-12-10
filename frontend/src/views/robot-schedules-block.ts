@@ -12,7 +12,10 @@ import type { MapTapDetail } from "../map/map-view";
 import {
   deleteRobotTask,
   newRobotTask,
+  PENDING_MS,
   robotTasks,
+  withPending,
+  type Pending,
   saveRobotTask,
   toggleRobotTask,
   suctionCode,
@@ -36,6 +39,20 @@ export class DcRobotSchedules extends SectionBase {
   @state() private _busy = false;
   @state() private _message?: { text: string; error?: boolean };
   private _changed = false;
+  /** Effets attendus des dernières actions, le temps que le robot les reflète. */
+  private _pending = new Map<number, Pending>();
+
+  private _expect(id: number, task: RobotTask | null): void {
+    this._pending.set(id, { task, until: Date.now() + PENDING_MS });
+    this.requestUpdate();
+    // Fin du délai : nouveau rendu, l'attribut refait foi.
+    setTimeout(() => this.requestUpdate(), PENDING_MS + 50);
+  }
+
+  private _tasks(): RobotTask[] | undefined {
+    const tasks = robotTasks(this.vacuum);
+    return tasks && withPending(tasks, this._pending, Date.now());
+  }
   /** Étage (carte enregistrée) auquel appartiennent les pièces choisies. */
   private _roomsFloor?: number;
 
@@ -128,16 +145,27 @@ export class DcRobotSchedules extends SectionBase {
       rooms: locked ? d.rooms : this._mode === "rooms" ? [...this._selection()] : [],
       mapId: locked ? d.mapId : this._mode === "rooms" ? (this.model?.floorId ?? d.mapId) : 0,
     };
-    if (await this._act(() => saveRobotTask(this.hass!, this.device!, task), this.t("robot_schedule_saved"))) this._close();
+    let id: number | undefined;
+    const ok = await this._act(async () => {
+      id = (await saveRobotTask(this.hass!, this.device!, task))?.id;
+    }, this.t("robot_schedule_saved"));
+    if (!ok) return;
+    if (id) this._expect(id, { ...task, id, invalid: false });
+    this._close();
   }
 
   private async _toggle(task: RobotTask): Promise<void> {
-    if (task.id) await this._act(() => toggleRobotTask(this.hass!, this.device!, task.id!, !task.enabled));
+    if (task.id && (await this._act(() => toggleRobotTask(this.hass!, this.device!, task.id!, !task.enabled)))) {
+      this._expect(task.id, { ...task, enabled: !task.enabled });
+    }
   }
 
   private async _delete(task: RobotTask): Promise<void> {
     if (!task.id || !confirm(this.t("delete_schedule_confirm"))) return;
-    if (await this._act(() => deleteRobotTask(this.hass!, this.device!, task.id!), this.t("robot_schedule_deleted"))) this._close();
+    if (await this._act(() => deleteRobotTask(this.hass!, this.device!, task.id!), this.t("robot_schedule_deleted"))) {
+      this._expect(task.id, null);
+      this._close();
+    }
   }
 
   // --- Rendu --------------------------------------------------------------
@@ -287,7 +315,7 @@ export class DcRobotSchedules extends SectionBase {
   }
 
   render() {
-    const tasks = robotTasks(this.vacuum);
+    const tasks = this._tasks();
     // Modèle sans programmations (attribut absent) : rien.
     if (!tasks && !this._draft) return nothing;
     return html`<div class="block">
