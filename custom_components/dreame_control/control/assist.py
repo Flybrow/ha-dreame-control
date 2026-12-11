@@ -21,6 +21,7 @@ from homeassistant.helpers import entity_registry as er
 
 from ..const import DOMAIN, LOGGER
 from .devices import loaded_coordinators
+from .ws_util import error_text
 
 # Phrases de pièces : générées avec les noms des pièces connues (voir room_sentences). Un
 # emplacement libre ({rooms}) interceptait toute phrase du même début (« nettoie la
@@ -134,7 +135,8 @@ def sentences_compile(sentences: list[str]) -> bool:
     return True
 
 
-VERB_PREFIX = re.compile(r"^(?:nettoie|nettoyer|aspire|aspirer|clean|vacuum|mop)\s+")
+# Verbes des phrases (toutes langues), retirés pour ne garder que les pièces.
+VERB_PREFIX = re.compile(r"^(?:" + "|".join(verbs.strip("()") for verbs in ROOM_VERBS.values()) + r")\s+")
 
 
 def rooms_text(sentence: str) -> str:
@@ -288,7 +290,7 @@ async def _call(hass: HomeAssistant, answers: dict[str, str], domain: str, servi
         await hass.services.async_call(domain, service, data, blocking=True)
     except Exception as err:  # noqa: BLE001 - réponse vocale plutôt qu'une erreur muette
         LOGGER.warning("Dreame Control : commande vocale %s.%s en échec : %s", domain, service, err)
-        return answers["failed"].format(error=str(err) or type(err).__name__)
+        return answers["failed"].format(error=error_text(err))
     return reply
 
 

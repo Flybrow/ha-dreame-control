@@ -16,6 +16,7 @@ from .const import DATA_STREAMS
 from .devices import DeviceNotFound, describe_devices, get_coordinator
 from .map_stream import RELOAD, async_subscribe, build_payload
 from .native_map import NoMapCamera, async_subscribe_native
+from .ws_util import error_text, send_unknown_device
 
 ERR_NOT_FOUND = "not_found"
 
@@ -52,7 +53,7 @@ def ws_subscribe_map(hass: HomeAssistant, connection: websocket_api.ActiveConnec
     try:
         coordinator = get_coordinator(hass, msg["entry_id"])
     except DeviceNotFound:
-        connection.send_error(msg["id"], ERR_NOT_FOUND, "Unknown device")
+        send_unknown_device(connection, msg["id"])
         return
 
     msg_id = msg["id"]
@@ -79,7 +80,7 @@ def ws_subscribe_native(hass: HomeAssistant, connection: websocket_api.ActiveCon
     try:
         coordinator = get_coordinator(hass, msg["entry_id"])
     except DeviceNotFound:
-        connection.send_error(msg["id"], ERR_NOT_FOUND, "Unknown device")
+        send_unknown_device(connection, msg["id"])
         return
     entry = hass.config_entries.async_get_entry(msg["entry_id"])
     options = dict(entry.options) if entry else {}
@@ -121,7 +122,7 @@ def _open_stream(
         return
     except Exception as err:  # noqa: BLE001 - carte illisible : le client réessaiera
         LOGGER.warning("Dreame Control : abonnement à la carte impossible : %s", err)
-        connection.send_error(msg_id, "failed", str(err) or type(err).__name__)
+        connection.send_error(msg_id, "failed", error_text(err))
         return
 
     @callback
@@ -150,7 +151,7 @@ async def ws_history_map(hass: HomeAssistant, connection: websocket_api.ActiveCo
     try:
         coordinator = get_coordinator(hass, msg["entry_id"])
     except DeviceNotFound:
-        connection.send_error(msg["id"], ERR_NOT_FOUND, "Unknown device")
+        send_unknown_device(connection, msg["id"])
         return
     device = coordinator.device
     entry = hass.config_entries.async_get_entry(msg["entry_id"])
@@ -214,7 +215,7 @@ def ws_error_info(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     try:
         status = get_coordinator(hass, msg["entry_id"]).device.status
     except DeviceNotFound:
-        connection.send_error(msg["id"], ERR_NOT_FOUND, "Unknown device")
+        send_unknown_device(connection, msg["id"])
         return
     error = status.error
     connection.send_result(

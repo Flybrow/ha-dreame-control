@@ -24,6 +24,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dis
 from homeassistant.helpers.storage import Store
 
 from ..const import DOMAIN, LOGGER
+from .ws_util import error_text, send_unknown_device
 
 STORAGE_VERSION = 1
 DATA_LOCAL_MAPS = f"{DOMAIN}_local_maps"
@@ -185,7 +186,7 @@ async def async_remove_local_map(hass: HomeAssistant, entry_id: str) -> None:
 def _known_entry(hass: HomeAssistant, connection, msg) -> bool:
     entry = hass.config_entries.async_get_entry(msg["entry_id"])
     if entry is None or entry.domain != DOMAIN:
-        connection.send_error(msg["id"], "not_found", "Unknown device")
+        send_unknown_device(connection, msg["id"])
         return False
     return True
 
@@ -232,7 +233,7 @@ async def _async_save(connection, msg, action) -> None:
         await action()
     except Exception as err:  # noqa: BLE001 - écriture impossible : rien n'a changé
         LOGGER.warning("Dreame Control : ajout de carte non enregistré : %s", err)
-        connection.send_error(msg["id"], "failed", str(err) or type(err).__name__)
+        connection.send_error(msg["id"], "failed", error_text(err))
         return
     connection.send_result(msg["id"])
 

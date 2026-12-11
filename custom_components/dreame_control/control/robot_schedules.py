@@ -16,7 +16,6 @@ passe par l'action dédiée du robot (comme l'amont).
 from __future__ import annotations
 
 import asyncio
-import functools
 import re
 import time
 from typing import Any
@@ -26,10 +25,11 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
-from ..const import DOMAIN, LOGGER
+from ..const import DOMAIN
 from ..dreame.types import DreameVacuumProperty
-from .devices import DeviceNotFound, get_coordinator
+from .devices import get_coordinator
 from .robot_ops import RobotError, check_response, ensure_connected
+from .ws_util import ws_guard
 
 # Ancrés aux deux bouts (vol.Match ne vérifie que le début) : ni « - » ni « ; » glissés.
 TIME = re.compile(r"([01]\d|2[0-3]):[0-5]\d\Z")
@@ -190,20 +190,6 @@ def _lock(hass: HomeAssistant, entry_id: str) -> asyncio.Lock:
     return locks.setdefault(entry_id, asyncio.Lock())
 
 
-def _guard(handler):
-    @functools.wraps(handler)
-    async def wrapper(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-        try:
-            await handler(hass, connection, msg)
-        except DeviceNotFound:
-            connection.send_error(msg["id"], "not_found", "Unknown device")
-        except RobotError as err:
-            connection.send_error(msg["id"], err.code, str(err))
-        except Exception as err:  # noqa: BLE001 - message transmis à l'interface
-            LOGGER.warning("Dreame Control : %s a échoué : %s", msg["type"], err)
-            connection.send_error(msg["id"], "failed", str(err) or type(err).__name__)
-
-    return wrapper
 
 
 def _device(hass: HomeAssistant, entry_id: str):
@@ -220,7 +206,7 @@ def _device(hass: HomeAssistant, entry_id: str):
 )
 @websocket_api.require_admin
 @websocket_api.async_response
-@_guard
+@ws_guard
 async def ws_save(hass, connection, msg) -> None:
     device = _device(hass, msg["entry_id"])
     async with _lock(hass, msg["entry_id"]):
@@ -240,7 +226,7 @@ async def ws_save(hass, connection, msg) -> None:
 )
 @websocket_api.require_admin
 @websocket_api.async_response
-@_guard
+@ws_guard
 async def ws_toggle(hass, connection, msg) -> None:
     """Activer / désactiver : seul l'état change, la tâche n'est pas réécrite."""
     device = _device(hass, msg["entry_id"])
@@ -260,7 +246,7 @@ async def ws_toggle(hass, connection, msg) -> None:
 )
 @websocket_api.require_admin
 @websocket_api.async_response
-@_guard
+@ws_guard
 async def ws_delete(hass, connection, msg) -> None:
     device = _device(hass, msg["entry_id"])
     entry_id, task_id = msg["entry_id"], msg["schedule_id"]

@@ -25,6 +25,7 @@ from homeassistant.helpers.storage import Store
 
 from ..const import DOMAIN, LOGGER
 from .devices import DeviceNotFound, get_coordinator
+from .ws_util import send_unknown_device
 
 TASSHACK_DOMAIN = "dreame_vacuum"
 STORAGE_VERSION = 1
@@ -195,7 +196,7 @@ async def ws_migration_plan(hass, connection, msg) -> None:
     try:
         plan = _plan(hass, msg["entry_id"])
     except DeviceNotFound:
-        connection.send_error(msg["id"], "not_found", "Unknown device")
+        send_unknown_device(connection, msg["id"])
         return
     if not plan["available"] and (pending := await _store(hass, msg["entry_id"]).async_load()):
         # Bascule interrompue après la suppression de Dreame Vacuum : à terminer.
@@ -229,7 +230,7 @@ async def _run(hass, connection, msg, entry_id: str) -> None:
     try:
         plan = _plan(hass, entry_id)
     except DeviceNotFound:
-        connection.send_error(msg["id"], "not_found", "Unknown device")
+        send_unknown_device(connection, msg["id"])
         return
     store = _store(hass, entry_id)
 

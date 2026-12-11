@@ -28,7 +28,8 @@ from ..const import CONF_ICON_SET, LOGGER
 from .devices import DeviceNotFound, get_coordinator
 from .local_map import get_local_map
 from .map_stream import build_payload
-from .robot_ops import NAME, RobotError, backup_map, check_response, map_change, send_acknowledged
+from .robot_ops import NAME, RUNNING_TEXT, RobotError, backup_map, check_response, map_change, send_acknowledged
+from .ws_util import error_text, send_unknown_device
 
 # Actions dont le robot renvoie une réponse à vérifier (les autres partent en
 # envoi asynchrone côté amont, ou ne répondent pas toujours).
@@ -38,7 +39,7 @@ CHECKED_ACTIONS = {"restore": "restore map", "delete": "delete map", "select": "
 REQUIRED = {"restore": ("index",), "rename": ("map_id", "name"), "delete": ("map_id",), "select": ("map_id",)}
 # Actions qui effacent ou remplacent une carte : refusées d'avance pendant un nettoyage
 # (l'amont les refuse aussi, mais après la sauvegarde, qui peut changer l'étage actif).
-NOT_WHILE_RUNNING = ("restore", "delete", "fast_mapping", "select")
+BLOCKED_WHILE_RUNNING = ("restore", "delete", "fast_mapping", "select")
 
 
 def register(hass: HomeAssistant) -> None:
@@ -50,7 +51,7 @@ def _device(hass: HomeAssistant, connection, msg):
     try:
         return get_coordinator(hass, msg["entry_id"]).device
     except DeviceNotFound:
-        connection.send_error(msg["id"], "not_found", "Unknown device")
+        send_unknown_device(connection, msg["id"])
         return None
 
 
@@ -160,8 +161,8 @@ async def ws_maps_action(hass, connection, msg) -> None:
         # L'amont viserait une carte inexistante (suppression : la carte sélectionnée).
         connection.send_error(msg["id"], "not_found", "Unknown map")
         return
-    if op in NOT_WHILE_RUNNING and device.status.started:
-        connection.send_error(msg["id"], "running", "Not available while the robot is cleaning")
+    if op in BLOCKED_WHILE_RUNNING and device.status.started:
+        connection.send_error(msg["id"], "running", RUNNING_TEXT)
         return
     calls = {
         "delete": lambda: device.delete_map(msg["map_id"]),
@@ -187,7 +188,7 @@ async def ws_maps_action(hass, connection, msg) -> None:
         return
     except Exception as err:  # noqa: BLE001 - message transmis à l'interface
         LOGGER.warning("Dreame Control : action de carte %s en échec : %s", op, err)
-        connection.send_error(msg["id"], "failed", str(err) or type(err).__name__)
+        connection.send_error(msg["id"], "failed", error_text(err))
         return
     if op == "delete":
         await _async_forget_local_floor(hass, msg["entry_id"], msg["map_id"])
@@ -233,7 +234,7 @@ async def ws_temporary_map(hass, connection, msg) -> None:
         return
     except Exception as err:  # noqa: BLE001 - message transmis à l'interface
         LOGGER.warning("Dreame Control : décision sur la nouvelle carte en échec : %s", err)
-        connection.send_error(msg["id"], "failed", str(err) or type(err).__name__)
+        connection.send_error(msg["id"], "failed", error_text(err))
         return
     connection.send_result(msg["id"])
 

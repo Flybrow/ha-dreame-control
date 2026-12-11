@@ -30,6 +30,10 @@ NAME = vol.All(str, vol.Strip, vol.Length(min=1, max=255))
 BACKUP_TIMEOUT = 90
 
 
+# Refus d'une modification pendant un nettoyage (code « running »).
+RUNNING_TEXT = "Not available while the robot is cleaning"
+
+
 class RobotError(Exception):
     """Commande refusée ou robot injoignable : message transmis à l'interface."""
 

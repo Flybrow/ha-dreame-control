@@ -11,6 +11,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 
 from ..const import DOMAIN, LOGGER
+from .ws_util import error_text, send_unknown_device
 
 STORAGE_VERSION = 1
 
@@ -88,7 +89,7 @@ def register(hass: HomeAssistant) -> None:
 def ws_settings_get(hass, connection, msg) -> None:
     settings = get_settings(hass, msg["entry_id"])
     if settings is None:
-        connection.send_error(msg["id"], "not_found", "Unknown device")
+        send_unknown_device(connection, msg["id"])
         return
     notify = sorted(s for s in hass.services.async_services().get("notify", {}) if s not in ("notify", "send_message", "persistent_notification"))
     todos = sorted(s.entity_id for s in hass.states.async_all("todo"))
@@ -103,7 +104,7 @@ def ws_settings_get(hass, connection, msg) -> None:
 async def ws_settings_set(hass, connection, msg) -> None:
     settings = get_settings(hass, msg["entry_id"])
     if settings is None:
-        connection.send_error(msg["id"], "not_found", "Unknown device")
+        send_unknown_device(connection, msg["id"])
         return
     try:
         changes = SCHEMA(msg["settings"])
@@ -120,6 +121,6 @@ async def ws_settings_set(hass, connection, msg) -> None:
         # interceptés et seulement journalisés par HA : ils ne sont pas détectables ici.
         settings.data = previous
         LOGGER.warning("Dreame Control : réglages non enregistrés : %s", err)
-        connection.send_error(msg["id"], "failed", str(err) or type(err).__name__)
+        connection.send_error(msg["id"], "failed", error_text(err))
         return
     connection.send_result(msg["id"], settings.data)

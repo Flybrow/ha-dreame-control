@@ -15,18 +15,16 @@
 
 from __future__ import annotations
 
-import functools
-from typing import Any
 
 import voluptuous as vol
 
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
-from ..const import LOGGER
-from .devices import DeviceNotFound, floor_id, floor_key, get_coordinator, same_floor
+from .devices import floor_id, floor_key, get_coordinator, same_floor
 from .history import FLOOR_KEY, Restrictions, current_restrictions, get_history
-from .robot_ops import NAME, RobotError, backup_map, check_response, ensure_current, map_change, send_acknowledged
+from .robot_ops import NAME, RUNNING_TEXT, RobotError, backup_map, check_response, ensure_current, map_change, send_acknowledged
+from .ws_util import error_text, ws_guard
 
 RECT = vol.All([vol.Coerce(int)], vol.Length(min=4, max=4))
 RESTRICTIONS = {
@@ -83,26 +81,9 @@ async def _apply(
         )
 
 
-def _guard(handler):
-    """Erreurs remontées au client sous une forme lisible."""
-
-    @functools.wraps(handler)
-    async def wrapper(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-        try:
-            await handler(hass, connection, msg)
-        except DeviceNotFound:
-            connection.send_error(msg["id"], "not_found", "Unknown device")
-        except RobotError as err:
-            connection.send_error(msg["id"], err.code, str(err))
-        except Exception as err:  # noqa: BLE001 - message transmis à l'interface
-            LOGGER.warning("Dreame Control : %s a échoué : %s", msg["type"], err)
-            connection.send_error(msg["id"], "failed", str(err) or type(err).__name__)
-
-    return wrapper
 
 
 OTHER_MAP = "The map changed while editing: reload it and try again."
-NOT_WHILE_RUNNING = "Not available while the robot is cleaning"
 MAP_UNAVAILABLE = "The robot's map is not loaded yet: try again in a moment."
 
 
@@ -123,7 +104,7 @@ def _recheck(device, floor: int | None, *, running: bool = True) -> None:
     """Revérifie l'état après une attente (sauvegarde du robot : jusqu'à ~110 s), sous le
     verrou, juste avant d'écrire : un nettoyage a pu démarrer, l'étage a pu changer."""
     if running and device.status.started:
-        raise RobotError("running", NOT_WHILE_RUNNING)
+        raise RobotError("running", RUNNING_TEXT)
     _check_floor(device, floor)
 
 
@@ -138,7 +119,7 @@ def _recheck(device, floor: int | None, *, running: bool = True) -> None:
 )
 @websocket_api.require_admin
 @websocket_api.async_response
-@_guard
+@ws_guard
 async def ws_save_restrictions(hass, connection, msg) -> None:
     device = get_coordinator(hass, msg["entry_id"]).device
     # La carte a changé pendant l'édition : ne pas écrire ces zones sur un autre étage.
@@ -150,7 +131,7 @@ async def ws_save_restrictions(hass, connection, msg) -> None:
 
 @websocket_api.websocket_command({vol.Required("type"): "dreame_control/history/list", vol.Required("entry_id"): str})
 @websocket_api.async_response
-@_guard
+@ws_guard
 async def ws_history_list(hass, connection, msg) -> None:
     get_coordinator(hass, msg["entry_id"])
     connection.send_result(msg["id"], await get_history(hass, msg["entry_id"]).async_list())
@@ -165,7 +146,7 @@ async def ws_history_list(hass, connection, msg) -> None:
 )
 @websocket_api.require_admin
 @websocket_api.async_response
-@_guard
+@ws_guard
 async def ws_history_restore(hass, connection, msg) -> None:
     device = get_coordinator(hass, msg["entry_id"]).device
     snapshot = await get_history(hass, msg["entry_id"]).async_get(msg["snapshot_id"])
@@ -220,7 +201,7 @@ SNAPSHOT = vol.Schema(
 )
 @websocket_api.require_admin
 @websocket_api.async_response
-@_guard
+@ws_guard
 async def ws_history_import(hass, connection, msg) -> None:
     """Versions de zones d'un fichier de sauvegarde, ajoutées à l'historique du robot."""
     get_coordinator(hass, msg["entry_id"])
@@ -246,7 +227,7 @@ async def ws_history_import(hass, connection, msg) -> None:
 )
 @websocket_api.require_admin
 @websocket_api.async_response
-@_guard
+@ws_guard
 async def ws_rooms_edit(hass, connection, msg) -> None:
     device = get_coordinator(hass, msg["entry_id"]).device
     op = msg["op"]
@@ -257,7 +238,7 @@ async def ws_rooms_edit(hass, connection, msg) -> None:
         return
     if device.status.started:
         # L'amont ne refuse pas une fusion ou une division en plein nettoyage.
-        connection.send_error(msg["id"], "running", NOT_WHILE_RUNNING)
+        connection.send_error(msg["id"], "running", RUNNING_TEXT)
         return
     # Les numéros de pièce sont propres à chaque étage : ne pas fusionner ceux d'un autre.
     _check_floor(device, msg.get("map_id"))
@@ -333,7 +314,7 @@ ROOM_SETTINGS = {
 )
 @websocket_api.require_admin
 @websocket_api.async_response
-@_guard
+@ws_guard
 async def ws_room_settings(hass, connection, msg) -> None:
     """Pièces masquées, type de sol, ordre de nettoyage, type et nettoyage des tapis.
 
@@ -426,7 +407,7 @@ MAP_OBJECTS = (
 )
 @websocket_api.require_admin
 @websocket_api.async_response
-@_guard
+@ws_guard
 async def ws_map_objects_save(hass, connection, msg) -> None:
     """Tapis, seuils, meubles et rideaux : verrou, étage, sauvegarde, application dans l'ordre."""
     device = get_coordinator(hass, msg["entry_id"]).device
@@ -442,7 +423,7 @@ async def ws_map_objects_save(hass, connection, msg) -> None:
     # L'amont refuse les tapis pendant un nettoyage (set_carpet_area) : refus d'avance,
     # sans sauvegarde du robot inutile (elle prendrait une place de version de récupération).
     if "carpets" in msg and device.status.started:
-        connection.send_error(msg["id"], "running", NOT_WHILE_RUNNING)
+        connection.send_error(msg["id"], "running", RUNNING_TEXT)
         return
     _check_floor(device, msg.get("map_id"))
     applied: list[str] = []
@@ -467,7 +448,7 @@ async def ws_map_objects_save(hass, connection, msg) -> None:
                     raise
                 # Une partie est déjà écrite : le dire précisément plutôt qu'un échec global.
                 raise RobotError(
-                    "partial", f"Applied: {', '.join(applied)}. Failed: {label} ({str(err) or type(err).__name__})"
+                    "partial", f"Applied: {', '.join(applied)}. Failed: {label} ({error_text(err)})"
                 ) from err
             applied.append(label)
     connection.send_result(msg["id"], {"applied": applied})

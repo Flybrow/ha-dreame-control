@@ -24,6 +24,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
 from .devices import DeviceNotFound, get_coordinator, robot_device_ids
+from .ws_util import send_unknown_device
 
 try:  # HassKey de l'entité composant (HA 2024.x et plus récents)
     from homeassistant.components.automation import DATA_COMPONENT as _AUTOMATIONS
@@ -213,6 +214,6 @@ def ws_schedules_list(hass: HomeAssistant, connection: websocket_api.ActiveConne
     try:
         device = get_coordinator(hass, msg["entry_id"]).device
     except DeviceNotFound:
-        connection.send_error(msg["id"], "not_found", "Unknown device")
+        send_unknown_device(connection, msg["id"])
         return
     connection.send_result(msg["id"], {"automations": robot_automations(hass, msg["entry_id"], device.mac)})
