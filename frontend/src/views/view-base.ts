@@ -333,35 +333,35 @@ export abstract class ViewBase extends LitElement {
     }
   }
 
-  private get _lockKey(): string {
-    return `dreame_control.lock.${this.device?.entry_id}`;
+  /** Choix d'affichage de la carte gardés par robot dans le navigateur (verrou, 3D, carte native). */
+  private _flagKey(flag: "lock" | "tilt" | "native"): string {
+    return `dreame_control.${flag}.${this.device?.entry_id}`;
+  }
+
+  private _readFlag(flag: "lock" | "tilt" | "native"): boolean {
+    return localStorage.getItem(this._flagKey(flag)) === "1";
+  }
+
+  /** Choix basculé par l'utilisateur : retour haptique, puis gardé. */
+  private _saveFlag(flag: "lock" | "tilt" | "native", on: boolean): void {
+    haptic("selection");
+    localStorage.setItem(this._flagKey(flag), on ? "1" : "0");
   }
 
   protected _toggleLock(): void {
-    haptic("selection");
     this._locked = !this._locked;
-    localStorage.setItem(this._lockKey, this._locked ? "1" : "0");
-  }
-
-  private get _tiltKey(): string {
-    return `dreame_control.tilt.${this.device?.entry_id}`;
+    this._saveFlag("lock", this._locked);
   }
 
   protected _toggleTilt(): void {
-    haptic("selection");
     this._tilted = !this._tilted;
-    localStorage.setItem(this._tiltKey, this._tilted ? "1" : "0");
+    this._saveFlag("tilt", this._tilted);
     this._syncNative();
   }
 
-  private get _nativeKey(): string {
-    return `dreame_control.native.${this.device?.entry_id}`;
-  }
-
   protected _toggleNative(): void {
-    haptic("selection");
     this._native = !this._native;
-    localStorage.setItem(this._nativeKey, this._native ? "1" : "0");
+    this._saveFlag("native", this._native);
     this._syncNative();
   }
 
@@ -419,9 +419,9 @@ export abstract class ViewBase extends LitElement {
     this._unsubscribe();
     this._subscribedTo = entry;
     if (!sameRobot) {
-      this._locked = localStorage.getItem(this._lockKey) === "1";
-      this._tilted = localStorage.getItem(this._tiltKey) === "1";
-      this._native = localStorage.getItem(this._nativeKey) === "1";
+      this._locked = this._readFlag("lock");
+      this._tilted = this._readFlag("tilt");
+      this._native = this._readFlag("native");
       this._nativeFeed.clear();
       this._localFeed.clear();
       this._model = undefined;
