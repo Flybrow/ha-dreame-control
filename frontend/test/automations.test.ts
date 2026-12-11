@@ -13,6 +13,8 @@ import {
   isValidTime,
   knownFloorsOf,
   mergeConfig,
+  mapOfConfig,
+  nextFromConfig,
   nextOccurrence,
   newSchedule,
   parseConfig,
@@ -450,5 +452,71 @@ describe("réglages du robot avant le nettoyage", () => {
     });
     const removed = mergeConfig(original, withSettings({})) as Record<string, any>;
     expect(removed.actions.some((a: any) => a.alias === "dc:set:cleaning_mode")).toBe(false);
+  });
+});
+
+describe("prochain départ d'une automatisation personnalisée (agenda)", () => {
+  const CLEAN = [{ action: "dreame_control.vacuum_clean_segment", target: { entity_id: "vacuum.robot" }, data: { segments: [1, 2] } }];
+  // Configuration réelle d'un « Nettoyage quotidien » complété dans HA (condition « volet ouvert »).
+  const REAL = {
+    triggers: [{ trigger: "time", at: "10:00:00", weekday: ["mon", "tue", "wed", "thu", "fri"] }],
+    conditions: [
+      { alias: "dc:map", condition: "template", value_template: "{{ state_attr('vacuum.dreamebot_d10_plus', 'selected_map_id') | int(-1) == 3 }}" },
+      { condition: "cover.shutter_is_open", target: { entity_id: "cover.chambre_parental" }, options: { for: "00:00:00" } },
+    ],
+    actions: [{ alias: "dc:suction", action: "select.select_option" }, { alias: "dc:clean_all", action: "dreame_control.vacuum_clean_segment" }],
+  };
+  // Vendredi 11 décembre 2026, 12:00 à Paris.
+  const NOON = new Date("2026-12-11T11:00:00Z");
+  const next = (config: Record<string, unknown>, from = NOON) => nextFromConfig(config, from, "Europe/Paris")?.toISOString();
+
+  it("heure fixe et jours du déclencheur, dans le fuseau de Home Assistant ; étage de la condition de carte", () => {
+    // Vendredi 21:44 : prochain départ lundi 14 à 10:00 ; vendredi 9:00 : le jour même.
+    expect(next(REAL, new Date("2026-12-11T20:44:00Z"))).toBe("2026-12-14T09:00:00.000Z");
+    expect(next(REAL, new Date("2026-12-11T08:00:00Z"))).toBe("2026-12-11T09:00:00.000Z");
+    expect(mapOfConfig(REAL)).toBe(3);
+  });
+
+  it("sans nettoyage (rappel, retour à la base, notification) : pas dans l'agenda", () => {
+    expect(next({ triggers: REAL.triggers, actions: [{ action: "vacuum.return_to_base" }] })).toBeUndefined();
+    expect(next({ triggers: REAL.triggers, actions: [{ action: "notify.mobile", data: {} }] })).toBeUndefined();
+    // Nettoyage dans un bloc (choix, si/sinon) : compte ; désactivé : non.
+    expect(next({ triggers: REAL.triggers, actions: [{ choose: [{ conditions: [], sequence: CLEAN }] }] })).toBeDefined();
+    expect(next({ triggers: REAL.triggers, actions: [{ ...CLEAN[0], enabled: false }] })).toBeUndefined();
+  });
+
+  it("plusieurs heures (à un chiffre aussi), déclencheurs non horaires ou désactivés ignorés", () => {
+    const config = {
+      trigger: [
+        { platform: "time", at: ["7:30", "18:00:00"] },
+        { platform: "time", at: "06:00", enabled: false },
+        { platform: "state", entity_id: "person.x" },
+        { platform: "time", at: "input_datetime.reveil" },
+      ],
+      condition: [{ condition: "time", weekday: "sat" }],
+      action: CLEAN,
+    };
+    expect(next(config)).toBe("2026-12-12T06:30:00.000Z");
+    expect(next({ triggers: [{ trigger: "state" }], actions: CLEAN })).toBeUndefined();
+    expect(mapOfConfig(config)).toBeUndefined();
+  });
+
+  it("conditions horaires : jours et plage appliqués, aussi dans un bloc « et » ; désactivées ignorées", () => {
+    const at10 = [{ trigger: "time", at: "10:00" }];
+    // Plage qui exclut 10:00 : ne partira jamais.
+    expect(next({ triggers: at10, conditions: [{ condition: "time", before: "09:00" }], actions: CLEAN })).toBeUndefined();
+    // Plage qui contient 10:00, jours limités au dimanche.
+    expect(next({ triggers: at10, conditions: [{ condition: "time", after: "08:00", before: "12:00", weekday: "sun" }], actions: CLEAN })).toBe(
+      "2026-12-13T09:00:00.000Z",
+    );
+    // Plage qui passe minuit (22:00 → 11:00) : 10:00 compris.
+    expect(next({ triggers: at10, conditions: [{ condition: "time", after: "22:00", before: "11:00" }], actions: CLEAN })).toBe("2026-12-12T09:00:00.000Z");
+    const sunday = { condition: "time", weekday: "sun" };
+    for (const nested of [{ condition: "and", conditions: [sunday] }, { and: [sunday] }]) {
+      expect(next({ triggers: at10, conditions: [nested], actions: CLEAN })).toBe("2026-12-13T09:00:00.000Z");
+    }
+    // « ou » : non obligatoire, pas appliqué ; condition désactivée : ignorée.
+    expect(next({ triggers: at10, conditions: [{ condition: "or", conditions: [sunday] }], actions: CLEAN })).toBe("2026-12-12T09:00:00.000Z");
+    expect(next({ triggers: at10, conditions: [{ ...sunday, enabled: false }], actions: CLEAN })).toBe("2026-12-12T09:00:00.000Z");
   });
 });

@@ -8,7 +8,7 @@ import { vacuumEntityOf, wearThreshold, WEAR_THRESHOLD_CHANGED, type DeviceInfo 
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import { icon, mdiAlertCircle, mdiCalendarClock, mdiCheckCircle, mdiChevronRight, mdiHistoryTab, mdiWrench } from "../icons";
-import { listRobotAutomations, nextOccurrence, SCHEDULES_CHANGED, usesMap } from "./automations";
+import { listRobotAutomations, mapOfConfig, nextFromConfig, nextOccurrence, SCHEDULES_CHANGED, usesMap } from "./automations";
 import { formatDateTime, WEAR_THRESHOLD } from "./format";
 import { historyEntries } from "./history-data";
 import type { CleaningProgress } from "./progress";
@@ -304,9 +304,19 @@ export class DcAgendaCard extends LitElement {
         const floor = vacuumOf(this.hass, this.device)?.attributes.selected_map_id;
         const onFloor = (s: NonNullable<(typeof items)[number]["simple"]>) =>
           !usesMap(s) || s.mapId == null || floor == null || s.mapId === Number(floor);
+        const zone = this.hass?.config?.time_zone;
+        // Simple : son modèle ; personnalisée (modifiée dans HA) : ses déclencheurs à heure fixe.
+        const next = (a: (typeof items)[number]): Date | undefined => {
+          if (a.simple) return onFloor(a.simple) ? nextOccurrence(a.simple, new Date(), zone) : undefined;
+          // Non-administrateur : vue réduite envoyée par le serveur.
+          const config = a.config ?? a.agenda;
+          if (!config) return undefined;
+          const map = mapOfConfig(config);
+          return map == null || floor == null || map === Number(floor) ? nextFromConfig(config, new Date(), zone) : undefined;
+        };
         this._next = items
-          .filter((a) => a.enabled && a.simple && onFloor(a.simple))
-          .map((a) => ({ date: nextOccurrence(a.simple!, new Date(), this.hass?.config?.time_zone), name: a.name }))
+          .filter((a) => a.enabled)
+          .map((a) => ({ date: next(a), name: a.name }))
           .filter((x): x is { date: Date; name: string } => !!x.date)
           .sort((a, b) => a.date.getTime() - b.date.getTime())[0];
       })

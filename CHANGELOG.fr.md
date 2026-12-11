@@ -14,7 +14,7 @@
 - **Corrections — audit** :
   - Éditeur de carte : une fusion de pièces ou un changement de tapis refait « sans sauvegarde » après un changement d'étage du robot partait sur l'autre étage ; il reste maintenant sur l'étage où il a été fait.
   - Une pièce masquée peut être ré-affichée : liste « Pièces masquées » dans Carte & zones › Pièces.
-  - « Prochain nettoyage » de l'Agenda compte aussi les programmations du robot.
+  - « Prochain nettoyage » de l'Agenda compte aussi les programmations du robot, et les automatisations modifiées dans Home Assistant (d'après leur heure fixe) : il affichait « Aucun » pour elles.
   - « Aller ici » et « Nettoyer autour » demandent avant de remplacer le nettoyage en cours, comme le menu d'appui long ; « Démarrer » ne part plus deux fois sur un double clic.
   - Historique des zones : « Restaurer » demande confirmation et ne propose que les versions de l'étage affiché.
   - Programmations du robot : la liste est relue sur le robot avant chaque modification (sauf dans les 30 s qui suivent la précédente, qu'elle contient déjà) ; une programmation supprimée dans l'appli Dreame ne revient plus.

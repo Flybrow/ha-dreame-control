@@ -92,6 +92,89 @@ def register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_schedules_list)
 
 
+# Actions qui lancent un nettoyage. Même liste dans l'interface (CLEAN_SERVICES de
+# frontend/src/views/automations.ts) : changer les deux ensemble.
+CLEAN_SERVICES = frozenset(
+    {
+        "vacuum.start",
+        *(f"{domain}.vacuum_{name}" for domain in ("dreame_control", "dreame_vacuum") for name in ("clean_segment", "clean_zone", "clean_spot", "start_shortcut")),
+    }
+)
+WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+
+
+def _items(value: Any) -> list[Any]:
+    return [] if value is None else value if isinstance(value, list) else [value]
+
+
+def _actions(node: Any) -> list[dict[str, Any]]:
+    """Actions actives, celles des blocs (séquence, choix, si/sinon, en parallèle) comprises."""
+    found = []
+    for action in _items(node):
+        if not isinstance(action, dict) or action.get("enabled") is False:
+            continue
+        found.append(action)
+        for key in ("sequence", "then", "else", "default", "parallel"):
+            found.extend(_actions(action.get(key)))
+        for choice in _items(action.get("choose")):
+            found.extend(_actions(choice.get("sequence") if isinstance(choice, dict) else None))
+    return found
+
+
+def _required(node: Any) -> list[dict[str, Any]]:
+    """Conditions actives qui doivent toutes être vraies (liste du haut et blocs « et »)."""
+    found = []
+    for cond in _items(node):
+        if not isinstance(cond, dict) or cond.get("enabled") is False:
+            continue
+        if cond.get("condition") == "and":
+            found.extend(_required(cond.get("conditions")))
+        elif isinstance(cond.get("and"), list):
+            found.extend(_required(cond["and"]))
+        else:
+            found.append(cond)
+    return found
+
+
+def _clock(value: Any) -> bool:
+    return isinstance(value, str) and TIME.fullmatch(value) is not None
+
+
+def _days(value: Any) -> list[str]:
+    return [d for d in _items(value) if d in WEEKDAYS]
+
+
+def agenda_view(raw: dict[str, Any]) -> dict[str, Any] | None:
+    """Ce qu'il faut à l'Agenda pour une automatisation personnalisée qui lance un nettoyage :
+    heures fixes, jours et plages horaires écrites en clair, condition d'étage, services de
+    nettoyage. Rien d'autre (entités, cibles de notification, modèles) : un non-administrateur
+    n'a pas accès à la configuration complète. None si elle ne nettoie pas."""
+    cleaning = [a.get("action", a.get("service")) for a in _actions(raw.get("actions", raw.get("action")))]
+    cleaning = [s for s in cleaning if s in CLEAN_SERVICES]
+    if not cleaning:
+        return None
+    triggers = []
+    for trig in _items(raw.get("triggers", raw.get("trigger"))):
+        if not isinstance(trig, dict) or trig.get("enabled") is False or trig.get("trigger", trig.get("platform")) != "time":
+            continue
+        at = [a for a in _items(trig.get("at")) if _clock(a)]
+        if at:
+            triggers.append({"trigger": "time", "at": at, **({"weekday": _days(trig["weekday"])} if "weekday" in trig else {})})
+    conditions = []
+    for cond in _required(raw.get("conditions", raw.get("condition"))):
+        if cond.get("condition") == "time":
+            view = {"condition": "time"}
+            if "weekday" in cond:
+                view["weekday"] = _days(cond["weekday"])
+            view.update({k: cond[k] for k in ("after", "before") if _clock(cond.get(k))})
+            conditions.append(view)
+        elif cond.get("alias") == "dc:map" and isinstance(cond.get("value_template"), str):
+            match = re.search(r"==\s*(\d+)", cond["value_template"])
+            if match:
+                conditions.append({"alias": "dc:map", "condition": "template", "value_template": f"== {match.group(1)}"})
+    return {"triggers": triggers, "conditions": conditions, "actions": [{"action": s} for s in sorted(set(cleaning))]}
+
+
 def robot_automations(hass: HomeAssistant, entry_id: str, mac: str) -> list[dict[str, Any]]:
     """Automatisations liées aux appareils du robot ou à leurs entités, avec leur configuration."""
     from homeassistant.components.automation import automations_with_device, automations_with_entity
@@ -116,7 +199,11 @@ def robot_automations(hass: HomeAssistant, entry_id: str, mac: str) -> list[dict
         # automatisation liée au robot peut contenir d'autres entités ou des cibles de
         # notification que HA réserve aux administrateurs.
         config = {k: raw[k] for k in SCHEDULE_KEYS if k in raw} if is_schedule(raw) else None
-        result.append({"entity_id": entity_id, "id": entity.unique_id, "name": str(name), "config": config})
+        item = {"entity_id": entity_id, "id": entity.unique_id, "name": str(name), "config": config}
+        # Automatisation personnalisée : seulement de quoi prévoir son prochain départ.
+        if config is None and isinstance(raw, dict) and (agenda := agenda_view(raw)) is not None:
+            item["agenda"] = agenda
+        result.append(item)
     return result
 
 

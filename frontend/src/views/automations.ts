@@ -135,6 +135,9 @@ export interface RobotAutomation {
   enabled: boolean;
   lastTriggered?: string;
   config?: Record<string, any>;
+  /** Non-administrateur, automatisation personnalisée qui nettoie : vue réduite du serveur
+   *  (heures fixes, jours, plages, étage), de quoi prévoir son prochain départ. */
+  agenda?: Record<string, any>;
   /** Défini si l'automatisation suit le modèle de l'éditeur simple. */
   simple?: SimpleSchedule;
 }
@@ -481,9 +484,9 @@ export const parseConfig = (config: Record<string, any>): SimpleSchedule | undef
       s.conditions.push(extra);
     }
     else if (c.alias === "dc:map") {
-      const match = /==\s*(\d+)/.exec(String(c.value_template ?? ""));
-      if (!match) return undefined;
-      s.mapId = Number(match[1]);
+      const mapId = mapOfTemplate(c.value_template);
+      if (mapId === undefined) return undefined;
+      s.mapId = mapId;
     } else return undefined;
   }
   let clean = false;
@@ -589,7 +592,7 @@ const sortTime = (s?: SimpleSchedule) => (s?.timeEnabled ? [s.time, ...s.extraTi
  */
 const listRobotAutomationsReadOnly = async (hass: HomeAssistant, device: DeviceInfo): Promise<RobotAutomation[]> => {
   const { automations } = await hass.callWS<{
-    automations: Array<{ entity_id: string; id?: string | null; name?: string; config?: Record<string, any> | null }>;
+    automations: Array<{ entity_id: string; id?: string | null; name?: string; config?: Record<string, any> | null; agenda?: Record<string, any> }>;
   }>({ type: `${DOMAIN}/schedules/list`, entry_id: device.entry_id });
   return sortAutomations(
     automations.map((a) => {
@@ -602,6 +605,7 @@ const listRobotAutomationsReadOnly = async (hass: HomeAssistant, device: DeviceI
         enabled: state?.state === "on",
         lastTriggered: state?.attributes.last_triggered ?? undefined,
         config,
+        agenda: a.agenda,
         simple: config?.id ? parseConfig(config) : undefined,
       };
     }),
@@ -824,6 +828,115 @@ export const nextAt = (times: readonly string[], days: readonly number[], from =
   }
   return next;
 };
+
+const asList = (v: unknown): any[] => (v == null ? [] : Array.isArray(v) ? v : [v]);
+const ALL_WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
+const weekdaysOf = (w: unknown): number[] => {
+  const days = asList(w).map((d) => WEEKDAYS.indexOf(d)).filter((i) => i >= 0);
+  return asList(w).length ? days : ALL_WEEKDAYS;
+};
+
+/** Heure écrite en clair (« 7:30 », « 10:00:00 ») en « HH:MM:SS » ; undefined sinon (entité…). */
+const clockOf = (v: unknown): string | undefined => {
+  const m = typeof v === "string" ? /^(\d{1,2}):([0-5]\d)(?::([0-5]\d))?$/.exec(v) : null;
+  return m && Number(m[1]) < 24 ? `${m[1].padStart(2, "0")}:${m[2]}:${m[3] ?? "00"}` : undefined;
+};
+
+/**
+ * Actions qui lancent un nettoyage. Même liste côté serveur (`schedules_api.CLEAN_SERVICES`,
+ * vue réduite envoyée aux non-administrateurs).
+ */
+export const CLEAN_SERVICES = new Set([
+  "vacuum.start",
+  "dreame_control.vacuum_clean_segment",
+  "dreame_control.vacuum_clean_zone",
+  "dreame_control.vacuum_clean_spot",
+  "dreame_control.vacuum_start_shortcut",
+  "dreame_vacuum.vacuum_clean_segment",
+  "dreame_vacuum.vacuum_clean_zone",
+  "dreame_vacuum.vacuum_clean_spot",
+  "dreame_vacuum.vacuum_start_shortcut",
+]);
+
+/** Actions actives, celles des blocs (séquence, choix, si/sinon, en parallèle) comprises. */
+const actionsOf = (node: unknown): any[] =>
+  asList(node).flatMap((a) =>
+    a && typeof a === "object" && a.enabled !== false
+      ? [
+          a,
+          ...actionsOf(a.sequence),
+          ...actionsOf(a.then),
+          ...actionsOf(a.else),
+          ...actionsOf(a.default),
+          ...actionsOf(a.parallel),
+          ...asList(a.choose).flatMap((c) => actionsOf(c?.sequence)),
+        ]
+      : [],
+  );
+
+/** L'automatisation lance-t-elle un nettoyage ? (Sinon : rappel, notification… pas dans l'Agenda.) */
+export const cleansOf = (config: Record<string, any>): boolean =>
+  actionsOf(config.actions ?? config.action).some((a) => CLEAN_SERVICES.has(a.action ?? a.service));
+
+/** Conditions actives qui doivent toutes être vraies : liste du haut et blocs « et » (deux écritures). */
+const requiredConditions = (node: unknown): any[] =>
+  asList(node).flatMap((c) => {
+    if (!c || typeof c !== "object" || c.enabled === false) return [];
+    if (c.condition === "and") return requiredConditions(c.conditions);
+    if (Array.isArray(c.and)) return requiredConditions(c.and);
+    return [c];
+  });
+
+/** L'heure `clock` est-elle dans la plage d'une condition horaire (début compris, fin exclue) ? */
+const inWindow = (clock: string, after?: string, before?: string): boolean => {
+  if (after && before) return after <= before ? clock >= after && clock < before : clock >= after || clock < before;
+  if (after) return clock >= after;
+  if (before) return clock < before;
+  return true;
+};
+
+/**
+ * Prochain départ d'une automatisation quelconque (personnalisée dans Home Assistant) qui lance
+ * un nettoyage, d'après ses déclencheurs à heure fixe, limités par les conditions horaires
+ * obligatoires (jours, plage écrite en clair). Les autres conditions (présence, volet…) ne se
+ * prévoient pas : c'est le prochain départ prévu, comme pour une programmation simple.
+ * `undefined` sans heure fixe ou sans nettoyage.
+ */
+export const nextFromConfig = (config: Record<string, any>, from = new Date(), timeZone?: string): Date | undefined => {
+  if (!cleansOf(config)) return undefined;
+  const windows = requiredConditions(config.conditions ?? config.condition)
+    .filter((c) => c.condition === "time")
+    .map((c) => ({ days: weekdaysOf(c.weekday), after: clockOf(c.after), before: clockOf(c.before) }));
+  let next: Date | undefined;
+  for (const t of asList(config.triggers ?? config.trigger)) {
+    if (!t || t.enabled === false || (t.trigger ?? t.platform) !== "time") continue;
+    const clocks = asList(t.at)
+      .map(clockOf)
+      .filter((c): c is string => !!c && windows.every((w) => inWindow(c, w.after, w.before)));
+    if (!clocks.length) continue;
+    const days = windows.reduce((acc, w) => acc.filter((d) => w.days.includes(d)), weekdaysOf(t.weekday));
+    const at = nextAt(
+      clocks.map((c) => c.slice(0, 5)),
+      days,
+      from,
+      timeZone,
+    );
+    if (at && (!next || at < next)) next = at;
+  }
+  return next;
+};
+
+/** Étage exigé par la condition de carte de Dreame Control (« dc:map »), s'il y en a une. */
+export const mapOfConfig = (config: Record<string, any>): number | undefined => {
+  const cond = requiredConditions(config.conditions ?? config.condition).find((c) => c.alias === "dc:map");
+  return cond ? mapOfTemplate(cond.value_template) : undefined;
+};
+
+/** Étage comparé dans le modèle de la condition de carte (`… | int(-1) == 3`). */
+function mapOfTemplate(template: unknown): number | undefined {
+  const match = /==\s*(\d+)/.exec(String(template ?? ""));
+  return match ? Number(match[1]) : undefined;
+}
 
 /**
  * Prochaine exécution d'une programmation simple, `undefined` si aucune.

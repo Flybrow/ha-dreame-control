@@ -14,7 +14,7 @@
 - **Fix — audit**:
   - Map editor: a room merge or a carpet change retried "without backup" after the robot switched floors went to the other floor; it now stays on the floor it was made on.
   - A hidden room can be shown again: a "Hidden rooms" list in Map & zones › Rooms.
-  - The Agenda's "Next cleaning" also counts the robot schedules.
+  - The Agenda's "Next cleaning" also counts the robot schedules, and the automations changed in Home Assistant (from their set time): it showed "None" for them.
   - "Go here" and "Clean around" ask before replacing the current cleaning, like the long-press menu; "Start" can no longer be sent twice by a double click.
   - Zone history: "Restore" asks for confirmation and only lists the versions of the floor shown.
   - Robot schedules: the list is read again from the robot before each change (except within 30 s of the previous one, which it already includes), so a schedule deleted in the Dreame app no longer comes back.

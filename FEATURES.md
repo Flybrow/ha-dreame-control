@@ -82,8 +82,8 @@ Set up in the visual editor:
 ### Status cards
 - **Robot** seen from above, surrounded by a **battery ring** that spins while
   cleaning and pulses while charging; state and battery.
-- **Agenda**: next scheduled cleaning (Home Assistant and robot schedules) and
-  last cleaning.
+- **Agenda**: next scheduled cleaning (Home Assistant schedules, even changed in
+  HA, from their set time, and robot schedules) and last cleaning.
 - **Care**: "all good", or the current alerts (robot error, consumables
   below the chosen threshold, station: clean water tank empty or missing,
   dirty water tank full, dust bag to check, detergent low).

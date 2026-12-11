@@ -85,8 +85,9 @@ Configurable dans l'éditeur visuel :
 ### Cartes d'état
 - **Robot** vu de dessus, entouré d'un **anneau de batterie** qui tourne pendant
   le nettoyage et pulse pendant la charge ; état et batterie.
-- **Agenda** : prochain nettoyage programmé (programmations de Home Assistant
-  et du robot) et dernier nettoyage.
+- **Agenda** : prochain nettoyage programmé (programmations de Home Assistant,
+  même modifiées dans HA, d'après leur heure fixe, et du robot) et dernier
+  nettoyage.
 - **Entretien** : « tout va bien », ou les alertes en cours (erreur du robot,
   consommables sous le seuil choisi, station : réservoir d'eau vide ou absent,
   réservoir d'eau sale plein, sac à vérifier, détergent bas).

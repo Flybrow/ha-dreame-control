@@ -66,6 +66,9 @@ async def test_non_admin_reads_only_the_robot_schedules(hass, hass_ws_client, ha
     # Automatisation liée au robot mais pas une programmation Dreame Control : pas de détail
     # (HA réserve la configuration des automatisations aux administrateurs).
     assert automations["automation.par_appareil"]["config"] is None
+    # Elle nettoie, mais sans heure fixe : vue d'agenda sans déclencheur, et sans sa cible.
+    assert automations["automation.par_appareil"]["agenda"] == {"triggers": [], "conditions": [], "actions": [{"action": "vacuum.start"}]}
+    assert "agenda" not in automations["automation.matin"]
 
 
 async def test_unknown_robot(hass, hass_ws_client):
@@ -112,3 +115,43 @@ def test_only_pure_dreame_control_schedules_are_detailed():
     away = {"id": "dc:away", "trigger": "template", "value_template": entities_away}
     assert is_schedule({**more, "triggers": [away]})
     assert not is_schedule({**more, "triggers": [{**away, "value_template": "{{ states('input_text.secret') == 'x' }}"}]})
+
+
+def test_agenda_view_of_a_custom_schedule():
+    """Programmation complétée dans HA (configuration réelle) : seules ses heures, ses jours, ses
+    plages horaires en clair et son étage sont gardés ; aucune entité, cible ou donnée."""
+    raw = {
+        "id": "dreame_control_mxcazdzr",
+        "alias": "Nettoyage quotidien",
+        "triggers": [
+            {"trigger": "time", "at": "10:00:00", "weekday": ["mon", "tue", "wed", "thu", "fri"]},
+            {"trigger": "time", "at": "input_datetime.reveil"},
+            {"trigger": "state", "entity_id": "person.moi"},
+        ],
+        "conditions": [
+            {"alias": "dc:map", "condition": "template", "value_template": "{{ state_attr('vacuum.dreamebot_d10_plus', 'selected_map_id') | int(-1) == 3 }}"},
+            {"condition": "cover.shutter_is_open", "target": {"entity_id": "cover.chambre_parental"}, "options": {"for": "00:00:00"}},
+            {"condition": "and", "conditions": [{"condition": "time", "after": "input_datetime.debut", "before": "12:00", "weekday": "mon"}]},
+            {"condition": "time", "weekday": "tue", "enabled": False},
+        ],
+        "actions": [
+            {"alias": "dc:suction", "action": "select.select_option", "target": {"entity_id": "select.dreame_d10_plus_suction_level"}, "data": {"option": "turbo"}},
+            {"choose": [{"conditions": [], "sequence": [{"action": "dreame_control.vacuum_clean_segment", "data": {"segments": [1, 2]}}]}]},
+            {"action": "notify.mobile_app_pixel", "data": {"message": "secret"}},
+        ],
+    }
+    assert schedules_api.agenda_view(raw) == {
+        "triggers": [{"trigger": "time", "at": ["10:00:00"], "weekday": ["mon", "tue", "wed", "thu", "fri"]}],
+        "conditions": [
+            {"alias": "dc:map", "condition": "template", "value_template": "== 3"},
+            {"condition": "time", "weekday": ["mon"], "before": "12:00"},
+        ],
+        "actions": [{"action": "dreame_control.vacuum_clean_segment"}],
+    }
+
+
+def test_agenda_view_needs_a_cleaning():
+    reminder = {"triggers": [{"trigger": "time", "at": "20:00"}], "actions": [{"action": "notify.notify", "data": {"message": "x"}}]}
+    assert schedules_api.agenda_view(reminder) is None
+    disabled = {"triggers": [{"trigger": "time", "at": "20:00"}], "actions": [{"action": "vacuum.start", "enabled": False}]}
+    assert schedules_api.agenda_view(disabled) is None
