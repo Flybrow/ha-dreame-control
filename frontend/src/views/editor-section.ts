@@ -44,7 +44,7 @@ import "./maps-panel";
 import { formatDateTime } from "./format";
 import { completeOrder, orderApplied, orderMap, togglePick } from "./order-rules";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
-import { type Message, renderChoice, renderFoldBody, renderFoldHeader, renderMessage, renderRoomButtons, renderSwitch } from "./widgets";
+import { renderChoice, renderFoldBody, renderFoldHeader, renderMessage, renderRoomButtons, renderSwitch } from "./widgets";
 import type { StringKey } from "../i18n";
 import { sectionStyles } from "./styles";
 import { FURNITURE_TYPES } from "../map/furniture-types";
@@ -90,8 +90,6 @@ export class DcEditorSection extends SectionBase {
   @query("dc-background-editor") private _background?: DcBackgroundEditor;
   @state() private _shapes: Shape[] = [];
   @state() private _dirty = false;
-  @state() private _busy = false;
-  @state() private _message?: Message;
   @state() private _history?: Snapshot[];
   @state() private _rooms: ReadonlySet<number> = EMPTY_SELECTION;
   @state() private _roomAction: RoomAction;
@@ -301,21 +299,6 @@ export class DcEditorSection extends SectionBase {
     this._message = undefined;
   }
 
-  private async _run(action: () => Promise<unknown>, success: string): Promise<boolean> {
-    this._busy = true;
-    this._message = undefined;
-    try {
-      await action();
-      this._message = { text: success };
-      return true;
-    } catch (err) {
-      this._message = { text: this.t("error_prefix", { error: errorText(err, this.hass) }), error: true };
-      return false;
-    } finally {
-      this._busy = false;
-    }
-  }
-
   private async _save(): Promise<void> {
     if (!this.hass || !this.device) return;
     if (this.model && this._mapId !== this.model.floorId) {
@@ -383,7 +366,7 @@ export class DcEditorSection extends SectionBase {
       return;
     }
     if (!this.hass || !this.device) return;
-    const ok = await this._run(async () => {
+    const ok = await this._act(async () => {
       this._history = await listHistory(this.hass!, this.device!.entry_id);
     }, "");
     if (ok) this._message = undefined;
@@ -395,7 +378,7 @@ export class DcEditorSection extends SectionBase {
     if (!confirm(this.t(this._dirty ? "restore_discard_confirm" : "restore_zones_confirm"))) return;
     const mapId = this._mapId;
     let confirmed = true;
-    const ok = await this._run(async () => {
+    const ok = await this._act(async () => {
       confirmed = (await restoreSnapshot(this.hass!, this.device!.entry_id, snapshot.id))?.confirmed !== false;
     }, this.t("restored"));
     // Autre étage affiché pendant l'attente : ces zones ne sont pas les siennes.
@@ -442,7 +425,7 @@ export class DcEditorSection extends SectionBase {
     // Étage fixé maintenant : la carte peut changer pendant l'attente de la sauvegarde.
     const mapId = this._mapId;
     let confirmed = true;
-    const ok = await this._run(async () => {
+    const ok = await this._act(async () => {
       let res;
       try {
         res = await editRooms(this.hass!, this.device!.entry_id, edit!, false, mapId);
@@ -572,7 +555,7 @@ export class DcEditorSection extends SectionBase {
   /** Réglage de pièce ou de tapis par le serveur (verrou, robot joignable, étage affiché vérifié). */
   private async _settingCall(setting: RoomSetting): Promise<boolean> {
     if (!this.hass || !this.device) return false;
-    return this._run(() => saveRoomSetting(this.hass!, this.device!.entry_id, setting, this.model?.floorId), this.t("room_sent"));
+    return this._act(() => saveRoomSetting(this.hass!, this.device!.entry_id, setting, this.model?.floorId), this.t("room_sent"));
   }
 
   /** Envoi d'un réglage de pièce : refusé, la valeur gardée en attente est abandonnée

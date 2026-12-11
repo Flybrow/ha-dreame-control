@@ -41,7 +41,7 @@ import { serverTimeZoneHint, weekdayNames } from "./format";
 import { presenceCandidates, presentNow } from "./presence-rules";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
 import { sectionStyles } from "./styles";
-import { type Message, renderChoice, renderDayPicker, renderFoldBody, renderFoldHeader, renderMessage, renderRepeats, renderRoomButtons, renderSwitch } from "./widgets";
+import { renderChoice, renderDayPicker, renderFoldBody, renderFoldHeader, renderMessage, renderRepeats, renderRoomButtons, renderSwitch } from "./widgets";
 import { SCHEDULE_SELECTS, SCHEDULE_SWITCHES } from "./clean-settings";
 import { entityLabel } from "./entity-controls";
 import type { HassEntity } from "../ha-types";
@@ -133,8 +133,6 @@ export class DcSchedulesSection extends SectionBase {
     }
     this._mapId = mapId;
   }
-  @state() private _message?: Message;
-  @state() private _busy = false;
   /** Le brouillon ouvert a été modifié (avertissement avant de changer d'onglet). */
   private _changed = false;
 
@@ -398,21 +396,6 @@ export class DcSchedulesSection extends SectionBase {
     const shift = this._zones.length * 300;
     this._zones = [...this._zones, rectAround(x + shift, y - shift, DEFAULT_ZONE_SIZE, "zone")];
     this._changed = true;
-  }
-
-  private async _act(action: () => Promise<unknown>, success?: string): Promise<boolean> {
-    this._busy = true;
-    this._message = undefined;
-    try {
-      await action();
-      if (success) this._message = { text: success };
-      return true;
-    } catch (err) {
-      this._message = { text: this.t("error_prefix", { error: errorText(err, this.hass) }), error: true };
-      return false;
-    } finally {
-      this._busy = false;
-    }
   }
 
   /** @param openInEditor puis ouvrir l'automatisation dans l'éditeur de HA (« Plus de … »). */

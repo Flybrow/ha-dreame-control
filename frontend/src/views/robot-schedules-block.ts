@@ -6,7 +6,7 @@
 
 import { css, html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
-import { errorText, isAdmin } from "../api";
+import { isAdmin } from "../api";
 import { icon, mdiDelete, mdiFan, mdiPencil, mdiPlus, mdiWater } from "../icons";
 import type { MapTapDetail } from "../map/map-view";
 import {
@@ -27,7 +27,7 @@ import {
 import { DEFAULT_MAP_STATE, EMPTY_SELECTION, SectionBase, type MapState } from "./section";
 import { sectionStyles } from "./styles";
 import { entityLabel, isUsable } from "./entity-controls";
-import { type Message, renderChoice, renderDayPicker, renderFoldBody, renderFoldHeader, renderMessage, renderRoomButtons, renderSwitch } from "./widgets";
+import { renderChoice, renderDayPicker, renderFoldBody, renderFoldHeader, renderMessage, renderRoomButtons, renderSwitch } from "./widgets";
 import { weekdayNames } from "./format";
 
 type Mode = "all" | "rooms";
@@ -37,8 +37,6 @@ export class DcRobotSchedules extends SectionBase {
   @state() private _draft?: RobotTask;
   @state() private _mode: Mode = "all";
   @state() private _rooms: ReadonlySet<number> = EMPTY_SELECTION;
-  @state() private _busy = false;
-  @state() private _message?: Message;
   private _changed = false;
   /** Effets attendus des dernières actions, le temps que le robot les reflète. */
   private _pending = new Map<number, Pending>();
@@ -134,21 +132,6 @@ export class DcRobotSchedules extends SectionBase {
     if (!this._draft) return;
     this._draft = { ...this._draft, ...patch };
     this._changed = true;
-  }
-
-  private async _act(action: () => Promise<unknown>, success?: string): Promise<boolean> {
-    this._busy = true;
-    this._message = undefined;
-    try {
-      await action();
-      if (success) this._message = { text: success };
-      return true;
-    } catch (err) {
-      this._message = { text: this.t("error_prefix", { error: errorText(err, this.hass) }), error: true };
-      return false;
-    } finally {
-      this._busy = false;
-    }
   }
 
   private async _save(): Promise<void> {
