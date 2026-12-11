@@ -68,8 +68,11 @@ export const editableName = (s: SimpleSchedule, robotNames: string | readonly st
   ([] as string[]).concat(robotNames).some((n) => s.name === defaultScheduleName(n, s.time)) ? "" : s.name;
 
 /** Programmations (pièces ou zones) liées à un étage : elles ne partiront plus s'il est supprimé. */
-export const schedulesOnFloor = <A extends { simple?: SimpleSchedule }>(items: readonly A[], floorId: number): A[] =>
-  items.filter((a) => a.simple && usesMap(a.simple) && a.simple.mapId === floorId);
+export const schedulesOnFloor = <A extends { simple?: SimpleSchedule; editable?: EditableSchedule }>(items: readonly A[], floorId: number): A[] =>
+  items.filter((a) => {
+    const s = a.simple ?? a.editable?.schedule;
+    return !!s && usesMap(s) && s.mapId === floorId;
+  });
 
 /** Identifiants des étages du robot (attribut `maps` de l'aspirateur). */
 export const knownFloorsOf = (vacuum?: { attributes: Record<string, unknown> }): number[] =>
@@ -128,6 +131,21 @@ export const allRoomsPasses = (s: Pick<SimpleSchedule, "mode" | "repeats">): boo
 /** Pièces ou zones d'un étage précis : la programmation ne part que sur cette carte. */
 export const usesMap = (s: Pick<SimpleSchedule, "mode" | "repeats">): boolean => s.mode !== "all" || allRoomsPasses(s);
 
+/**
+ * Déclencheurs et conditions ajoutés dans l'éditeur de Home Assistant à une programmation du
+ * Planning (sans repère « dc: ») : affichés en clair et conservés tels quels à l'enregistrement.
+ */
+export interface ForeignParts {
+  triggers: Record<string, any>[];
+  conditions: Record<string, any>[];
+}
+
+/** Programmation du Planning complétée dans HA : ses bases restent modifiables ici. */
+export interface EditableSchedule {
+  schedule: SimpleSchedule;
+  foreign: ForeignParts;
+}
+
 export interface RobotAutomation {
   entityId: string;
   id?: string;
@@ -140,6 +158,8 @@ export interface RobotAutomation {
   agenda?: Record<string, any>;
   /** Défini si l'automatisation suit le modèle de l'éditeur simple. */
   simple?: SimpleSchedule;
+  /** Sinon, défini si seuls des déclencheurs ou conditions y ont été ajoutés dans HA. */
+  editable?: EditableSchedule;
 }
 
 export const newSchedule = (): SimpleSchedule => ({
@@ -332,7 +352,10 @@ export const mergeConfig = (
   if (!original) return built;
   const byAlias = (list: any[] | undefined) => new Map((list ?? []).filter((x) => x?.alias).map((x) => [x.alias as string, x]));
   const oldTriggers: any[] = objectList(original.triggers ?? original.trigger) ?? [];
-  const oldTime = oldTriggers.find((t) => !isExtraTriggerId(t?.id));
+  // Heure : le premier déclencheur horaire sans repère (comme à la relecture) ; les autres
+  // déclencheurs sans repère ont été ajoutés dans HA et sont gardés tels quels (plus bas).
+  const oldTime = oldTriggers.find((t) => !isExtraTriggerId(t?.id) && (t?.trigger ?? t?.platform) === "time");
+  const foreign = foreignOf(original, oldTime);
   const triggers = built.triggers.map((b: any) => {
     // Déclencheurs ajoutés : entièrement régénérés (leur « désactivé » est relu avec eux).
     if (b.id) return b;
@@ -391,7 +414,13 @@ export const mergeConfig = (
     }
   });
 
-  const out: Record<string, any> = { ...original, alias: built.alias, triggers, conditions, actions };
+  const out: Record<string, any> = {
+    ...original,
+    alias: built.alias,
+    triggers: [...triggers, ...foreign.triggers],
+    conditions: [...conditions, ...foreign.conditions],
+    actions,
+  };
   delete out.trigger;
   delete out.condition;
   delete out.action;
@@ -410,7 +439,49 @@ const objectList = (value: unknown): Record<string, any>[] | undefined => {
 const isNumberList = (value: unknown, length?: number): value is number[] =>
   Array.isArray(value) && (length === undefined || value.length === length) && value.every((n) => typeof n === "number" && Number.isFinite(n));
 
-export const parseConfig = (config: Record<string, any>): SimpleSchedule | undefined => {
+/**
+ * Ajouts faits dans HA : déclencheurs sans repère « dc: » autres que celui de l'heure, conditions
+ * sans repère « dc: ». `time` : le déclencheur de l'heure (déjà repris par l'éditeur).
+ */
+const foreignOf = (config: Record<string, any>, time?: Record<string, any>): ForeignParts => ({
+  triggers: (objectList(config.triggers ?? config.trigger) ?? []).filter((t) => t !== time && !isExtraTriggerId(t.id)),
+  conditions: (objectList(config.conditions ?? config.condition) ?? []).filter((c) => !(typeof c.alias === "string" && c.alias.startsWith("dc:"))),
+});
+
+/**
+ * Programmation du Planning à laquelle seuls des déclencheurs ou conditions ont été ajoutés
+ * dans HA : ses bases sont relues (et restent modifiables), les ajouts sont gardés tels quels.
+ * `undefined` si elle suit exactement le modèle (voir `parseConfig`) ou si autre chose a changé
+ * (actions, repères « dc: » modifiés…).
+ */
+export const parseEditable = (config: Record<string, any>): EditableSchedule | undefined => {
+  if (parseConfig(config)) return undefined;
+  const foreign: ForeignParts = { triggers: [], conditions: [] };
+  const schedule = parseWith(config, foreign);
+  if (!schedule || !(foreign.triggers.length || foreign.conditions.length)) return undefined;
+  // Ajouts qui changeraient le sens de ce que réécrit l'éditeur : personnalisée.
+  // - Un repère « dc: » imbriqué (dans un « ou », un « non »…) : l'éditeur ne le relit pas
+  //   et en réécrirait un au premier niveau (« étage 3 OU X » deviendrait « étage 3 »).
+  // - Une autre heure : laquelle est celle du Planning serait ambiguë, et ses jours (ou
+  //   l'heure coupée ici) changeraient ce que fait l'autre.
+  if ([...foreign.triggers, ...foreign.conditions].some(hasMarker)) return undefined;
+  if (foreign.triggers.some((t) => (t.trigger ?? t.platform) === "time")) return undefined;
+  return { schedule, foreign };
+};
+
+/** Un repère « dc: » (alias ou identifiant) à n'importe quelle profondeur. */
+const hasMarker = (node: unknown): boolean => {
+  if (Array.isArray(node)) return node.some(hasMarker);
+  if (!node || typeof node !== "object") return false;
+  return Object.entries(node).some(
+    ([key, value]) => ((key === "alias" || key === "id") && typeof value === "string" && value.startsWith("dc:")) || hasMarker(value),
+  );
+};
+
+export const parseConfig = (config: Record<string, any>): SimpleSchedule | undefined => parseWith(config);
+
+/** Relecture ; `foreign` fourni : les ajouts faits dans HA y sont rangés au lieu de tout refuser. */
+const parseWith = (config: Record<string, any>, foreign?: ForeignParts): SimpleSchedule | undefined => {
   if (!config || typeof config !== "object") return undefined;
   // Tout ce qui n'a pas la forme exacte de l'éditeur simple est « avancé » : jamais réécrit.
   const triggers = objectList(config.triggers ?? config.trigger);
@@ -443,6 +514,12 @@ export const parseConfig = (config: Record<string, any>): SimpleSchedule | undef
       if (ids.has(tr.id)) return undefined;
       ids.add(tr.id);
     }
+    // Ajouté dans HA (sans repère) : gardé tel quel en mode tolérant.
+    const isOurs = isExtraTriggerId(tr.id) || ((tr.trigger ?? tr.platform) === "time" && !timeTrigger);
+    if (foreign && !isOurs) {
+      foreign.triggers.push(tr);
+      continue;
+    }
     if (!isExtraTriggerId(tr.id) && (tr.trigger ?? tr.platform) === "time") {
       const at: unknown[] = Array.isArray(tr.at) ? tr.at : [tr.at];
       if (timeTrigger || !at.length || !at.every((t) => typeof t === "string" && /^\d{2}:\d{2}(:\d{2})?$/.test(t))) return undefined;
@@ -466,6 +543,10 @@ export const parseConfig = (config: Record<string, any>): SimpleSchedule | undef
   let daysCondition = false;
 
   for (const c of conditions) {
+    if (foreign && !(typeof c.alias === "string" && c.alias.startsWith("dc:"))) {
+      foreign.conditions.push(c);
+      continue;
+    }
     if (c.alias === "dc:away") {
       s.presence = "skip";
       s.presenceEntities = entitiesOfCondition(c);
@@ -579,7 +660,7 @@ export const timeoutHours = (timeout: unknown): number | undefined => {
 };
 
 const sortAutomations = (list: RobotAutomation[]) =>
-  list.sort((a, b) => sortTime(a.simple).localeCompare(sortTime(b.simple)) || a.name.localeCompare(b.name));
+  list.sort((a, b) => sortTime(a.simple ?? a.editable?.schedule).localeCompare(sortTime(b.simple ?? b.editable?.schedule)) || a.name.localeCompare(b.name));
 
 /** Heure de tri : la première heure fixe ; sans heure (autres déclencheurs) après les autres. */
 const sortTime = (s?: SimpleSchedule) => (s?.timeEnabled ? [s.time, ...s.extraTimes].sort()[0] : "99");
@@ -636,6 +717,8 @@ export const listRobotAutomations = async (hass: HomeAssistant, device: DeviceIn
       // Sans id (automatisation YAML), ou absente du fichier de l'éditeur (paquet YAML avec id) :
       // l'éditeur simple créerait un doublon dans automations.yaml. Modifiable dans HA seulement.
       simple: config?.id && fromFile ? parseConfig(config) : undefined,
+      // Complétée dans HA (déclencheurs ou conditions ajoutés) : bases modifiables, ajouts gardés.
+      editable: config?.id && fromFile ? parseEditable(config) : undefined,
     };
   });
   return sortAutomations(result);

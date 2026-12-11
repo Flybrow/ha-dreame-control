@@ -27,7 +27,7 @@ import {
 import { DEFAULT_MAP_STATE, EMPTY_SELECTION, SectionBase, type MapState } from "./section";
 import { sectionStyles } from "./styles";
 import { entityLabel, isUsable } from "./entity-controls";
-import { renderChoice, renderFoldHeader, renderRoomButtons, renderSwitch } from "./widgets";
+import { renderChoice, renderFoldBody, renderFoldHeader, renderRoomButtons, renderSwitch } from "./widgets";
 
 type Mode = "all" | "rooms";
 
@@ -231,7 +231,7 @@ export class DcRobotSchedules extends SectionBase {
     const open = this._listOpen;
     return html`
       ${renderFoldHeader(this.t("robot_schedules"), tasks.length, this.t("robot_schedules_desc"), open, "dc-robot-schedules-list", () => (this._listOpen = !open))}
-      <div id="dc-robot-schedules-list" class="fold-body" ?hidden=${!open}>${open ? this._renderTasks(tasks, admin) : nothing}</div>
+      ${renderFoldBody(open, "dc-robot-schedules-list", this._renderTasks(tasks, admin))}
     `;
   }
 

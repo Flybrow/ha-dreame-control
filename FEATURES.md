@@ -164,12 +164,18 @@ If a cleaning is running, these actions ask to confirm that they replace it.
 
 ## 5. Map & zones tab
 
+Two collapsible sections, one open at a time, each with a short explanation:
+**Zone management** (open on arrival, on no-go zones), what you draw on the map
+then save; **Map management** (rooms, maps, background image to save; the
+other actions apply right away). Each section reopens its last tool; when both
+are collapsed, the map shows what the robot has, with nothing editable.
+
 ### Zone editor
 - **No-go zones**, **no-mop zones** and **virtual walls**: add, move, resize,
   delete.
 - **Carpets** and **thresholds** (supported models).
-- **Furniture** (beds, sofas, tables, toilet, food bowl, fridge, washing
-  machine, wardrobe…) and **curtains** (experimental, asks for confirmation).
+- **Cleaning zone** (the furniture tool: beds, sofas, tables, toilet, food
+  bowl, fridge, washing machine, wardrobe…) and **curtains** (experimental, asks for confirmation).
   **Robot that does not handle furniture**: it is kept in Home Assistant, shown
   on the map on all your screens and usable to create a cleaning zone; the
   robot does not know about it.
@@ -234,10 +240,12 @@ Home Assistant), with their triggers and conditions in plain words ("when Alarm
 changes to Armed away", "if Battery > 30"…).
 
 - **Time** and **days** (or every day), optional name.
-- **More triggers** and **More conditions**: save the schedule with what was
-  entered, then open its editor in Home Assistant, where all of HA's triggers
-  and conditions are available. What you add there makes it "custom": it is then
-  edited in Home Assistant (the Schedules tab lists and summarises it).
+- **More settings**: saves the schedule with what was entered, then opens its
+  editor in Home Assistant (all its triggers, conditions and actions).
+  **Triggers and conditions added in HA** stay shown in the Schedules tab
+  ("Added in HA: …") and are kept as they are: the schedule is still edited here
+  (time, days, rooms, settings…). Other changes made in HA (actions…) make it
+  "custom", to edit in Home Assistant.
 - The triggers and conditions a Schedules-tab schedule already has stay
   editable here: other times, **when everyone leaves**, **when an entity
   changes state**, **entity state**, **numeric value**, **time range**,

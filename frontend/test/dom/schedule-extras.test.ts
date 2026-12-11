@@ -6,6 +6,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { HomeAssistant } from "../../src/ha-types";
 import { loadLanguage } from "../../src/i18n";
 import { newCondition, newTrigger } from "../../src/views/schedule-rules";
+import { parseEditable, presencePatch } from "../../src/views/automations";
 
 interface Section extends HTMLElement {
   hass: unknown;
@@ -69,7 +70,7 @@ describe("éditeur : déclencheurs et conditions", () => {
   };
   const moreButton = (el: Section, text: string) => $$(el, "button").find((b) => b.textContent!.trim() === text) as HTMLButtonElement | undefined;
 
-  it("création : les bases seulement ; « Plus de déclencheurs / conditions » enregistrent puis ouvrent l'éditeur de HA", async () => {
+  it("création : les bases seulement ; « Plus de réglages » enregistre puis ouvre l'éditeur de HA", async () => {
     const el = await editWith();
     expect($$(el, ".extra")).toHaveLength(0);
     expect(el.shadowRoot.querySelector("details.add-menu")).toBeNull();
@@ -87,14 +88,14 @@ describe("éditeur : déclencheurs et conditions", () => {
       if (msg.type === "config/entity_registry/get") return { entity_id: "automation.nouvelle", platform: "automation", unique_id: "x", labels: ["l"], categories: { automation: "c" } };
       return { automation: [] };
     });
-    moreButton(el, "Plus de déclencheurs")!.click();
+    moreButton(el, "Plus de réglages")!.click();
     await vi.waitFor(() => expect(pushState).toHaveBeenCalled());
     const [method, path, config] = callApi.mock.calls[0] as unknown as [string, string, { id: string; triggers: unknown[] }];
     expect(method).toBe("POST");
     expect(path).toBe(`config/automation/config/${config.id}`);
     expect(config.triggers).toEqual([{ trigger: "time", at: "10:00:00", weekday: ["mon", "tue", "wed", "thu", "fri"] }]);
     expect(pushState.mock.calls[0][2]).toBe(`/config/automation/edit/${config.id}`);
-    expect(moreButton(el, "Plus de conditions")).toBeUndefined(); // éditeur fermé
+    expect(moreButton(el, "Plus de réglages")).toBeUndefined(); // éditeur fermé
   });
 
   it("« Plus de … » : rangement refusé par HA, message gardé à l'écran plutôt que de partir", async () => {
@@ -106,7 +107,7 @@ describe("éditeur : déclencheurs et conditions", () => {
       if (msg.type === "config/label_registry/list") throw new Error("étiquettes indisponibles");
       return { automation: [] };
     });
-    moreButton(el, "Plus de conditions")!.click();
+    moreButton(el, "Plus de réglages")!.click();
     await vi.waitFor(async () => {
       await el.updateComplete;
       expect(el.shadowRoot.textContent).toContain("étiquettes indisponibles");
@@ -116,8 +117,7 @@ describe("éditeur : déclencheurs et conditions", () => {
 
   it("« Plus de … » indisponible tant que la programmation n'est pas enregistrable", async () => {
     const el = await editWith({ days: [] });
-    expect(moreButton(el, "Plus de déclencheurs")!.disabled).toBe(true);
-    expect(moreButton(el, "Plus de conditions")!.disabled).toBe(true);
+    expect(moreButton(el, "Plus de réglages")!.disabled).toBe(true);
     expect(saveButton(el).disabled).toBe(true);
   });
 
@@ -205,10 +205,72 @@ describe("éditeur : déclencheurs et conditions", () => {
     // Section repliée à l'ouverture : nombre dans le titre, dépliée par lui.
     const fold = el.shadowRoot.querySelector<HTMLButtonElement>("button.fold")!;
     expect(fold.textContent!.trim()).toBe("Programmations Home Assistant (1)");
-    expect($$(el, ".item")).toHaveLength(0);
+    expect(el.shadowRoot.querySelector(".fold-body")!.hasAttribute("inert")).toBe(true);
     fold.click();
     await el.updateComplete;
     expect($$(el, ".item .sub")[0].textContent).toBe("Personnalisée · Déclencheurs : quand Alarme passe à armed_away · Conditions : si Batterie > 30");
+  });
+
+  it("programmation complétée dans HA : modifiable ici, l'ajout affiché et conservé à l'enregistrement", async () => {
+    const shutter = { condition: "cover.shutter_is_open", target: { entity_id: "cover.chambre" } };
+    const config = {
+      id: "dreame_control_q",
+      alias: "Nettoyage quotidien",
+      triggers: [{ trigger: "time", at: "10:00:00", weekday: ["mon", "tue", "wed", "thu", "fri"] }],
+      conditions: [shutter],
+      actions: [{ alias: "dc:clean", action: "vacuum.start", target: { entity_id: "vacuum.robot" } }],
+    };
+    const el = await setup();
+    await vi.waitFor(() => expect(el._items).toBeDefined());
+    el._items = [{ entityId: "automation.q", id: "dreame_control_q", name: "Nettoyage quotidien", enabled: true, config, editable: parseEditable(config) }];
+    await el.updateComplete;
+    el.shadowRoot.querySelector<HTMLButtonElement>("button.fold")!.click();
+    await el.updateComplete;
+    expect($$(el, ".item .sub")[0].textContent).toContain("Ajouté dans HA : Conditions : ");
+    // Crayon (éditeur du Planning), plus le lien vers HA.
+    const pencil = $$(el, ".item button").find((b) => b.getAttribute("title") === "Modifier") as HTMLButtonElement;
+    pencil.click();
+    await el.updateComplete;
+    expect($$(el, ".hint.foreign").map((h) => h.textContent)).toEqual([expect.stringMatching(/^Ajouté dans HA : /)]);
+    const hass = el.hass as { callApi?: unknown };
+    const callApi = vi.fn(async () => ({}));
+    hass.callApi = callApi;
+    saveButton(el).click();
+    await vi.waitFor(() => expect(callApi).toHaveBeenCalled());
+    const saved = (callApi.mock.calls[0] as unknown as [string, string, { conditions: unknown[]; triggers: unknown[] }])[2];
+    // L'ajout HA une seule fois, l'heure une seule fois.
+    expect(saved.conditions.filter((c) => JSON.stringify(c) === JSON.stringify(shutter))).toHaveLength(1);
+    expect(saved.triggers).toHaveLength(1);
+  });
+
+  it("programmation complétée dont la présence a été modifiée dans HA : la règle modifiée revient si on la rechoisit", async () => {
+    const away = { alias: "dc:away", condition: "template", value_template: "{{ is_state('input_boolean.absent', 'on') }}" };
+    const config = {
+      id: "dreame_control_p",
+      alias: "Absence",
+      triggers: [{ trigger: "time", at: "10:00:00" }],
+      conditions: [away, { condition: "cover.shutter_is_open", target: { entity_id: "cover.chambre" } }],
+      actions: [{ alias: "dc:clean", action: "vacuum.start", target: { entity_id: "vacuum.robot" } }],
+    };
+    const editable = parseEditable(config)!;
+    expect(editable.schedule).toMatchObject({ presence: "skip", presenceEntities: null });
+    const el = await setup();
+    await vi.waitFor(() => expect(el._items).toBeDefined());
+    el._items = [{ entityId: "automation.p", id: "dreame_control_p", name: "Absence", enabled: true, config, editable }];
+    el._edit(el._items[0]);
+    await el.updateComplete;
+    const patchPresence = (presence: string) => {
+      const draft = (el as unknown as { _draft: { schedule: Record<string, unknown>; source?: { editable?: { schedule: unknown } } } })._draft;
+      return presencePatch(draft.schedule as never, presence as never, draft.source?.editable?.schedule as never);
+    };
+    // Rechoisir « annuler si quelqu'un est là » après l'avoir quittée : la règle modifiée dans HA revient.
+    (el as unknown as { _patch(p: object): void })._patch({ presence: "any", presenceEntities: [] });
+    expect(patchPresence("skip")).toEqual({ presence: "skip", presenceEntities: null });
+    // Et par l'éditeur lui-même (bouton du choix de présence).
+    await el.updateComplete;
+    [...el.shadowRoot.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent!.trim() === "Annuler si quelqu'un est là")!.click();
+    await el.updateComplete;
+    expect((el as unknown as { _draft: { schedule: { presenceEntities: unknown } } })._draft.schedule.presenceEntities).toBeNull();
   });
 
   it("retour sur l'onglet (après l'éditeur de HA) : liste relue et de nouveau repliée", async () => {

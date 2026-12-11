@@ -48,7 +48,8 @@ const setup = async (selectedMap = 3, orders: [number, number, number] = [0, 0, 
   document.body.append(el);
   await el.updateComplete;
   // Outil Pièces.
-  [...el.shadowRoot!.querySelectorAll<HTMLButtonElement>(".segmented button")].find((b) => b.textContent!.includes("Pièces"))!.click();
+  // Section « Gestion de la carte » dépliée par son titre : elle s'ouvre sur l'outil Pièces.
+  [...el.shadowRoot!.querySelectorAll<HTMLButtonElement>("button.fold")].find((b) => b.textContent!.includes("Gestion de la carte"))!.click();
   await el.updateComplete;
   return { el, sent };
 };

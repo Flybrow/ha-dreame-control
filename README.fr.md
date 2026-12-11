@@ -46,7 +46,8 @@ Liste complète, onglet par onglet : [FEATURES.fr.md](FEATURES.fr.md).
   **télécommande** (aussi au clavier), progression du nettoyage en cours.
 - **Éditeur de carte** : zones interdites, zones sans serpillière, murs
   virtuels, tapis et seuils (modèles compatibles). Chaque enregistrement garde
-  la version précédente dans Home Assistant : **restauration en un clic**.
+  la version précédente dans Home Assistant : **restauration** après
+  confirmation. Deux sections : **Gestion des zones** et **Gestion de la carte**.
   **Meubles** : ceux du robot (modèles compatibles) ou, pour les robots qui n'en
   gèrent pas, gardés dans Home Assistant pour se repérer et créer des zones.
   **Image de fond** : un plan de votre logement affiché sur la carte, par étage.

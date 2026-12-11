@@ -44,12 +44,17 @@ import "./maps-panel";
 import { formatDateTime } from "./format";
 import { completeOrder, orderApplied, orderMap, togglePick } from "./order-rules";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
-import { renderChoice, renderRoomButtons, renderSwitch } from "./widgets";
+import { renderChoice, renderFoldBody, renderFoldHeader, renderRoomButtons, renderSwitch } from "./widgets";
 import type { StringKey } from "../i18n";
 import { sectionStyles } from "./styles";
 import { FURNITURE_TYPES } from "../map/furniture-types";
 
 type Tool = "no-go" | "no-mop" | "wall" | "carpet" | "threshold" | "furniture" | "curtain" | "rooms" | "maps" | "background";
+
+/** Sections de l'onglet : zones dessinées (enregistrées ensemble), carte (pièces, cartes, image de fond). */
+type Group = "zones" | "map";
+const MAP_TOOLS: readonly Tool[] = ["rooms", "maps", "background"];
+const groupOf = (tool: Tool): Group => (MAP_TOOLS.includes(tool) ? "map" : "zones");
 
 type RoomAction = "rename" | "split" | "merge" | undefined;
 
@@ -78,6 +83,10 @@ const NO_SHAPES: Shape[] = [];
 @customElement("dc-editor-section")
 export class DcEditorSection extends SectionBase {
   @state() private _tool: Tool = "no-go";
+  /** Section de l'outil ouvert repliée par son titre (les deux sont alors repliées). */
+  @state() private _folded = false;
+  /** Dernier outil de chaque section : rouvert quand on déplie la section. */
+  private _lastTool: Record<Group, Tool> = { zones: "no-go", map: "rooms" };
   @query("dc-background-editor") private _background?: DcBackgroundEditor;
   @state() private _shapes: Shape[] = [];
   @state() private _dirty = false;
@@ -159,6 +168,8 @@ export class DcEditorSection extends SectionBase {
   private _splitShapes: { line?: Shape; shapes: Shape[] } = { shapes: [] };
 
   mapState(): MapState {
+    // Sections repliées : la carte montre ce qu'a le robot, sans rien de modifiable.
+    if (this._folded) return { shapes: NO_SHAPES, selected: EMPTY_SELECTION, hideRestrictions: false };
     if (this._tool === "background") {
       const part = this._background?.mapPart();
       return { shapes: part?.shapes ?? NO_SHAPES, selected: EMPTY_SELECTION, hideRestrictions: false, background: part?.background };
@@ -185,7 +196,7 @@ export class DcEditorSection extends SectionBase {
   }
 
   onMapTap(detail: MapTapDetail): void {
-    if (this._tool !== "rooms" || !detail.room) return;
+    if (this._folded || this._tool !== "rooms" || !detail.room) return;
     if (this._ordering) {
       // Pièce masquée : sans rang (l'intégration l'exclut de l'ordre).
       if (!this._room(detail.room)?.hidden) this._picked = togglePick(this._picked, detail.room);
@@ -204,6 +215,7 @@ export class DcEditorSection extends SectionBase {
   }
 
   onShapeChange(shape: Shape): void {
+    if (this._folded) return;
     if (shape.style === "background") {
       this._background?.onFrameChange(shape);
       return;
@@ -217,6 +229,7 @@ export class DcEditorSection extends SectionBase {
   }
 
   onShapeDelete(shape: Shape): void {
+    if (this._folded) return;
     if (shape.style === "split") {
       this._splitLine = undefined;
       this._roomAction = undefined;
@@ -241,6 +254,9 @@ export class DcEditorSection extends SectionBase {
     // Réglage de l'image de fond non enregistré : perdu en quittant l'outil, on demande.
     if (tool !== this._tool && this._background?.isDirty() && !confirm(this.t("bg_discard_confirm"))) return;
     this._tool = tool;
+    this._lastTool[groupOf(tool)] = tool;
+    // Outil choisi (aussi depuis le menu d'appui long) : sa section est dépliée.
+    this._folded = false;
     this._preview = undefined;
     this._rooms = EMPTY_SELECTION;
     this._roomAction = undefined;
@@ -836,20 +852,49 @@ export class DcEditorSection extends SectionBase {
       ...(this.model?.carpets ? [["carpet", this.t("tool_carpet")] as [Tool, string]] : []),
       ...(this.model?.virtualThresholds ? [["threshold", this.t("tool_threshold")] as [Tool, string]] : []),
       // Robot sans meubles : meubles gardés par HA (affichage et zones de nettoyage).
-      ...(this.model ? [["furniture", this.t("tool_furniture")] as [Tool, string]] : []),
+      ...(this.model ? [["furniture", this.t("tool_cleaning_zone")] as [Tool, string]] : []),
       ...(this.model?.curtains ? [["curtain", this.t("tool_curtain")] as [Tool, string]] : []),
       ["rooms", this.t("tool_rooms")],
       ["maps", this.t("tool_maps")],
       ["background", this.t("tool_background")],
     ];
-    return html`<div class="block">
-      <div class="segmented">
-        ${tools.map(
-          ([t, label]) =>
-            html`<button class=${this._tool === t ? "on" : ""} aria-pressed=${this._tool === t ? "true" : "false"} @click=${() => this._setTool(t)}>${label}</button>`,
+    const open = this._folded ? undefined : groupOf(this._tool);
+    // Une seule section dépliée : déplier l'une rouvre son dernier outil (et replie l'autre).
+    // Replier garde l'outil en place (masqué) : rien n'est perdu, un brouillon reste en attente.
+    const toggle = (group: Group) => (open === group ? (this._folded = true) : this._setTool(this._lastTool[group]));
+    const section = (group: Group, title: StringKey, desc: StringKey) => {
+      const own = tools.filter(([t]) => groupOf(t) === group);
+      return html`<div class="block">
+        ${renderFoldHeader(this.t(title), undefined, this.t(desc), open === group, `dc-edit-${group}`, () => toggle(group))}
+        ${renderFoldBody(
+          open === group,
+          `dc-edit-${group}`,
+          html`<div class="segmented">
+              ${own.map(
+                ([t, label]) =>
+                  html`<button class=${this._tool === t ? "on" : ""} aria-pressed=${this._tool === t ? "true" : "false"} @click=${() => this._setTool(t)}>${label}</button>`,
+              )}
+            </div>
+            ${
+              // Outil de cette section, même repliée (son état reste) ; passer à l'autre section
+              // change d'outil : seule sa rangée de boutons s'enroule alors.
+              group === groupOf(this._tool) ? this._renderTool() : nothing
+            }`,
         )}
-      </div>
-      ${this._tool === "maps"
+        ${
+          // Résultat de la dernière action de cette section : visible (et annoncé) même repliée.
+          group === groupOf(this._tool) && this._message?.text
+            ? html`<div role="status" aria-live="polite" class="message ${this._message.error ? "error" : ""}">${this._message.text}</div>`
+            : nothing
+        }
+      </div>`;
+    };
+    return html`${section("zones", "zone_tools_title", "zone_tools_desc")} ${section("map", "map_tools_title", "map_tools_desc")}`;
+  }
+
+  /** Contenu de l'outil ouvert. */
+  private _renderTool() {
+    return html`${this._tool === "maps"
         ? html`<dc-maps-panel
             .hass=${this.hass}
             .device=${this.device}
@@ -865,9 +910,7 @@ export class DcEditorSection extends SectionBase {
                 .floor=${this.localFloor}
                 @background-change=${() => this.requestUpdate()}
               ></dc-background-editor>`
-            : this._renderRestrictions()}
-      ${this._message?.text ? html`<div role="status" aria-live="polite" class="message ${this._message.error ? "error" : ""}">${this._message.text}</div>` : nothing}
-    </div>`;
+            : this._renderRestrictions()}`;
   }
 
   static styles = sectionStyles;

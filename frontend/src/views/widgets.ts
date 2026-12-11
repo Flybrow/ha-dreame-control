@@ -73,6 +73,15 @@ export const renderFoldHeader = (title: string, count: number | undefined, descr
     </h3>
     ${description ? html`<div class="hint fold-desc">${description}</div>` : nothing}`;
 
+/**
+ * Contenu d'une section repliable : toujours présent (pour animer l'ouverture et la fermeture),
+ * inerte et masqué aux lecteurs d'écran quand elle est repliée.
+ */
+export const renderFoldBody = (open: boolean, id: string, content: unknown) =>
+  html`<div id=${id} class="fold-body ${open ? "open" : ""}" ?inert=${!open} aria-hidden=${open ? "false" : "true"}>
+    <div class="fold-inner">${content}</div>
+  </div>`;
+
 export const renderSwitch = (on: boolean, onToggle: () => unknown, label?: string) =>
   html`<button class="switch ${on ? "on" : ""}" role="switch" aria-checked=${on ? "true" : "false"} aria-label=${label ?? ""} @click=${onToggle}></button>`;
 

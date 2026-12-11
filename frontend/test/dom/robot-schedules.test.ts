@@ -318,11 +318,13 @@ describe("onglet Planning : la carte suit la programmation du robot ouverte", ()
       "Programmation enregistrée dans le robot : elle fonctionne même si Home Assistant est arrêté, avec les options de base (heure, pièces, aspiration, eau).",
     );
     expect(section.shadowRoot.querySelector(".compare")).toBeNull();
-    // Repliées : ni liste ni bouton de création ; dépliée par le titre.
-    expect(button(robot, "Nouvelle programmation du robot")).toBeUndefined();
+    // Repliées : contenu inerte (gardé pour l'animation) ; dépliée par le titre.
+    expect($(robot, ".fold-body")!.hasAttribute("inert")).toBe(true);
+    expect($(section as unknown as Block, ".fold-body")!.hasAttribute("inert")).toBe(true);
     robotFold.click();
     await robot.updateComplete;
     expect(robotFold.getAttribute("aria-expanded")).toBe("true");
+    expect($(robot, ".fold-body")!.hasAttribute("inert")).toBe(false);
     expect($$(robot, ".item")).toHaveLength(2);
     // Onglet rouvert (section retirée puis remise) : de nouveau repliée.
     document.body.replaceChildren();

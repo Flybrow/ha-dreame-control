@@ -44,7 +44,8 @@ Full list, tab by tab: [FEATURES.md](FEATURES.md).
   live cleaning progress.
 - **Map editor**: no-go zones, no-mop zones, virtual walls, carpets and
   thresholds (supported models). Each save keeps the previous version in Home
-  Assistant: **one-click restore**. **Furniture**: the robot's own (supported
+  Assistant: **restore** after confirmation. Two sections: **Zone
+  management** and **Map management**. **Furniture**: the robot's own (supported
   models) or, for robots that do not handle it, kept in Home Assistant to find
   your way around and create zones. **Background image**: a plan of your home
   shown on the map, per floor.

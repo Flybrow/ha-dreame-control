@@ -39,7 +39,8 @@ const setup = async (rooms = true) => {
   Object.assign(el, { hass, device, model: model(3) });
   document.body.append(el);
   await el.updateComplete;
-  if (rooms) [...el.shadowRoot!.querySelectorAll<HTMLButtonElement>(".segmented button")].find((b) => b.textContent!.includes("Pièces"))!.click();
+  // Section « Gestion de la carte » dépliée par son titre : elle s'ouvre sur l'outil Pièces.
+  if (rooms) [...el.shadowRoot!.querySelectorAll<HTMLButtonElement>("button.fold")].find((b) => b.textContent!.includes("Gestion de la carte"))!.click();
   await el.updateComplete;
   return { el, sent };
 };

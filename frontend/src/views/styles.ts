@@ -349,6 +349,38 @@ export const sectionStyles = css`
   .fold-desc {
     margin-top: -6px;
   }
+  /* Déroulé : la hauteur passe de 0 à celle du contenu, avec un fondu. Le corps ne compte pas
+     dans l'espacement du bloc quand il est replié (marge négative compensée à l'intérieur). */
+  .fold-body {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    margin-top: -12px;
+    transition:
+      grid-template-rows 0.25s ease,
+      opacity 0.2s ease,
+      margin-top 0.25s ease;
+  }
+  .fold-body.open {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    margin-top: 0;
+  }
+  .fold-inner {
+    min-height: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    /* Place pour les contours de focus, que le masquage couperait (sans hauteur une fois replié). */
+    padding: 4px;
+    margin: -4px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .fold-body {
+      transition: none;
+    }
+  }
   :host([console]) .block-title {
     font-size: 16px;
     text-transform: none;

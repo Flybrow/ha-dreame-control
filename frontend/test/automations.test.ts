@@ -18,6 +18,7 @@ import {
   nextOccurrence,
   newSchedule,
   parseConfig,
+  parseEditable,
   scheduleFloor,
   timeoutHours,
   WAIT_AWAY_TEMPLATE,
@@ -518,5 +519,72 @@ describe("prochain départ d'une automatisation personnalisée (agenda)", () => 
     // « ou » : non obligatoire, pas appliqué ; condition désactivée : ignorée.
     expect(next({ triggers: at10, conditions: [{ condition: "or", conditions: [sunday] }], actions: CLEAN })).toBe("2026-12-12T09:00:00.000Z");
     expect(next({ triggers: at10, conditions: [{ ...sunday, enabled: false }], actions: CLEAN })).toBe("2026-12-12T09:00:00.000Z");
+  });
+});
+
+describe("programmation complétée dans HA : bases modifiables, ajouts gardés", () => {
+  // Configuration réelle d'un « Nettoyage quotidien » auquel une condition de volet a été ajoutée dans HA.
+  const REAL = {
+    id: "dreame_control_mxcazdzr",
+    alias: "Nettoyage quotidien",
+    description: "Dreame Control",
+    triggers: [{ trigger: "time", at: "10:00:00", weekday: ["mon", "tue", "wed", "thu", "fri"] }],
+    conditions: [
+      { alias: "dc:map", condition: "template", value_template: "{{ state_attr('vacuum.robot', 'selected_map_id') | int(-1) == 3 }}" },
+      { condition: "cover.shutter_is_open", target: { entity_id: "cover.chambre_parental" }, options: { for: "00:00:00" } },
+    ],
+    actions: [
+      { alias: "dc:suction", action: "select.select_option", target: { entity_id: "select.robot_suction_level" }, data: { option: "turbo" } },
+      { alias: "dc:clean_all", action: "dreame_control.vacuum_clean_segment", target: { entity_id: "vacuum.robot" }, data: { segments: [1, 2], repeats: 2 } },
+    ],
+    mode: "single",
+  };
+
+  it("relue : bases du Planning, condition ajoutée dans HA mise à part", () => {
+    expect(parseConfig(REAL)).toBeUndefined();
+    const editable = parseEditable(REAL)!;
+    expect(editable.schedule).toMatchObject({ time: "10:00", days: [0, 1, 2, 3, 4], mode: "all", repeats: 2, rooms: [1, 2], suction: "turbo", mapId: 3 });
+    expect(editable.foreign).toEqual({ triggers: [], conditions: [REAL.conditions[1]] });
+  });
+
+  it("enregistrée depuis le Planning : bases changées, ajout HA conservé tel quel, rien en double", () => {
+    const { schedule } = parseEditable(REAL)!;
+    const built = buildConfig({ ...schedule, time: "11:30", days: [5, 6] }, targets, REAL.id, "Robot");
+    const merged = mergeConfig(REAL, built);
+    expect(merged.triggers).toEqual([{ trigger: "time", at: "11:30:00", weekday: ["sat", "sun"] }]);
+    expect(merged.conditions.filter((c: { condition: string }) => c.condition === "cover.shutter_is_open")).toEqual([REAL.conditions[1]]);
+    expect(merged.conditions.filter((c: { alias?: string }) => c.alias === "dc:map")).toHaveLength(1);
+    expect(merged.description).toBe("Dreame Control");
+    // Relue de nouveau : toujours modifiable, avec la même condition ajoutée.
+    expect(parseEditable(merged)!.foreign.conditions).toEqual([REAL.conditions[1]]);
+  });
+
+  it("déclencheur ajouté dans HA : gardé, la programmation reste modifiable", () => {
+    const sunrise = { trigger: "sun", event: "sunrise" };
+    const config = { ...REAL, conditions: [REAL.conditions[0]], triggers: [...REAL.triggers, sunrise] };
+    const editable = parseEditable(config)!;
+    expect(editable.foreign).toEqual({ triggers: [sunrise], conditions: [] });
+    const merged = mergeConfig(config, buildConfig(editable.schedule, targets, REAL.id, "Robot"));
+    expect(merged.triggers).toEqual([REAL.triggers[0], sunrise]);
+  });
+
+  it("repère « dc: » imbriqué dans un ajout HA (ou, non) : personnalisée, jamais réécrite", () => {
+    const or = { condition: "or", conditions: [REAL.conditions[0], { condition: "state", entity_id: "input_boolean.x", state: "on" }] };
+    expect(parseEditable({ ...REAL, conditions: [or, REAL.conditions[1]] })).toBeUndefined();
+    const not = { condition: "not", conditions: [{ alias: "dc:away", condition: "template", value_template: "{{ true }}" }] };
+    expect(parseEditable({ ...REAL, conditions: [REAL.conditions[0], not] })).toBeUndefined();
+  });
+
+  it("autre heure ajoutée dans HA : personnalisée (heure du Planning ambiguë)", () => {
+    const evening = { trigger: "time", at: "18:00:00" };
+    expect(parseEditable({ ...REAL, triggers: [...REAL.triggers, evening] })).toBeUndefined();
+    expect(parseEditable({ ...REAL, triggers: [evening, ...REAL.triggers] })).toBeUndefined();
+  });
+
+  it("actions modifiées dans HA : pas modifiable ici (personnalisée)", () => {
+    const config = { ...REAL, actions: [...REAL.actions, { action: "notify.notify", data: { message: "fini" } }] };
+    expect(parseEditable(config)).toBeUndefined();
+    // Suit exactement le modèle : pas « complétée ».
+    expect(parseEditable(buildConfig(parseEditable(REAL)!.schedule, targets, REAL.id, "Robot"))).toBeUndefined();
   });
 });

@@ -171,12 +171,19 @@ qu'elle le remplace.
 
 ## 5. Onglet Carte & zones
 
+Deux sections repliables, une seule dépliée à la fois, chacune avec une courte
+explication : **Gestion des zones** (dépliée à l'arrivée, sur les zones
+interdites), ce qu'on dessine sur la carte puis enregistre ; **Gestion de la
+carte** (pièces, cartes, image de fond à enregistrer ; les autres actions
+s'appliquent tout de suite). Chaque section rouvre son dernier outil ; repliées,
+la carte montre ce qu'a le robot sans rien de modifiable.
+
 ### Éditeur de zones
 - **Zones interdites**, **zones sans serpillière** et **murs virtuels** :
   ajouter, déplacer, redimensionner, supprimer.
 - **Tapis** et **seuils** (modèles compatibles).
-- **Meubles** (lits, canapés, tables, toilettes, gamelle, réfrigérateur,
-  lave-linge, armoire…) et **rideaux** (expérimental, confirmation demandée).
+- **Zone de nettoyage** (l'outil des meubles : lits, canapés, tables,
+  toilettes, gamelle, réfrigérateur, lave-linge, armoire…) et **rideaux** (expérimental, confirmation demandée).
   **Robot qui ne gère pas les meubles** : ils sont gardés dans Home Assistant,
   affichés sur la carte de tous vos écrans et utilisables pour créer une zone
   de nettoyage ; le robot ne les connaît pas.
@@ -246,11 +253,13 @@ leurs déclencheurs et conditions en clair (« quand Alarme passe à Armée », 
 Batterie > 30 »…).
 
 - **Heure** et **jours** (ou tous les jours), nom facultatif.
-- **Plus de déclencheurs** et **Plus de conditions** : enregistrent la
-  programmation avec ce qui est saisi, puis ouvrent son éditeur dans Home
-  Assistant, où tous les déclencheurs et conditions de HA sont disponibles. Ce
-  qui y est ajouté la rend « personnalisée » : elle se modifie ensuite dans Home
-  Assistant (le Planning la liste et la résume).
+- **Plus de réglages** : enregistre la programmation avec ce qui est saisi,
+  puis ouvre son éditeur dans Home Assistant (tous ses déclencheurs, conditions
+  et actions). Les **déclencheurs et conditions ajoutés dans HA** restent
+  affichés dans le Planning (« Ajouté dans HA : … ») et sont conservés tels
+  quels : la programmation se modifie toujours ici (heure, jours, pièces,
+  réglages…). D'autres changements faits dans HA (actions…) la rendent
+  « personnalisée », à modifier dans Home Assistant.
 - Les déclencheurs et conditions déjà présents d'une programmation du Planning
   restent modifiables ici : autres heures, **quand tout le monde part**, **quand
   une entité change d'état**, **état d'une entité**, **valeur numérique**,

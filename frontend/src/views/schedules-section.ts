@@ -34,13 +34,14 @@ import {
   type Presence,
   type RobotAutomation,
   type SimpleSchedule,
+  type ForeignParts,
 } from "./automations";
 import { DEFAULT_ZONE_SIZE, MAX_ZONES } from "./clean-section";
 import { serverTimeZoneHint } from "./format";
 import { presenceCandidates, presentNow } from "./presence-rules";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
 import { sectionStyles } from "./styles";
-import { renderChoice, renderFoldHeader, renderRepeats, renderRoomButtons, renderSwitch } from "./widgets";
+import { renderChoice, renderFoldBody, renderFoldHeader, renderRepeats, renderRoomButtons, renderSwitch } from "./widgets";
 import { SCHEDULE_SELECTS, SCHEDULE_SWITCHES } from "./clean-settings";
 import { entityLabel } from "./entity-controls";
 import type { HassEntity } from "../ha-types";
@@ -72,6 +73,8 @@ interface Draft {
   id: string;
   /** Automatisation modifiée (absente pour une nouvelle). */
   source?: RobotAutomation;
+  /** Déclencheurs et conditions ajoutés dans HA : affichés, gardés tels quels à l'enregistrement. */
+  foreign?: ForeignParts;
 }
 
 @customElement("dc-schedules-section")
@@ -230,17 +233,19 @@ export class DcSchedulesSection extends SectionBase {
   private _edit(item?: RobotAutomation): void {
     this._message = undefined;
     // Nom par défaut (« Aspirateur 10:00 ») non repris : il suivra l'heure à l'enregistrement.
-    const schedule = item?.simple
+    // Complétée dans HA : ses bases, les ajouts HA à part (gardés tels quels).
+    const base = item?.simple ?? item?.editable?.schedule;
+    const schedule = base
       ? {
-          ...item.simple,
-          name: this._editableName(item.simple),
-          days: [...item.simple.days],
-          extraTimes: [...item.simple.extraTimes],
-          triggers: item.simple.triggers.map((t) => ({ ...t })),
-          conditions: item.simple.conditions.map((c) => ({ ...c })),
+          ...base,
+          name: this._editableName(base),
+          days: [...base.days],
+          extraTimes: [...base.extraTimes],
+          triggers: base.triggers.map((t) => ({ ...t })),
+          conditions: base.conditions.map((c) => ({ ...c })),
         }
       : newSchedule();
-    this._draft = { schedule, source: item, id: item?.id ?? newAutomationId() };
+    this._draft = { schedule, source: item, id: item?.id ?? newAutomationId(), foreign: item?.editable?.foreign };
     this._settingsOpen = Object.keys(schedule.settings).length > 0;
     this._changed = false;
     this._rooms = new Set(schedule.rooms);
@@ -480,7 +485,8 @@ export class DcSchedulesSection extends SectionBase {
     // Automatisation « avancée » : le lancement manuel saute toutes ses conditions.
     if (!item.simple && !confirm(this.t("run_advanced_confirm", { name: item.name }))) return;
     // Lancement manuel = conditions sautées : il ne doit pas nettoyer des pièces d'un autre étage.
-    const mapId = item.simple && usesMap(item.simple) ? scheduleFloor(item.simple.mapId, this.model, this._floors) : null;
+    const base = item.simple ?? item.editable?.schedule;
+    const mapId = base && usesMap(base) ? scheduleFloor(base.mapId, this.model, this._floors) : null;
     const floor = this._selectedFloor();
     if (mapId != null && floor !== undefined && mapId !== floor) {
       this._message = { text: this.t("schedule_run_other_map"), error: true };
@@ -490,8 +496,8 @@ export class DcSchedulesSection extends SectionBase {
       () => this.hass!.callService("automation", "trigger", { entity_id: item.entityId, skip_condition: true }),
       // L'attente « maison vide » est une action, pas une condition : même lancée à la main,
       // la programmation attend que personne ne soit là (jusqu'au délai) avant de nettoyer.
-      item.simple?.presence === "wait"
-        ? this.t("schedule_started_wait", { hours: item.simple.waitHours })
+      base?.presence === "wait"
+        ? this.t("schedule_started_wait", { hours: base.waitHours })
         : this.t("schedule_started"),
     );
   }
@@ -557,13 +563,13 @@ export class DcSchedulesSection extends SectionBase {
   }
 
   private _renderItem(item: RobotAutomation) {
-    const s = item.simple;
+    const s = item.simple ?? item.editable?.schedule;
     const admin = isAdmin(this.hass);
     return html`<div class="item">
       ${renderSwitch(this._enabled(item), () => this._toggle(item), item.name)}
       <div class="grow">
         <div class="title">${s?.timeEnabled ? `${s.time} · ` : ""}${item.name}</div>
-        <div class="sub">${s ? this._summary(s) : this._advancedSummary(item)}</div>
+        <div class="sub">${s ? [this._summary(s), this._foreignSummary(item.editable?.foreign)].filter(Boolean).join(" · ") : this._advancedSummary(item)}</div>
       </div>
       <button class="icon-button" title=${this.t("run_now")} aria-label=${this.t("label_value", { label: this.t("run_now"), value: item.name })} @click=${() => this._run(item)}>${icon(mdiPlayCircleOutline)}</button>
       ${!admin
@@ -574,6 +580,22 @@ export class DcSchedulesSection extends SectionBase {
           ? html`<button class="icon-button" title=${this.t("open_in_ha")} aria-label=${this.t("label_value", { label: this.t("open_in_ha"), value: item.name })} @click=${() => openInHa(item.id)}>${icon(mdiOpenInNew)}</button>`
           : nothing}
     </div>`;
+  }
+
+  /** Ajouts faits dans HA, en clair (« Ajouté dans HA : Conditions : … »). */
+  private _foreignSummary(foreign: ForeignParts | undefined): string {
+    const described = foreign ? describeAutomation({ triggers: foreign.triggers, conditions: foreign.conditions }, this._describeCtx()) : "";
+    return described ? this.t("added_in_ha", { list: described }) : "";
+  }
+
+  /** Ajouts faits dans HA, dans l'éditeur : une ligne par élément, à modifier dans HA. */
+  private _renderForeign(items: Record<string, any>[] | undefined, describe: (raw: Record<string, any>, ctx: DescribeContext) => string) {
+    const ctx = this._describeCtx();
+    // Désactivé dans HA : dit tel quel (sans effet), comme dans les autres vues.
+    return (items ?? []).map(
+      (raw) =>
+        html`<div class="hint foreign">${this.t("added_in_ha", { list: describe(raw, ctx) })}${raw.enabled === false ? ` · ${this.t("extra_off")}` : ""}</div>`,
+    );
   }
 
   /** Automatisation personnalisée : ses déclencheurs et conditions en clair (lecture seule). */
@@ -591,19 +613,19 @@ export class DcSchedulesSection extends SectionBase {
     const open = this._listOpen;
     return html`
       ${renderFoldHeader(this.t("ha_schedules"), this._listFailed ? undefined : items?.length, this.t("ha_schedules_desc"), open, "dc-ha-schedules", () => (this._listOpen = !open))}
-      <div id="dc-ha-schedules" class="fold-body" ?hidden=${!open}>
-        ${open
-          ? html`${items === undefined
-                ? html`<div class="hint center">…</div>`
-                : items.length
-                  ? html`<div class="list">${items.map((i) => this._renderItem(i))}</div>`
-                  : html`<div class="hint center">${this.t("no_schedule")}</div>`}
-              ${isAdmin(this.hass)
-                ? html`<button class="btn outline" @click=${() => this._edit()}>${icon(mdiPlus, 18)} ${this.t("new_schedule")}</button>`
-                : html`<div class="hint">${this.t("admin_only_schedules")}</div>`}
-              <div class="hint">${this.t("schedules_hint_automations")}</div>`
-          : nothing}
-      </div>
+      ${renderFoldBody(
+        open,
+        "dc-ha-schedules",
+        html`${items === undefined
+            ? html`<div class="hint center">…</div>`
+            : items.length
+              ? html`<div class="list">${items.map((i) => this._renderItem(i))}</div>`
+              : html`<div class="hint center">${this.t("no_schedule")}</div>`}
+          ${isAdmin(this.hass)
+            ? html`<button class="btn outline" @click=${() => this._edit()}>${icon(mdiPlus, 18)} ${this.t("new_schedule")}</button>`
+            : html`<div class="hint">${this.t("admin_only_schedules")}</div>`}
+          <div class="hint">${this.t("schedules_hint_automations")}</div>`,
+      )}
     `;
   }
 
@@ -688,7 +710,7 @@ export class DcSchedulesSection extends SectionBase {
           this._patch({ triggers: next ? d.triggers.map((x, j) => (j === i ? next : x)) : d.triggers.filter((_, j) => j !== i) }),
         ),
       )}
-      ${this._renderMoreInHa(this.t("more_triggers"), d, locked)}
+      ${this._renderForeign(draft.foreign?.triggers, describeTrigger)}
       ${!d.timeEnabled && !d.triggers.length ? html`<div class="message">${this.t("no_trigger")}</div>` : nothing}
       ${awayOnCustomPresence(d) ? html`<div class="message">${this.t("away_custom_presence")}</div>` : nothing}
       ${locked
@@ -736,7 +758,7 @@ export class DcSchedulesSection extends SectionBase {
         d.presence,
         // Condition modifiée dans HA : gardée dans son mode, zone Maison dans un autre.
         (presence) => {
-          const patch = presencePatch(d, presence, draft.source?.simple);
+          const patch = presencePatch(d, presence, draft.source?.simple ?? draft.source?.editable?.schedule);
           if (patch) this._patch(patch);
         },
       )}
@@ -757,7 +779,8 @@ export class DcSchedulesSection extends SectionBase {
           this._patch({ conditions: next ? d.conditions.map((x, j) => (j === i ? next : x)) : d.conditions.filter((_, j) => j !== i) }),
         ),
       )}
-      ${this._renderMoreInHa(this.t("more_conditions"), d, locked)}
+      ${this._renderForeign(draft.foreign?.conditions, describeCondition)}
+      ${this._renderMoreInHa(this.t("more_settings"), d, locked)}
       <div class="hint">${this.t("more_in_ha_hint")}</div>
       <div class="actions">
         <button class="btn primary big" ?disabled=${!this._canSave(d, locked)} @click=${() => this._save()}>
