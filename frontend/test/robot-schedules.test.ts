@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { DeviceInfo } from "../src/api";
 import type { HassEntity, HomeAssistant } from "../src/ha-types";
-import { daysFromRobot, daysToRobot, deleteRobotTask, robotTasks, saveRobotTask, suctionCode, toggleRobotTask, waterCode } from "../src/views/robot-schedules";
+import { daysFromRobot, daysToRobot, deleteRobotTask, nextRobotRun, robotTasks, saveRobotTask, suctionCode, toggleRobotTask, waterCode } from "../src/views/robot-schedules";
 
 /** Attribut réel d'un D10 Plus (samedi 10:30 Cuisine + Séjour, tous les jours 20:09, une fois 23:10 désactivée). */
 const REAL = [
@@ -85,5 +85,29 @@ describe("envoi au serveur", () => {
     expect(callWS).toHaveBeenLastCalledWith({ type: "dreame_control/robot_schedule/toggle", entry_id: "e1", schedule_id: 3, enabled: true });
     await deleteRobotTask(hass, device, 3);
     expect(callWS).toHaveBeenLastCalledWith({ type: "dreame_control/robot_schedule/delete", entry_id: "e1", schedule_id: 3 });
+  });
+});
+
+describe("prochain départ d'une programmation du robot (agenda)", () => {
+  // Vendredi 11 décembre 2026, 12:00 à Paris.
+  const from = new Date("2026-12-11T11:00:00Z");
+  const [saturday, daily, once] = robotTasks(vacuum(REAL))!;
+
+  it("jours du robot, heure dans son fuseau", () => {
+    expect(nextRobotRun(saturday, 3, from, "Europe/Paris")?.toISOString()).toBe("2026-12-12T09:30:00.000Z");
+    expect(nextRobotRun(daily, 3, from, "Europe/Paris")?.toISOString()).toBe("2026-12-11T19:09:00.000Z");
+    expect(nextRobotRun(daily, 3, from, "Asia/Tokyo")?.toISOString()).toBe("2026-12-11T11:09:00.000Z");
+  });
+
+  it("désactivée, invalide ou pièces d'une autre carte : ne partira pas", () => {
+    expect(nextRobotRun(once, 3, from, "Europe/Paris")).toBeUndefined();
+    expect(nextRobotRun({ ...daily, invalid: true }, 3, from, "Europe/Paris")).toBeUndefined();
+    expect(nextRobotRun(saturday, 4, from, "Europe/Paris")).toBeUndefined();
+    // Nettoyage complet (carte 0) : sur l'étage du moment.
+    expect(nextRobotRun(daily, 4, from, "Europe/Paris")).toBeDefined();
+  });
+
+  it("une seule fois : prochaine heure dite, quel que soit le jour", () => {
+    expect(nextRobotRun({ ...once, enabled: true }, 3, from, "Europe/Paris")?.toISOString()).toBe("2026-12-11T22:10:00.000Z");
   });
 });

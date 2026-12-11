@@ -62,6 +62,8 @@ export class DcHistorySection extends SectionBase {
   /** Nettoyage affiché, repéré par sa date (sa position change à chaque nouveau nettoyage). */
   @state() private _selected?: number;
   @state() private _override?: MapState["override"];
+  /** Nettoyage dont `_override` est la carte (un autre peut être en cours de chargement). */
+  private _overrideFor?: number;
   @state() private _error?: string;
   @state() private _loading = false;
   @state() private _showCancelled = false;
@@ -248,8 +250,11 @@ export class DcHistorySection extends SectionBase {
     if (e.method) parts.unshift(METHODS[e.method] ? this.t(METHODS[e.method]) : e.method.replace(/_/g, " "));
     const open = this._selected === e.timestamp;
     const errors = (d?.errors ?? []).map((name) => this._errorText(name));
+    // Noms de la carte de ce nettoyage une fois ouverte (il a pu avoir lieu sur un autre étage) ;
+    // sinon ceux de la carte affichée.
+    const rooms = (open && this._override?.model && this._overrideFor === e.timestamp ? this._override.model : this.model)?.rooms;
     const blocked = (e.blocked ?? []).map((b) => {
-      const name = this.model?.rooms.find((r) => r.id === b.room)?.name || this.t("room_n", { n: b.room });
+      const name = rooms?.find((r) => r.id === b.room)?.name || this.t("room_n", { n: b.room });
       const why = BLOCK_REASONS[b.reason];
       return why ? `${name} (${this.t(why)})` : name;
     });
@@ -303,6 +308,7 @@ export class DcHistorySection extends SectionBase {
       if (this._selected !== entry.timestamp) return;
       // Noms du serveur d'abord ; ceux de l'aspirateur (carte sélectionnée) en repli.
       this._override = { model: new MapModel(ev.map, roomNamesFor(ev.map, ev.names, this.vacuum)), label: `${this._status(entry.status)} · ${this._date(entry.timestamp)}` };
+      this._overrideFor = entry.timestamp;
     } catch (err) {
       // Requête périmée (autre nettoyage choisi entre-temps) : la nouvelle sélection reste.
       if (this._selected !== entry.timestamp) return;

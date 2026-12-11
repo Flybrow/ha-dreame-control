@@ -150,9 +150,14 @@ si vous n'en avez plus l'usage.
   l'une d'elles. Une erreur déjà présente au démarrage de Home Assistant n'est
   pas notifiée, et l'information « vidage automatique non effectué (Ne pas
   déranger) » n'est signalée qu'au moment où elle se produit.
-- **Modifications de carte protégées** (dans l'interface Dreame Control ; les
-  actions `dreame_control.*` de Home Assistant restent ouvertes à qui peut les
-  appeler) : réservées aux administrateurs ; refusées tout de suite si le
+- **Modifications de carte protégées** : réservées aux administrateurs, dans
+  l'interface Dreame Control et pour les actions Home Assistant qui modifient la
+  carte ou le robot en profondeur (`dreame_control.vacuum_delete_map`,
+  `vacuum_restore_map`, `vacuum_merge_segments`, `vacuum_set_restricted_zone`,
+  `vacuum_set_property`, `vacuum.send_command`…) quand un utilisateur les
+  appelle, directement ou par un script qu'il lance ; les automatisations le
+  peuvent toujours, et les actions de tous les jours (nettoyer, pièces, aller
+  à un point) restent ouvertes à tous ; refusées tout de suite si le
   robot est hors ligne ; une seule à la fois par robot (double clic, deux
   onglets) ; une commande refusée par le robot est signalée comme telle. Si la
   carte change pendant l'édition (autre étage), l'édition est abandonnée plutôt

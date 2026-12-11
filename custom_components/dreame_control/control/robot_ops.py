@@ -11,14 +11,20 @@ from __future__ import annotations
 import asyncio
 import functools
 import time
+import weakref
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
+import voluptuous as vol
 from homeassistant.core import HomeAssistant
 
 from ..const import DOMAIN
 from ..dreame.types import DreameVacuumMapBackupStatus, RecoveryMapType
+
+# Nom envoyé au robot (carte, pièce) : espaces de bord retirés, jamais vide (l'amont effacerait
+# le nom personnalisé au lieu de le changer), longueur bornée.
+NAME = vol.All(str, vol.Strip, vol.Length(min=1, max=255))
 
 # Attente de la fin de la sauvegarde de carte par le robot (s).
 BACKUP_TIMEOUT = 90
@@ -35,6 +41,14 @@ class RobotError(Exception):
 def ensure_connected(device) -> None:
     if not device.device_connected:
         raise RobotError("offline", "The robot is offline")
+
+
+def ensure_current(device) -> None:
+    """Appareil déchargé (intégration rechargée) pendant une attente : l'ancien objet pourrait
+    encore envoyer la modification par le cloud, en même temps qu'une autre faite sur le nouveau
+    (le verrou est oublié au déchargement). Rien n'est envoyé ; elle peut être refaite."""
+    if getattr(device, "disconnected", False):
+        raise RobotError("reloaded", "The integration was reloaded during the change: nothing was sent")
 
 
 def check_response(response: Any, what: str) -> None:
@@ -109,15 +123,18 @@ RECOVERY_REFRESH_TIMEOUT = 20
 
 # Écart toléré entre l'horloge du robot (date des versions) et celle de Home Assistant (s).
 CLOCK_MARGIN = 120
+# Durée pendant laquelle la version d'une sauvegarde prouvée par l'état peut encore apparaître
+# et compter pour une suivante (décalage d'horloge des deux côtés, durée de la sauvegarde).
+PENDING_WINDOW = 2 * CLOCK_MARGIN + BACKUP_TIMEOUT
 
 
-def new_backup_version(device, map_id, before: set[str], sent_at: float) -> bool:
-    """Une version de type SAUVEGARDE, absente avant l'envoi et datée d'après l'envoi.
-
-    Les versions « modifiée » que le robot crée lui-même après une fusion ou une division
-    ne comptent pas : seule une vraie sauvegarde prouve que celle-ci a réussi.
-    """
+def _backup_versions(device, map_id, before: set[str], sent_at: float) -> dict[str, float]:
+    """Versions de type SAUVEGARDE absentes de `before` et datées d'après `sent_at` (marge
+    d'horloge comprise), avec leur date. Les versions « modifiée » que le robot crée lui-même
+    après une fusion ou une division ne comptent pas : seule une vraie sauvegarde prouve une
+    sauvegarde."""
     map_data = (device.status.map_data_list or {}).get(map_id)
+    found: dict[str, float] = {}
     for info in (map_data.recovery_map_list or []) if map_data else []:
         if not info.object_name or info.object_name in before:
             continue
@@ -125,8 +142,41 @@ def new_backup_version(device, map_id, before: set[str], sent_at: float) -> bool
             continue
         date = getattr(info, "date", None)
         if date is not None and date.timestamp() >= sent_at - CLOCK_MARGIN:
-            return True
-    return False
+            found[info.object_name] = date.timestamp()
+    return found
+
+
+def new_backup_version(device, map_id, before: set[str], sent_at: float, pending: list[tuple[set[str], float]] = ()) -> bool:
+    """Une version de type SAUVEGARDE, absente avant l'envoi et datée d'après l'envoi, en plus
+    de celles que des sauvegardes précédentes encore en attente (`pending`, voir `_pending`)
+    doivent faire apparaître. La date d'une version (fin de la sauvegarde, horloge du robot)
+    ne dit pas de laquelle elle vient : on compte toutes les versions apparues depuis la plus
+    ancienne sauvegarde en attente (même trop anciennes pour prouver celle-ci), et il en faut
+    une de plus que de sauvegardes attendues."""
+    found = _backup_versions(device, map_id, before, sent_at)
+    if not found or not pending:
+        return bool(found)
+    known, sent = pending[0]
+    seen = _backup_versions(device, map_id, known, sent)
+    return len(seen.keys() | found.keys()) > len(pending)
+
+
+# Sauvegardes prouvées par l'état sans que leur version soit déjà dans la liste : par robot et
+# par carte, [(versions connues alors, heure d'envoi)]. Leur version peut apparaître plus tard,
+# pendant une sauvegarde suivante : elle ne doit pas servir de preuve à celle-ci.
+_UNSEEN: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+
+def _pending(device, map_id) -> list[tuple[set[str], float]]:
+    """Sauvegardes précédentes dont la version peut encore apparaître. Au-delà de deux marges
+    d'horloge et de la durée d'une sauvegarde, leur version serait trop ancienne pour compter ;
+    toutes apparues depuis la plus ancienne : plus rien d'attendu. Gardées si la sauvegarde en
+    cours échoue."""
+    items = [(known, sent) for known, sent in _UNSEEN.get(device, {}).get(map_id, []) if time.time() - sent <= PENDING_WINDOW]
+    if items and len(_backup_versions(device, map_id, items[0][0], items[0][1])) >= len(items):
+        items = []
+    _UNSEEN.setdefault(device, {})[map_id] = items
+    return list(items)
 
 
 async def backup_map(hass: HomeAssistant, device, map_id) -> str:
@@ -146,6 +196,7 @@ async def backup_map(hass: HomeAssistant, device, map_id) -> str:
     if map_id is None and device.status.selected_map:
         map_id = device.status.selected_map.map_id
     before = recovery_names(device, map_id) or set()
+    pending = _pending(device, map_id)
     initial = device.status.map_backup_status
     sent_at = time.time()
     try:
@@ -162,13 +213,21 @@ async def backup_map(hass: HomeAssistant, device, map_id) -> str:
     unknown = initial is None
     polls = 0
     while True:
-        if new_backup_version(device, map_id, before, sent_at):
+        ensure_current(device)
+        if new_backup_version(device, map_id, before, sent_at, pending):
+            # Celle-ci et celles attendues sont apparues : plus rien d'attendu.
+            _UNSEEN.get(device, {}).pop(map_id, None)
             return "version"
         status = device.status.map_backup_status
         if status == running:
             cycle = cycle or seen_other
         elif status == success and ((initial != success and not unknown) or cycle):
             await _wait_list_refresh(device, map_id, recovery_names(device, map_id))
+            ensure_current(device)
+            if new_backup_version(device, map_id, before, sent_at, pending):
+                _UNSEEN.get(device, {}).pop(map_id, None)
+            else:
+                _UNSEEN.setdefault(device, {})[map_id] = [*pending, (before | (recovery_names(device, map_id) or set()), sent_at)]
             return "status"
         elif status == failed and ((initial != failed and not unknown) or cycle):
             raise RobotError("backup_failed", "The robot could not back up its map")
@@ -176,6 +235,9 @@ async def backup_map(hass: HomeAssistant, device, map_id) -> str:
             # Repos, ou « réussi » / « échec » déjà présent avant l'envoi : rien de prouvé.
             seen_other = True
         if polls >= BACKUP_TIMEOUT:
+            # Peut-être faite quand même (l'utilisateur peut choisir de continuer) : sa version,
+            # listée en retard, ne doit pas servir de preuve à la suivante.
+            _UNSEEN.setdefault(device, {})[map_id] = [*pending, (before | (recovery_names(device, map_id) or set()), sent_at)]
             raise RobotError("backup_failed", "The robot did not confirm the map backup in time")
         polls += 1
         await asyncio.sleep(1)

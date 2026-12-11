@@ -19,6 +19,7 @@ from homeassistant.components.vacuum import (
     ENTITY_ID_FORMAT,
 )
 from .recorder import VACUUM_UNRECORDED_ATTRIBUTES
+from .control.admin_services import check_admin, guarded
 
 from .dreame import (
     STATE_CLEANING,
@@ -161,7 +162,7 @@ async def async_setup_entry(
     platform.async_register_entity_service(
         "vacuum_request_map",
         {},
-        DreameVacuum.async_request_map.__name__,
+        guarded("vacuum_request_map", DreameVacuum.async_request_map.__name__),
     )
 
     platform.async_register_entity_service(
@@ -169,7 +170,7 @@ async def async_setup_entry(
         {
             vol.Required("map_id"): cv.positive_int,
         },
-        DreameVacuum.async_select_map.__name__,
+        guarded("vacuum_select_map", DreameVacuum.async_select_map.__name__),
     )
 
     platform.async_register_entity_service(
@@ -177,19 +178,19 @@ async def async_setup_entry(
         {
             vol.Optional("map_id"): cv.positive_int,
         },
-        DreameVacuum.async_delete_map.__name__,
+        guarded("vacuum_delete_map", DreameVacuum.async_delete_map.__name__),
     )
 
     platform.async_register_entity_service(
         "vacuum_save_temporary_map",
         {},
-        DreameVacuum.async_save_temporary_map.__name__,
+        guarded("vacuum_save_temporary_map", DreameVacuum.async_save_temporary_map.__name__),
     )
 
     platform.async_register_entity_service(
         "vacuum_discard_temporary_map",
         {},
-        DreameVacuum.async_discard_temporary_map.__name__,
+        guarded("vacuum_discard_temporary_map", DreameVacuum.async_discard_temporary_map.__name__),
     )
 
     platform.async_register_entity_service(
@@ -197,7 +198,7 @@ async def async_setup_entry(
         {
             vol.Optional("map_id"): cv.positive_int,
         },
-        DreameVacuum.async_replace_temporary_map.__name__,
+        guarded("vacuum_replace_temporary_map", DreameVacuum.async_replace_temporary_map.__name__),
     )
 
     platform.async_register_entity_service(
@@ -227,7 +228,7 @@ async def async_setup_entry(
             vol.Optional("suction_level"): vol.Any(vol.Coerce(int), [vol.Coerce(int)]),
             vol.Optional("water_volume"): vol.Any(vol.Coerce(int), [vol.Coerce(int)]),
         },
-        DreameVacuum.async_clean_zone.__name__,
+        guarded("vacuum_clean_zone", DreameVacuum.async_clean_zone.__name__),
     )
 
     platform.async_register_entity_service(
@@ -238,7 +239,7 @@ async def async_setup_entry(
             vol.Optional("suction_level"): vol.Any(vol.Coerce(int), [vol.Coerce(int)]),
             vol.Optional("water_volume"): vol.Any(vol.Coerce(int), [vol.Coerce(int)]),
         },
-        DreameVacuum.async_clean_segment.__name__,
+        guarded("vacuum_clean_segment", DreameVacuum.async_clean_segment.__name__),
     )
 
     platform.async_register_entity_service(
@@ -264,7 +265,7 @@ async def async_setup_entry(
             vol.Optional("suction_level"): vol.Any(vol.Coerce(int), [vol.Coerce(int)]),
             vol.Optional("water_volume"): vol.Any(vol.Coerce(int), [vol.Coerce(int)]),
         },
-        DreameVacuum.async_clean_spot.__name__,
+        guarded("vacuum_clean_spot", DreameVacuum.async_clean_spot.__name__),
     )
 
     platform.async_register_entity_service(
@@ -273,7 +274,7 @@ async def async_setup_entry(
             vol.Required("x"): vol.All(vol.Coerce(int)),
             vol.Required("y"): vol.All(vol.Coerce(int)),
         },
-        DreameVacuum.async_goto.__name__,
+        guarded("vacuum_goto", DreameVacuum.async_goto.__name__),
     )
 
     platform.async_register_entity_service(
@@ -291,7 +292,7 @@ async def async_setup_entry(
                 ],
             ),
         },
-        DreameVacuum.async_follow_path.__name__,
+        guarded("vacuum_follow_path", DreameVacuum.async_follow_path.__name__),
     )
 
     platform.async_register_entity_service(
@@ -299,7 +300,7 @@ async def async_setup_entry(
         {
             vol.Required("shortcut_id"): vol.All(vol.Coerce(int)),
         },
-        DreameVacuum.async_start_shortcut.__name__,
+        guarded("vacuum_start_shortcut", DreameVacuum.async_start_shortcut.__name__),
     )
 
     platform.async_register_entity_service(
@@ -377,7 +378,7 @@ async def async_setup_entry(
                 ),
             ),
         },
-        DreameVacuum.async_set_restricted_zone.__name__,
+        guarded("vacuum_set_restricted_zone", DreameVacuum.async_set_restricted_zone.__name__),
     )
 
     platform.async_register_entity_service(
@@ -473,7 +474,7 @@ async def async_setup_entry(
                 ),
             ),
         },
-        DreameVacuum.async_set_carpet_area.__name__,
+        guarded("vacuum_set_carpet_area", DreameVacuum.async_set_carpet_area.__name__),
     )
 
     platform.async_register_entity_service(
@@ -483,7 +484,7 @@ async def async_setup_entry(
             vol.Required("object_type"): vol.Any(vol.Coerce(int), [vol.Coerce(int)]),
             vol.Optional("carpet_type"): vol.Any(vol.Coerce(int), [vol.Coerce(int)]),
         },
-        DreameVacuum.async_set_carpet_type.__name__,
+        guarded("vacuum_set_carpet_type", DreameVacuum.async_set_carpet_type.__name__),
     )
 
     platform.async_register_entity_service(
@@ -503,7 +504,7 @@ async def async_setup_entry(
                 ],
             ),
         },
-        DreameVacuum.async_set_virtual_threshold.__name__,
+        guarded("vacuum_set_virtual_threshold", DreameVacuum.async_set_virtual_threshold.__name__),
     )
 
     platform.async_register_entity_service(
@@ -550,7 +551,7 @@ async def async_setup_entry(
                 ],
             ),
         },
-        DreameVacuum.async_set_threshold.__name__,
+        guarded("vacuum_set_threshold", DreameVacuum.async_set_threshold.__name__),
     )
 
     platform.async_register_entity_service(
@@ -568,7 +569,7 @@ async def async_setup_entry(
                 ],
             ),
         },
-        DreameVacuum.async_set_predefined_points.__name__,
+        guarded("vacuum_set_predefined_points", DreameVacuum.async_set_predefined_points.__name__),
     )
 
     platform.async_register_entity_service(
@@ -578,7 +579,7 @@ async def async_setup_entry(
             vol.Required("rotation"): vol.All(vol.Coerce(int), vol.Clamp(min=-360, max=360)),
             vol.Optional("prompt"): cv.boolean,
         },
-        DreameVacuum.async_remote_control_move_step.__name__,
+        guarded("vacuum_remote_control_move_step", DreameVacuum.async_remote_control_move_step.__name__),
     )
 
     platform.async_register_entity_service(
@@ -589,7 +590,7 @@ async def async_setup_entry(
             vol.Required("md5"): cv.string,
             vol.Required("size"): cv.positive_int,
         },
-        DreameVacuum.async_install_voice_pack.__name__,
+        guarded("vacuum_install_voice_pack", DreameVacuum.async_install_voice_pack.__name__),
     )
 
     platform.async_register_entity_service(
@@ -598,7 +599,7 @@ async def async_setup_entry(
             vol.Required("map_id"): cv.positive_int,
             vol.Required("map_name"): cv.string,
         },
-        DreameVacuum.async_rename_map.__name__,
+        guarded("vacuum_rename_map", DreameVacuum.async_rename_map.__name__),
     )
 
     platform.async_register_entity_service(
@@ -607,7 +608,7 @@ async def async_setup_entry(
             vol.Required("recovery_map_index"): cv.positive_int,
             vol.Optional("map_id"): cv.positive_int,
         },
-        DreameVacuum.async_restore_map.__name__,
+        guarded("vacuum_restore_map", DreameVacuum.async_restore_map.__name__),
     )
 
     platform.async_register_entity_service(
@@ -616,7 +617,7 @@ async def async_setup_entry(
             vol.Required("file_url"): cv.url,
             vol.Optional("map_id"): cv.positive_int,
         },
-        DreameVacuum.async_restore_map_from_file.__name__,
+        guarded("vacuum_restore_map_from_file", DreameVacuum.async_restore_map_from_file.__name__),
     )
 
     platform.async_register_entity_service(
@@ -624,7 +625,7 @@ async def async_setup_entry(
         {
             vol.Optional("map_id"): cv.positive_int,
         },
-        DreameVacuum.async_backup_map.__name__,
+        guarded("vacuum_backup_map", DreameVacuum.async_backup_map.__name__),
     )
 
     platform.async_register_entity_service(
@@ -633,7 +634,7 @@ async def async_setup_entry(
             vol.Optional("map_id"): cv.positive_int,
             vol.Required("segments"): vol.All([vol.Coerce(int)]),
         },
-        DreameVacuum.async_merge_segments.__name__,
+        guarded("vacuum_merge_segments", DreameVacuum.async_merge_segments.__name__),
     )
 
     platform.async_register_entity_service(
@@ -653,7 +654,7 @@ async def async_setup_entry(
                 ),
             ),
         },
-        DreameVacuum.async_split_segments.__name__,
+        guarded("vacuum_split_segments", DreameVacuum.async_split_segments.__name__),
     )
 
     platform.async_register_entity_service(
@@ -662,7 +663,7 @@ async def async_setup_entry(
             vol.Required("segment_id"): cv.positive_int,
             vol.Required("segment_name"): cv.string,
         },
-        DreameVacuum.async_rename_segment.__name__,
+        guarded("vacuum_rename_segment", DreameVacuum.async_rename_segment.__name__),
     )
 
     platform.async_register_entity_service(
@@ -670,7 +671,7 @@ async def async_setup_entry(
         {
             vol.Required("cleaning_sequence"): cv.ensure_list,
         },
-        DreameVacuum.async_set_cleaning_sequence.__name__,
+        guarded("vacuum_set_cleaning_sequence", DreameVacuum.async_set_cleaning_sequence.__name__),
     )
 
     platform.async_register_entity_service(
@@ -687,7 +688,7 @@ async def async_setup_entry(
             vol.Optional("mop_temperature"): cv.ensure_list,
             vol.Optional("mop_pressure"): cv.ensure_list,
         },
-        DreameVacuum.async_set_custom_cleaning.__name__,
+        guarded("vacuum_set_custom_cleaning", DreameVacuum.async_set_custom_cleaning.__name__),
     )
 
     platform.async_register_entity_service(
@@ -700,7 +701,7 @@ async def async_setup_entry(
                 [vol.Coerce(str)], [[vol.Coerce(str)]], [vol.Coerce(int)], [[vol.Coerce(int)]]
             ),
         },
-        DreameVacuum.async_set_custom_carpet_cleaning.__name__,
+        guarded("vacuum_set_custom_carpet_cleaning", DreameVacuum.async_set_custom_carpet_cleaning.__name__),
     )
 
     platform.async_register_entity_service(
@@ -709,7 +710,7 @@ async def async_setup_entry(
             vol.Required("type"): vol.Any(dict[str, list[int]]),
             vol.Optional("map_id"): vol.Coerce(int),
         },
-        DreameVacuum.async_set_segment_type.__name__,
+        guarded("vacuum_set_segment_type", DreameVacuum.async_set_segment_type.__name__),
     )
 
     platform.async_register_entity_service(
@@ -718,7 +719,7 @@ async def async_setup_entry(
             vol.Optional("segments"): vol.All(list, [vol.Coerce(int)]),
             vol.Optional("map_id"): vol.Coerce(int),
         },
-        DreameVacuum.async_set_hidden_segments.__name__,
+        guarded("vacuum_set_hidden_segments", DreameVacuum.async_set_hidden_segments.__name__),
     )
 
     platform.async_register_entity_service(
@@ -727,7 +728,7 @@ async def async_setup_entry(
             vol.Required("material"): vol.Any(dict[str, list[int]]),
             vol.Optional("map_id"): vol.Coerce(int),
         },
-        DreameVacuum.async_set_floor_material.__name__,
+        guarded("vacuum_set_floor_material", DreameVacuum.async_set_floor_material.__name__),
     )
 
     platform.async_register_entity_service(
@@ -747,7 +748,7 @@ async def async_setup_entry(
                 ],
             ),
         },
-        DreameVacuum.async_set_low_lying_area.__name__,
+        guarded("vacuum_set_low_lying_area", DreameVacuum.async_set_low_lying_area.__name__),
     )
 
     platform.async_register_entity_service(
@@ -774,7 +775,7 @@ async def async_setup_entry(
                 ],
             ),
         },
-        DreameVacuum.async_set_furniture.__name__,
+        guarded("vacuum_set_furniture", DreameVacuum.async_set_furniture.__name__),
     )
 
     platform.async_register_entity_service(
@@ -794,7 +795,7 @@ async def async_setup_entry(
                 ],
             ),
         },
-        DreameVacuum.async_set_curtain.__name__,
+        guarded("vacuum_set_curtain", DreameVacuum.async_set_curtain.__name__),
     )
 
     platform.async_register_entity_service(
@@ -803,7 +804,7 @@ async def async_setup_entry(
             vol.Required("mop_type"): vol.Any(dict[str, str]),
             vol.Optional("map_id"): vol.Coerce(int),
         },
-        DreameVacuum.async_set_mop_type.__name__,
+        guarded("vacuum_set_mop_type", DreameVacuum.async_set_mop_type.__name__),
     )
 
     platform.async_register_entity_service(
@@ -832,7 +833,7 @@ async def async_setup_entry(
                 ]
             ),
         },
-        DreameVacuum.async_reset_consumable.__name__,
+        guarded("vacuum_reset_consumable", DreameVacuum.async_reset_consumable.__name__),
     )
 
     platform.async_register_entity_service(
@@ -841,13 +842,13 @@ async def async_setup_entry(
             vol.Required("shortcut_id"): cv.positive_int,
             vol.Required("shortcut_name"): cv.string,
         },
-        DreameVacuum.async_rename_shortcut.__name__,
+        guarded("vacuum_rename_shortcut", DreameVacuum.async_rename_shortcut.__name__),
     )
 
     platform.async_register_entity_service(
         "vacuum_delete_shortcut",
         {vol.Required("shortcut_id"): cv.positive_int},
-        DreameVacuum.async_delete_shortcut.__name__,
+        guarded("vacuum_delete_shortcut", DreameVacuum.async_delete_shortcut.__name__),
     )
 
     platform.async_register_entity_service(
@@ -857,7 +858,7 @@ async def async_setup_entry(
             vol.Required("y"): vol.All(vol.Coerce(float)),
             vol.Required("obstacle_ignored"): vol.All(vol.Coerce(bool)),
         },
-        DreameVacuum.async_set_obstacle_ignore.__name__,
+        guarded("vacuum_set_obstacle_ignore", DreameVacuum.async_set_obstacle_ignore.__name__),
     )
 
     platform.async_register_entity_service(
@@ -866,7 +867,7 @@ async def async_setup_entry(
             vol.Required("x"): vol.All(vol.Coerce(int)),
             vol.Required("y"): vol.All(vol.Coerce(int)),
         },
-        DreameVacuum.async_set_router_position.__name__,
+        guarded("vacuum_set_router_position", DreameVacuum.async_set_router_position.__name__),
     )
 
     platform.async_register_entity_service(
@@ -895,7 +896,7 @@ async def async_setup_entry(
             ),
             vol.Optional("map_id"): vol.Coerce(int),
         },
-        DreameVacuum.async_set_walls.__name__,
+        guarded("vacuum_set_walls", DreameVacuum.async_set_walls.__name__),
     )
 
     platform.async_register_entity_service(
@@ -905,13 +906,13 @@ async def async_setup_entry(
             vol.Optional("value"): vol.Any(vol.Coerce(int), vol.Coerce(str), vol.Coerce(bool)),
             vol.Optional("params"): vol.Any([vol.Coerce(int)], [vol.Coerce(str)], [vol.Coerce(bool)]),
         },
-        DreameVacuum.async_set_property.__name__,
+        guarded("vacuum_set_property", DreameVacuum.async_set_property.__name__),
     )
 
     platform.async_register_entity_service(
         "vacuum_call_action",
         {vol.Required("key"): cv.string, vol.Optional("value"): cv.string},
-        DreameVacuum.async_call_action.__name__,
+        guarded("vacuum_call_action", DreameVacuum.async_call_action.__name__),
     )
 
     activity_class = None
@@ -1575,6 +1576,7 @@ class DreameVacuum(DreameVacuumEntity, StateVacuumEntity):
 
     async def async_send_command(self, command: str, params=None, **kwargs) -> None:
         """Send a command to a vacuum cleaner."""
+        await check_admin(self.hass, self._context)
         await self._try_command("Unable to call send_command: %s", self.device.send_command, command, params)
 
     async def async_reset_consumable(self, consumable: str) -> None:

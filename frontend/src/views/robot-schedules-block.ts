@@ -41,12 +41,19 @@ export class DcRobotSchedules extends SectionBase {
   private _changed = false;
   /** Effets attendus des dernières actions, le temps que le robot les reflète. */
   private _pending = new Map<number, Pending>();
+  private _timer?: number;
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    window.clearTimeout(this._timer);
+  }
 
   private _expect(id: number, task: RobotTask | null): void {
     this._pending.set(id, { task, until: Date.now() + PENDING_MS });
     this.requestUpdate();
-    // Fin du délai : nouveau rendu, l'attribut refait foi.
-    setTimeout(() => this.requestUpdate(), PENDING_MS + 50);
+    // Fin du délai (le dernier attendu) : nouveau rendu, l'attribut refait foi.
+    window.clearTimeout(this._timer);
+    this._timer = window.setTimeout(() => this.requestUpdate(), PENDING_MS + 50);
   }
 
   private _tasks(): RobotTask[] | undefined {
@@ -214,7 +221,7 @@ export class DcRobotSchedules extends SectionBase {
         ? html`<div class="list">
             ${tasks.map(
               (t) => html`<div class="item">
-                ${admin ? renderSwitch(t.enabled, () => !this._busy && this._toggle(t), t.time) : nothing}
+                ${admin ? renderSwitch(t.enabled, () => !this._busy && this._toggle(t), `${t.time} · ${this._summary(t)}`) : nothing}
                 <div class="grow">
                   <div class="title">${t.time}</div>
                   <div class="sub">${this._summary(t)}</div>

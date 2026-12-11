@@ -160,8 +160,16 @@ export abstract class ViewBase extends LitElement {
     return localize(this.hass, key, vars);
   }
 
+  /** Page rechargée ou fermée avec des modifications non enregistrées : le navigateur demande. */
+  private _onBeforeUnload = (ev: BeforeUnloadEvent) => {
+    if (!this._sectionEl?.isDirty()) return;
+    ev.preventDefault();
+    ev.returnValue = "";
+  };
+
   connectedCallback(): void {
     super.connectedCallback();
+    window.addEventListener("beforeunload", this._onBeforeUnload);
     document.addEventListener("visibilitychange", this._onVisibility);
     this._subscribe();
     // Ouvert dans un onglet déjà caché : aucun « visibilitychange » ne viendra, on arme la pause.
@@ -170,6 +178,7 @@ export abstract class ViewBase extends LitElement {
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
+    window.removeEventListener("beforeunload", this._onBeforeUnload);
     document.removeEventListener("visibilitychange", this._onVisibility);
     this._tools.set(false);
     window.clearTimeout(this._hideTimer);
@@ -182,6 +191,13 @@ export abstract class ViewBase extends LitElement {
 
   protected willUpdate(changed: Map<string, unknown>): void {
     if (changed.has("_model") || changed.has("hass")) this._updateProgress();
+    // Autre étage : le menu d'appui long et la fiche d'obstacle portaient sur l'ancien (numéro
+    // de pièce, position) ; une action envoyée maintenant viserait le mauvais endroit.
+    const previous = changed.get("_model") as MapModel | undefined;
+    if (previous && this._model && previous.floorId !== this._model.floorId) {
+      this._hold = undefined;
+      this._obstacle = undefined;
+    }
     if (changed.has("device")) {
       this._subscribe();
       // Même robot, caméra de carte apparue ou retirée : l'image native suit.

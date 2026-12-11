@@ -217,12 +217,15 @@ async def test_ws_toggle_already_in_that_state_or_unknown(hass, hass_ws_client):
 
 
 class _StaleRobot:
-    """Mémoire amont qu'une relecture en retard remet à l'ancienne liste (`stale`)."""
+    """Mémoire amont (`value`) qu'une relecture en retard remet à l'ancienne liste (`stale`) ;
+    liste réellement dans le robot (`robot`), modifiable depuis l'appli Dreame (`app`)."""
 
     device_connected = True
 
     def __init__(self, raw):
         self.value = raw
+        self.robot = raw
+        self.rereads = 0
         self.writes = []
         self.deleted = []
         self.status = SimpleNamespace(schedule=[])
@@ -239,7 +242,7 @@ class _StaleRobot:
         if value == self.value:
             return False
         self.writes.append(value)
-        self.value = value
+        self.value = self.robot = value
         self._parse()
         return True
 
@@ -247,10 +250,21 @@ class _StaleRobot:
         self.value = raw
         self._parse()
 
+    def app(self, raw):
+        """Modification faite dans l'appli Dreame : le robot l'a, pas la mémoire amont."""
+        self.robot = raw
+
+    def _request_properties(self, props):
+        assert props == [DreameVacuumProperty.SCHEDULE]
+        self.rereads += 1
+        self.value = self.robot
+        self._parse()
+        return True
+
     def delete_scheduled_task(self, task_id):
         assert any(t.id == task_id for t in self.status.schedule), "l'amont refuserait : NotFoundException"
         self.deleted.append(task_id)
-        self.value = ";".join(t for t in self.value.split(";") if t and int(t.split("-")[0]) != task_id)
+        self.value = self.robot = ";".join(t for t in self.value.split(";") if t and int(t.split("-")[0]) != task_id)
         self._parse()
         return {"code": 0}
 
@@ -304,9 +318,37 @@ async def test_last_written_list_is_the_base_only_for_a_while(hass, hass_ws_clie
     # Horloge du module seulement (pas celle de la boucle asyncio de HA).
     with patch.object(robot_schedules, "time", SimpleNamespace(monotonic=lambda: clock[0])):
         await _send(hass, hass_ws_client, robot, {"type": "dreame_control/robot_schedule/delete", "schedule_id": 3})
-        # Plus tard, la programmation a été recréée dans l'appli Dreame : la mémoire amont fait foi.
+        # Plus tard, la programmation a été recréée dans l'appli Dreame : le robot fait foi.
         clock[0] += robot_schedules.RECENT_S + 1
-        robot.stale(REAL)
+        robot.app(REAL)
         msg = await _send(hass, hass_ws_client, robot, {"type": "dreame_control/robot_schedule/toggle", "schedule_id": 1, "enabled": False})
     assert msg["success"], msg
     assert "3-0-23:10" in robot.writes[-1]
+
+
+async def test_changes_made_in_the_dreame_app_are_reread_before_writing(hass, hass_ws_client):
+    """Copie amont non relue depuis des heures : une programmation supprimée dans l'appli ne
+    revient pas, une ajoutée n'est pas perdue de la liste envoyée."""
+    robot = _StaleRobot(REAL)
+    added = "5-1-07:00-1000000-1-0-1-2-0"
+    robot.app(";".join([*REAL.split(";")[1:], added]))  # n°2 supprimée, n°5 ajoutée dans l'appli
+    msg = await _send(hass, hass_ws_client, robot, {"type": "dreame_control/robot_schedule/toggle", "schedule_id": 1, "enabled": False})
+    assert msg["success"], msg
+    assert robot.rereads == 1
+    assert robot.writes[-1].split(";") == ["1-0-20:09-1111111-1-0-3-3-0", "3-0-23:10-0000000-0-0-3-3-0", added]
+
+
+async def test_schedule_deleted_in_the_app_is_not_found(hass, hass_ws_client):
+    robot = _StaleRobot(REAL)
+    robot.app(";".join(REAL.split(";")[1:]))  # n°2 supprimée dans l'appli
+    msg = await _send(hass, hass_ws_client, robot, {"type": "dreame_control/robot_schedule/delete", "schedule_id": 2})
+    assert msg["error"]["code"] == "not_found"
+    assert robot.deleted == []
+
+
+async def test_reread_failure_writes_nothing(hass, hass_ws_client):
+    device = _device()
+    device._request_properties.side_effect = RuntimeError("device_unavailable")
+    msg = await _send(hass, hass_ws_client, device, {"type": "dreame_control/robot_schedule/save", "task": _task()})
+    assert not msg["success"]
+    device.set_property.assert_not_called()

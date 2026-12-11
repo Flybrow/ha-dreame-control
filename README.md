@@ -141,9 +141,13 @@ no longer need them.
   notifications; turn them off in the options of one of them. An error already
   present when Home Assistant starts is not notified, and the "auto empty not
   performed (Do not disturb)" information is only reported when it happens.
-- **Protected map changes** (in the Dreame Control interface; the
-  `dreame_control.*` Home Assistant actions stay open to whoever can call
-  them): admins only; refused right away when the robot is offline; one at a
+- **Protected map changes**: admins only, in the Dreame Control interface and
+  for the Home Assistant actions that change the map or the robot deeply
+  (`dreame_control.vacuum_delete_map`, `vacuum_restore_map`,
+  `vacuum_merge_segments`, `vacuum_set_restricted_zone`, `vacuum_set_property`,
+  `vacuum.send_command`…) when a user calls them, directly or through a script
+  they run; automations still can, and everyday actions (cleaning,
+  rooms, go to a point) stay open to everyone; refused right away when the robot is offline; one at a
   time per robot (double click, two tabs); a command refused by the robot is
   reported as such. If the map changes while editing (another floor), the edit
   is dropped instead of being written to the wrong map. Before a merge, split or

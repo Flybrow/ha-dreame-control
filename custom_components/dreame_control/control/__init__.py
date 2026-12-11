@@ -11,7 +11,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import instance_id
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from ..const import DOMAIN
+from ..const import DOMAIN, LOGGER
 from . import local_map as local_map_api
 from . import settings as settings_api
 from .assist import async_setup_assist
@@ -60,13 +60,27 @@ async def async_setup_control(hass: HomeAssistant) -> None:
 
 
 async def async_setup_entry_control(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Par appareil : réglages Dreame Control et notifications."""
-    settings = await async_load_settings(hass, entry.entry_id)
-    notifier = Notifier(hass, entry.entry_id, settings)
-    notifier.start(hass.data[DOMAIN][entry.entry_id])
-    hass.data.setdefault(DATA_NOTIFIERS, {})[entry.entry_id] = notifier
-    if DATA_ASSIST not in hass.data:
-        hass.data[DATA_ASSIST] = async_setup_assist(hass)
+    """Par appareil : réglages Dreame Control et notifications.
+
+    Appelée une fois le robot connecté et ses entités chargées : une erreur ici (réglages
+    illisibles…) ne doit pas faire échouer l'entrée, qui resterait connectée sans être
+    déchargée (une nouvelle tentative ouvrirait une seconde connexion). Le robot reste donc
+    utilisable ; seules les fonctions Dreame Control en échec manquent, avec un journal.
+    """
+    try:
+        settings = await async_load_settings(hass, entry.entry_id)
+        notifier = Notifier(hass, entry.entry_id, settings)
+        # Enregistré avant le démarrage : arrêté au déchargement même s'il a échoué à moitié.
+        hass.data.setdefault(DATA_NOTIFIERS, {})[entry.entry_id] = notifier
+        notifier.start(hass.data[DOMAIN][entry.entry_id])
+    except Exception:  # noqa: BLE001 - le robot reste utilisable
+        LOGGER.exception("Dreame Control : notifications non préparées pour %s", entry.title)
+    # Indépendant des notifications : une erreur de l'un ne prive pas de l'autre.
+    try:
+        if DATA_ASSIST not in hass.data:
+            hass.data[DATA_ASSIST] = async_setup_assist(hass)
+    except Exception:  # noqa: BLE001 - le robot reste utilisable
+        LOGGER.exception("Dreame Control : phrases Assist non préparées")
 
 
 @callback

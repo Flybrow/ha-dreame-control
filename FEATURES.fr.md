@@ -187,7 +187,7 @@ qu'elle le remplace.
 ### Pièces
 - **Renommer**, **diviser** (ligne de coupe à placer), **fusionner** deux
   pièces voisines.
-- **Masquer** une pièce.
+- **Masquer** une pièce ; les pièces masquées sont listées pour les ré-afficher.
 - **Type de pièce** (cuisine, chambre…), **type de sol** (parquet, carrelage)
   et **sens des lames**.
 - **Réglages par pièce** (selon le modèle) : aspiration, eau, passages, mode,
@@ -469,8 +469,18 @@ Utilisables dans les automatisations et scripts (`dreame_control.*`) :
 | Divers | `vacuum_reset_consumable`, `vacuum_rename_shortcut`, `vacuum_delete_shortcut`, `vacuum_set_obstacle_ignore`, `vacuum_install_voice_pack` |
 | Avancé | `vacuum_set_property`, `vacuum_call_action` (accès direct aux propriétés et actions du robot) |
 
-Ces actions restent ouvertes à quiconque peut appeler des actions dans Home
-Assistant : les protections de l'interface (ci-dessous) ne s'y appliquent pas.
+Celles qui modifient la carte ou le robot en profondeur (Cartes sauf
+`vacuum_request_map` et `vacuum_select_map` ; renommer, fusionner, diviser,
+masquer des pièces et type de sol ; Zones et objets sauf
+`vacuum_set_custom_carpet_cleaning` ; renommer et supprimer un raccourci, pack
+vocal, Avancé), ainsi que la commande brute `vacuum.send_command`, sont
+réservées aux administrateurs quand un utilisateur les appelle, directement ou
+par un script qu'il lance ; les automatisations peuvent toujours s'en servir.
+Les autres (nettoyage, réglages des pièces, consommables, obstacles) restent
+ouvertes à quiconque peut appeler des actions dans Home Assistant, comme les
+entités de l'intégration (listes de choix, boutons). Les autres protections
+de l'interface (ci-dessous : verrou, contrôle d'étage, sauvegarde) ne
+s'appliquent pas aux actions.
 
 ## 17. Événements
 

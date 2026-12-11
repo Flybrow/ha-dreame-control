@@ -238,6 +238,142 @@ async def test_status_proof_list_never_refreshed(fast_sleep, monkeypatch):
     assert await _run(device, fast_sleep) == "status"
 
 
+async def test_late_version_of_a_status_proven_backup_is_not_proof_of_the_next(fast_sleep, monkeypatch):
+    """Sauvegarde 1 prouvée par l'état, liste pas encore relue ; sauvegarde 2 lancée tout de
+    suite, qui échoue : la version de la 1 apparaît pendant l'attente de la 2 (absente de la
+    liste « avant », datée de moins de 2 min) et ne doit pas faire croire la 2 réussie."""
+    monkeypatch.setattr(robot_ops, "RECOVERY_REFRESH_TIMEOUT", 2)
+    monkeypatch.setattr(robot_ops, "BACKUP_TIMEOUT", 3)
+    device = _Device([(RUNNING, None), (SUCCESS, None)], initial=IDLE)
+    assert await _run(device, fast_sleep) == "status"
+    device._steps = [(RUNNING, "backup"), (RUNNING, None), (RUNNING, None), (RUNNING, None)]
+    with pytest.raises(RobotError) as err:
+        await backup_map(_HASS, device, 1)
+    assert err.value.code == "backup_failed"
+
+
+async def test_next_backup_proven_by_its_own_version_after_a_late_one(fast_sleep, monkeypatch):
+    # Même enchaînement, mais la 2 réussit : sa propre version (la deuxième nouvelle) prouve.
+    monkeypatch.setattr(robot_ops, "RECOVERY_REFRESH_TIMEOUT", 2)
+    device = _Device([(RUNNING, None), (SUCCESS, None)], initial=IDLE)
+    assert await _run(device, fast_sleep) == "status"
+    device._steps = [(RUNNING, "backup"), (RUNNING, "backup")]
+    assert await backup_map(_HASS, device, 1) == "version"
+
+
+async def test_previous_version_listed_before_the_next_backup(fast_sleep, monkeypatch):
+    # La version de la 1 est apparue avant le lancement de la 2 (dans « avant ») : une seule
+    # nouvelle version suffit alors à prouver la 2.
+    monkeypatch.setattr(robot_ops, "RECOVERY_REFRESH_TIMEOUT", 2)
+    device = _Device([(RUNNING, None), (SUCCESS, None)], initial=IDLE)
+    assert await _run(device, fast_sleep) == "status"
+    device.map_data.recovery_map_list.append(_version("v1"))
+    device._steps = [(RUNNING, "backup")]
+    assert await backup_map(_HASS, device, 1) == "version"
+
+
+async def test_owed_version_kept_after_a_failed_backup(fast_sleep, monkeypatch):
+    # La 2 échoue sans que la version de la 1 soit apparue ; elle apparaît pendant la 3, qui
+    # échoue aussi : toujours pas une preuve.
+    monkeypatch.setattr(robot_ops, "RECOVERY_REFRESH_TIMEOUT", 2)
+    monkeypatch.setattr(robot_ops, "BACKUP_TIMEOUT", 2)
+    device = _Device([(RUNNING, None), (SUCCESS, None)], initial=IDLE)
+    assert await _run(device, fast_sleep) == "status"
+    device._steps = [(RUNNING, None)] * 3
+    with pytest.raises(RobotError):
+        await backup_map(_HASS, device, 1)
+    device._steps = [(RUNNING, "backup"), (RUNNING, None), (RUNNING, None)]
+    with pytest.raises(RobotError):
+        await backup_map(_HASS, device, 1)
+
+
+async def test_device_unloaded_during_the_wait_sends_nothing(fast_sleep):
+    """Intégration rechargée pendant l'attente de la sauvegarde : l'ancien appareil (déconnecté)
+    n'envoie pas la modification ; refus « reloaded », même si la sauvegarde aboutit ensuite."""
+    device = _Device([(RUNNING, None), (SUCCESS, "backup")], initial=IDLE)
+    real_step = device.step
+
+    def step():
+        real_step()
+        device.disconnected = True
+
+    device.step = step
+    with pytest.raises(RobotError) as err:
+        await _run(device, fast_sleep)
+    assert err.value.code == "reloaded"
+
+
+async def test_two_late_versions_are_not_proof_of_a_third_backup(fast_sleep, monkeypatch):
+    """Sauvegardes 1 et 2 prouvées par l'état, liste jamais relue ; la 3 échoue, mais les
+    versions de la 1 et de la 2 apparaissent pendant son attente : pas une preuve."""
+    monkeypatch.setattr(robot_ops, "RECOVERY_REFRESH_TIMEOUT", 2)
+    monkeypatch.setattr(robot_ops, "BACKUP_TIMEOUT", 3)
+    device = _Device([(RUNNING, None), (SUCCESS, None)], initial=IDLE)
+    assert await _run(device, fast_sleep) == "status"
+    # Déjà « réussi » avant l'envoi : il faut un vrai cycle (autre état, en cours, réussi).
+    device._steps = [(IDLE, None), (RUNNING, None), (SUCCESS, None)]
+    assert await backup_map(_HASS, device, 1) == "status"
+    device._steps = [(RUNNING, "backup"), (RUNNING, "backup"), (RUNNING, None), (RUNNING, None)]
+    with pytest.raises(RobotError) as err:
+        await backup_map(_HASS, device, 1)
+    assert err.value.code == "backup_failed"
+
+
+async def test_old_pending_backup_does_not_block_the_proof(fast_sleep):
+    """Sauvegarde précédente trop ancienne pour que sa version compte encore : oubliée, une
+    seule nouvelle version prouve la nouvelle sauvegarde."""
+    device = _Device([(RUNNING, "backup")], initial=SUCCESS)
+    robot_ops._UNSEEN[device] = {1: [({"old"}, time.time() - robot_ops.PENDING_WINDOW - 10)]}
+    assert await _run(device, fast_sleep) == "version"
+
+
+async def test_late_version_dated_after_the_margin_is_not_proof(fast_sleep, monkeypatch):
+    """Version de la sauvegarde précédente datée bien après son envoi (horloge du robot en
+    avance, sauvegarde longue) : elle n'est toujours pas une preuve de la nouvelle."""
+    monkeypatch.setattr(robot_ops, "BACKUP_TIMEOUT", 2)
+    device = _Device([(RUNNING, None), (RUNNING, None), (RUNNING, None)], initial=SUCCESS)
+    # Précédente envoyée il y a 80 s ; sa version apparaît pendant l'attente, datée de +50 s.
+    robot_ops._UNSEEN[device] = {1: [({"old"}, time.time() - 80)]}
+    real_step = device.step
+
+    def step():
+        real_step()
+        if not any(v.object_name == "v1" for v in device.map_data.recovery_map_list):
+            device.map_data.recovery_map_list.append(_version("v1", age=-50))
+
+    device.step = step
+    with pytest.raises(RobotError, match="in time"):
+        await _run(device, fast_sleep)
+
+
+async def test_own_version_proves_even_with_an_older_pending_one(fast_sleep, monkeypatch):
+    """Précédente prouvée par l'état il y a 200 s ; pendant la nouvelle, la liste montre enfin
+    sa version (trop ancienne pour prouver celle-ci) et celle de la nouvelle : preuve."""
+    device = _Device([(RUNNING, None)], initial=SUCCESS)
+    robot_ops._UNSEEN[device] = {1: [({"old"}, time.time() - 200)]}
+    real_step = device.step
+
+    def step():
+        real_step()
+        if len(device.map_data.recovery_map_list) == 1:
+            device.map_data.recovery_map_list += [_version("vA", age=195), _version("vC")]
+
+    device.step = step
+    assert await _run(device, fast_sleep) == "version"
+
+
+async def test_timed_out_backup_listed_late_is_not_proof_of_the_next(fast_sleep, monkeypatch):
+    """Sauvegarde non confirmée à temps (l'utilisateur continue sans), mais faite : sa version,
+    listée pendant la suivante qui échoue, n'est pas une preuve de celle-ci."""
+    monkeypatch.setattr(robot_ops, "BACKUP_TIMEOUT", 2)
+    device = _Device([(RUNNING, None)] * 3, initial=IDLE)
+    with pytest.raises(RobotError):
+        await _run(device, fast_sleep)
+    device._steps = [(RUNNING, "backup"), (RUNNING, None), (RUNNING, None)]
+    with pytest.raises(RobotError):
+        await backup_map(_HASS, device, 1)
+
+
 async def test_backup_command_error():
     device = _Device([])
 

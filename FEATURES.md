@@ -179,7 +179,7 @@ If a cleaning is running, these actions ask to confirm that they replace it.
 
 ### Rooms
 - **Rename**, **split** (place the cut line), **merge** two neighbouring rooms.
-- **Hide** a room.
+- **Hide** a room; hidden rooms are listed to show them again.
 - **Room type** (kitchen, bedroom…), **floor type** (wood, tile) and **plank
   direction**.
 - **Per-room settings** (depending on the model): suction, water, passes,
@@ -441,8 +441,16 @@ Usable in automations and scripts (`dreame_control.*`):
 | Other | `vacuum_reset_consumable`, `vacuum_rename_shortcut`, `vacuum_delete_shortcut`, `vacuum_set_obstacle_ignore`, `vacuum_install_voice_pack` |
 | Advanced | `vacuum_set_property`, `vacuum_call_action` (direct access to the robot's properties and actions) |
 
-These actions stay open to anyone who can call actions in Home Assistant: the
-interface's protections (below) do not apply to them.
+Those that change the map or the robot deeply (Maps except `vacuum_request_map`
+and `vacuum_select_map`; renaming, merging, splitting, hiding rooms and floor
+type; Zones and objects except `vacuum_set_custom_carpet_cleaning`; shortcut
+renaming and deletion, voice pack, Advanced), as well as the raw
+`vacuum.send_command`, are reserved for administrators when a user calls them,
+directly or through a script they run; automations can still use them. The
+others (cleaning, room settings, consumables, obstacles) stay open to anyone who
+can call actions in Home Assistant, as do the integration's entities (selects,
+buttons). The interface's other protections (below: lock, floor check, backup)
+do not apply to actions.
 
 ## 17. Events
 

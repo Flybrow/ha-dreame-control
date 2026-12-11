@@ -179,7 +179,12 @@ def _apply(hass: HomeAssistant, entry_id: str, pending: dict[str, Any]) -> tuple
 
     if device_custom := pending["custom"]["device"]:
         for device in dr.async_entries_for_config_entry(devices, entry_id):
-            devices.async_update_device(device.id, **_changes(device_custom))
+            # Comme une entité : un échec est rendu dans le compte rendu, la bascule continue.
+            try:
+                devices.async_update_device(device.id, **_changes(device_custom))
+            except Exception as err:  # noqa: BLE001 - on continue et on rend compte
+                LOGGER.warning("Dreame Control : personnalisation de l'appareil impossible : %s", err)
+                failed.append({"entity": device.name_by_user or device.name or device.id, "error": str(err)})
     return done, failed
 
 

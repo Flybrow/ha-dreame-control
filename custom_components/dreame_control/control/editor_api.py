@@ -26,7 +26,7 @@ from homeassistant.core import HomeAssistant
 from ..const import LOGGER
 from .devices import DeviceNotFound, floor_id, floor_key, get_coordinator, same_floor
 from .history import FLOOR_KEY, Restrictions, current_restrictions, get_history
-from .robot_ops import RobotError, backup_map, check_response, map_change, send_acknowledged
+from .robot_ops import NAME, RobotError, backup_map, check_response, ensure_current, map_change, send_acknowledged
 
 RECT = vol.All([vol.Coerce(int)], vol.Length(min=4, max=4))
 RESTRICTIONS = {
@@ -76,6 +76,8 @@ async def _apply(
         await get_history(hass, entry_id).async_add(key, previous, reason)
         if floor_key(device.status.current_map) != key:
             raise RobotError("other_map", OTHER_MAP)
+        # Rechargement pendant l'enregistrement de l'instantané : rien n'est envoyé.
+        ensure_current(device)
         return await send_acknowledged(
             hass, device.set_restricted_zone, data["walls"], data["zones"], data["no_mops"], wait=CONFIRM_TIMEOUT
         )
@@ -235,7 +237,7 @@ async def ws_history_import(hass, connection, msg) -> None:
         vol.Optional("segments"): [vol.Coerce(int)],
         vol.Optional("segment"): vol.Coerce(int),
         vol.Optional("line"): RECT,
-        vol.Optional("name"): str,
+        vol.Optional("name"): NAME,
         # Étage sur lequel l'utilisateur a choisi les pièces (absent : anciennes interfaces).
         vol.Optional("map_id"): vol.Any(None, int),
         # Continuer même si la sauvegarde échoue (confirmé par l'utilisateur).
@@ -457,6 +459,8 @@ async def ws_map_objects_save(hass, connection, msg) -> None:
             else:
                 args = (msg[key],)
             try:
+                # Rechargement entre deux étapes : la suite n'est pas envoyée (« partial »).
+                ensure_current(device)
                 await hass.async_add_executor_job(getattr(device, method), *args)
             except Exception as err:
                 if not applied:

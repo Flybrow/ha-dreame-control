@@ -11,7 +11,7 @@ import { furnitureLabel } from "../map/furniture-types";
 import { localFurnituresFor } from "../map/local-map";
 import { zonesAfterObjectTap } from "./zone-rules";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
-import { canResume, isAvailable, vacuumActions } from "./vacuum-actions";
+import { canResume, isAvailable, replacesTask, vacuumActions } from "./vacuum-actions";
 import { sectionStyles } from "./styles";
 import { renderChoice, renderRepeats, renderRoomButtons } from "./widgets";
 import { entityLabel, isUsable } from "./entity-controls";
@@ -171,7 +171,20 @@ export class DcCleanSection extends SectionBase {
     this._zones = [...this._zones, rectAround(x + shift, y - shift, DEFAULT_ZONE_SIZE, "zone")];
   }
 
+  /** Démarrer : bouton bloqué jusqu'à la réponse (pas de double envoi sur un double-clic). */
   private async _start(): Promise<void> {
+    if (this._sending) return;
+    this._sending = true;
+    try {
+      await this._startNow();
+    } catch {
+      // Refus déjà signalé par Home Assistant.
+    } finally {
+      this._sending = false;
+    }
+  }
+
+  private async _startNow(): Promise<void> {
     const vac = this.vacuum;
     if (!vac || !this.hass) return;
     // Même condition que le libellé « Reprendre » : seule une tâche interrompue reprend ;
@@ -199,6 +212,8 @@ export class DcCleanSection extends SectionBase {
     const vac = this.vacuum;
     const t = this._target;
     if (!vac || !t || !this.hass || this._sending) return;
+    // Remplace la tâche en cours : même confirmation que le menu d'appui long.
+    if (replacesTask(vac) && !confirm(this.t("replace_task_confirm"))) return;
     const [x, y] = t.points;
     // Pas de double envoi : bouton bloqué jusqu'à la réponse.
     this._sending = true;
@@ -265,7 +280,7 @@ export class DcCleanSection extends SectionBase {
         ${shortcuts.map(({ id, state }) => {
           const name = entityLabel(state, this.device?.name);
           return html`<span class="shortcut">
-            <button class="btn outline" @click=${() => this.hass?.callService("button", "press", { entity_id: state.entity_id })}>${name}</button>
+            <button class="btn outline" @click=${() => this.hass?.callService("button", "press", { entity_id: state.entity_id }).catch(() => undefined)}>${name}</button>
             ${admin
               ? html`<button class="btn icon-only" title=${this.t("rename")} aria-label=${`${this.t("rename")} ${name}`} @click=${() => this._renameShortcut(id, name)}>
                     ${icon(mdiPencil, 16)}
@@ -368,7 +383,7 @@ export class DcCleanSection extends SectionBase {
       <div class="actions" style="flex-wrap:nowrap">
         ${actions.main.service === "pause"
           ? html`<button class="btn primary big" ?disabled=${!actions.main.enabled} @click=${() => this._call("pause")}>${icon(mdiPause)} ${this.t("pause")}</button>`
-          : html`<button class="btn primary big" ?disabled=${!ready || !actions.main.enabled} @click=${() => this._start().catch(() => undefined)}>${icon(mdiPlay)} ${startLabel}</button>`}
+          : html`<button class="btn primary big" ?disabled=${!ready || !actions.main.enabled || this._sending} @click=${this._start}>${icon(mdiPlay)} ${startLabel}</button>`}
         <button class="btn icon-only" title=${this.t("stop")} aria-label=${this.t("stop")} ?disabled=${!actions.stop.enabled} @click=${() => this._call("stop")}>${icon(mdiStop)}</button>
         ${actions.dock.visible
           ? html`<button class="btn icon-only" title=${this.t("dock")} aria-label=${this.t("dock")} ?disabled=${!actions.dock.enabled} @click=${() => this._call("return_to_base")}>

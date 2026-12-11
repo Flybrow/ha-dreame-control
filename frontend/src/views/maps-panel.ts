@@ -22,6 +22,7 @@ import { localize, type StringKey } from "../i18n";
 import { MapModel, type RawMap } from "../map/model";
 import { listRobotAutomations, schedulesOnFloor } from "./automations";
 import { formatDateTime } from "./format";
+import { robotTasks } from "./robot-schedules";
 import { sectionStyles } from "./styles";
 
 /** Libellé du type de version de récupération (« backup » : sauvegarde faite par le robot à la demande). */
@@ -163,16 +164,22 @@ export class DcMapsPanel extends LitElement {
   }
 
   /**
-   * Suppression d'une carte : les programmations de pièces ou zones de cet étage ne
-   * partiront plus jamais (condition d'étage toujours fausse) ; la confirmation le dit.
+   * Suppression d'une carte : les programmations de pièces ou zones de cet étage (de Home
+   * Assistant ou du robot) ne partiront plus jamais ; la confirmation le dit.
    */
   private async _deleteMap(map: RobotMap, name: string): Promise<void> {
+    // Bouton bloqué pendant la lecture : deux clics rapides ne demandent pas deux fois.
+    if (this._busy) return;
+    this._busy = true;
     let count = 0;
     try {
       count = schedulesOnFloor(await listRobotAutomations(this.hass!, this.device!), map.map_id).length;
     } catch {
-      // Liste illisible : confirmation simple.
+      // Liste illisible : seules celles du robot sont comptées.
+    } finally {
+      this._busy = false;
     }
+    count += (robotTasks(this._vacuum()) ?? []).filter((t) => t.rooms.length > 0 && t.mapId === map.map_id).length;
     await this._do(
       { op: "delete", map_id: map.map_id },
       count ? this._t("delete_map_confirm_schedules", { name, count }) : this._t("delete_map_confirm", { name }),

@@ -286,6 +286,28 @@ def _zones_device(accept: bool):
     return device, sent
 
 
+async def test_zones_reload_while_saving_the_snapshot_sends_nothing(hass, client):
+    """Intégration rechargée pendant l'enregistrement de l'instantané : l'ancien appareil
+    (déconnecté) n'envoie pas les zones."""
+    from custom_components.dreame_control.control.history import get_history
+
+    device, sent = _zones_device(True)
+    history = get_history(hass, ENTRY)
+    real_add = history.async_add
+
+    async def add(*args):
+        await real_add(*args)
+        device.disconnected = True
+
+    with patch.object(editor_api, "get_coordinator", return_value=SimpleNamespace(device=device)), patch.object(history, "async_add", add):
+        await client.send_json(
+            {"id": 1, "type": "dreame_control/restrictions/save", "entry_id": ENTRY, "map_id": 3, "walls": [], "zones": [[1, 2, 3, 4]], "no_mops": []}
+        )
+        msg = await client.receive_json()
+    assert msg["error"]["code"] == "reloaded"
+    assert sent == []
+
+
 async def test_restrictions_save_confirmed_only_on_robot_acknowledgement(hass, client, monkeypatch):
     from custom_components.dreame_control.control.history import get_history
 
@@ -360,6 +382,26 @@ async def test_map_objects_save_partial_failure_reported(hass, client):
         await client.send_json({"id": 2, "type": "dreame_control/map_objects/save", "entry_id": ENTRY, "carpets": [[0, 0, 1, 1]]})
         msg = await client.receive_json()
     assert msg["error"]["code"] == "failed" and not calls
+
+
+async def test_map_objects_reload_between_steps_sends_no_more(hass, client):
+    """Intégration rechargée (ancien appareil déconnecté) après la première étape : la suite
+    n'est pas envoyée par l'ancien appareil, l'écriture partielle est signalée."""
+    device, calls = _objects_device()
+    real = device.set_carpet_area
+
+    def carpets(*args):
+        real(*args)
+        device.disconnected = True
+
+    device.set_carpet_area = carpets
+    with patch.object(editor_api, "get_coordinator", return_value=SimpleNamespace(device=device)):
+        await client.send_json(
+            {"id": 1, "type": "dreame_control/map_objects/save", "entry_id": ENTRY, "carpets": [[0, 0, 1, 1]], "curtains": [[0, 0, 5, 5]]}
+        )
+        msg = await client.receive_json()
+    assert msg["error"]["code"] == "partial"
+    assert [c[0] for c in calls] == ["set_carpet_area"]
 
 
 async def test_map_objects_save_other_floor_and_backup(hass, client):
@@ -597,6 +639,41 @@ async def test_rename_map_requires_a_name(hass, client):
     assert msg["success"], msg
     # Envoi asynchrone : confirmé par l'accusé de réception du robot.
     assert msg["result"] == {"confirmed": True}
+    assert calls == [("rename", 3, "Étage")]
+
+
+@pytest.mark.parametrize("name", ["", "   "])
+async def test_empty_names_are_refused(hass, client, name):
+    """Nom vide (ou fait d'espaces) : l'amont effacerait le nom personnalisé (carte) ou
+    donnerait une pièce sans nom ; refusé avant tout envoi au robot."""
+    device, calls = _device()
+    device.rename_map = lambda *a, **k: calls.append(("rename", *a))
+    device.set_segment_name = lambda *a, **k: calls.append(("segment", *a))
+    with (
+        patch.object(maps_api, "get_coordinator", return_value=SimpleNamespace(device=device)),
+        patch.object(editor_api, "get_coordinator", return_value=SimpleNamespace(device=device)),
+    ):
+        await client.send_json({"id": 1, "type": "dreame_control/maps/action", "entry_id": ENTRY, "op": "rename", "map_id": 3, "name": name})
+        first = await client.receive_json()
+        await client.send_json({"id": 2, "type": "dreame_control/rooms/edit", "entry_id": ENTRY, "op": "rename", "segment": 1, "name": name})
+        second = await client.receive_json()
+    assert first["error"]["code"] == "invalid_format"
+    assert second["error"]["code"] == "invalid_format"
+    assert calls == []
+
+
+async def test_map_name_trimmed(hass, client):
+    device, calls = _device()
+
+    def rename_map(map_id, name, cb=None):
+        calls.append(("rename", map_id, name))
+        cb()
+
+    device.rename_map = rename_map
+    with patch.object(maps_api, "get_coordinator", return_value=SimpleNamespace(device=device)):
+        await client.send_json({"id": 1, "type": "dreame_control/maps/action", "entry_id": ENTRY, "op": "rename", "map_id": 3, "name": "  Étage  "})
+        msg = await client.receive_json()
+    assert msg["success"], msg
     assert calls == [("rename", 3, "Étage")]
 
 

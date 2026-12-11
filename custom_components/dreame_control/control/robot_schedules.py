@@ -140,11 +140,17 @@ def _recent(hass: HomeAssistant) -> dict[str, tuple[str, float]]:
     return hass.data.setdefault(f"{DOMAIN}_schedule_recent", {})
 
 
-def _base(hass: HomeAssistant, entry_id: str, device) -> str:
-    """Liste de référence : la dernière écrite si elle est récente, sinon celle du robot."""
+async def _base(hass: HomeAssistant, entry_id: str, device) -> str:
+    """Liste de référence : la dernière écrite si elle est récente, sinon celle du robot, relue.
+
+    L'amont ne relit cette propriété qu'aux changements d'état de tâche : sa copie peut avoir des
+    heures de retard sur une modification faite dans l'appli Dreame (programmation supprimée qui
+    reviendrait à la prochaine écriture). Relue ici juste avant de construire la nouvelle liste ;
+    la mémoire amont (et l'attribut affiché) suit."""
     recent = _recent(hass).get(entry_id)
     if recent is not None and time.monotonic() - recent[1] < RECENT_S:
         return recent[0]
+    await hass.async_add_executor_job(device._request_properties, [DreameVacuumProperty.SCHEDULE])
     return device.get_property(DreameVacuumProperty.SCHEDULE) or ""
 
 
@@ -218,7 +224,7 @@ def _device(hass: HomeAssistant, entry_id: str):
 async def ws_save(hass, connection, msg) -> None:
     device = _device(hass, msg["entry_id"])
     async with _lock(hass, msg["entry_id"]):
-        base = _base(hass, msg["entry_id"], device)
+        base = await _base(hass, msg["entry_id"], device)
         value, task_id = with_task(base, msg["task"])
         await _write(hass, msg["entry_id"], device, base, value)
     connection.send_result(msg["id"], {"id": task_id})
@@ -239,7 +245,7 @@ async def ws_toggle(hass, connection, msg) -> None:
     """Activer / désactiver : seul l'état change, la tâche n'est pas réécrite."""
     device = _device(hass, msg["entry_id"])
     async with _lock(hass, msg["entry_id"]):
-        base = _base(hass, msg["entry_id"], device)
+        base = await _base(hass, msg["entry_id"], device)
         value = with_state(base, msg["schedule_id"], msg["enabled"])
         await _write(hass, msg["entry_id"], device, base, value)
     connection.send_result(msg["id"])
@@ -259,7 +265,7 @@ async def ws_delete(hass, connection, msg) -> None:
     device = _device(hass, msg["entry_id"])
     entry_id, task_id = msg["entry_id"], msg["schedule_id"]
     async with _lock(hass, entry_id):
-        base = _base(hass, entry_id, device)
+        base = await _base(hass, entry_id, device)
         tasks = split_tasks(base)
         if not any(int(t[0]) == task_id for t in tasks):
             raise RobotError("not_found", "This schedule no longer exists on the robot")

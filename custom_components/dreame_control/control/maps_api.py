@@ -28,7 +28,7 @@ from ..const import CONF_ICON_SET, LOGGER
 from .devices import DeviceNotFound, get_coordinator
 from .local_map import get_local_map
 from .map_stream import build_payload
-from .robot_ops import RobotError, backup_map, check_response, map_change, send_acknowledged
+from .robot_ops import NAME, RobotError, backup_map, check_response, map_change, send_acknowledged
 
 # Actions dont le robot renvoie une réponse à vérifier (les autres partent en
 # envoi asynchrone côté amont, ou ne répondent pas toujours).
@@ -140,7 +140,7 @@ async def ws_recovery_map(hass, connection, msg) -> None:
         vol.Optional("map_id"): vol.All(int, vol.Range(min=1)),
         vol.Optional("index"): vol.All(int, vol.Range(min=1)),
         # Nouveau nom (rename) ; pour restore : fichier de la version visée (voir resolve_version).
-        vol.Optional("name"): str,
+        vol.Optional("name"): NAME,
         # Continuer même si la sauvegarde préalable échoue (confirmé par l'utilisateur).
         vol.Optional("skip_backup", default=False): bool,
     }

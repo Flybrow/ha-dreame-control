@@ -11,6 +11,17 @@
 - **Programmations du robot** dans le Planning, sous celles de Home Assistant : celles enregistrées dans le robot, comme dans l'appli Dreame (elles partent même si Home Assistant est arrêté). Heure, chaque semaine ou une fois, nettoyage complet ou pièces choisies sur la carte, aspiration et eau ; activer, créer, modifier, supprimer. Seule la programmation modifiée change, les autres sont renvoyées telles quelles.
 - **Correction — déplacer une forme au doigt** : sur téléphone, une zone, un meuble, un mur virtuel… ne se déplaçait pas en le faisant glisser (le navigateur prenait le geste pour un défilement de la page et l'annulait).
 
+- **Corrections — audit** :
+  - Éditeur de carte : une fusion de pièces ou un changement de tapis refait « sans sauvegarde » après un changement d'étage du robot partait sur l'autre étage ; il reste maintenant sur l'étage où il a été fait.
+  - Une pièce masquée peut être ré-affichée : liste « Pièces masquées » dans Carte & zones › Pièces.
+  - « Prochain nettoyage » de l'Agenda compte aussi les programmations du robot.
+  - « Aller ici » et « Nettoyer autour » demandent avant de remplacer le nettoyage en cours, comme le menu d'appui long ; « Démarrer » ne part plus deux fois sur un double clic.
+  - Historique des zones : « Restaurer » demande confirmation et ne propose que les versions de l'étage affiché.
+  - Programmations du robot : la liste est relue sur le robot avant chaque modification (sauf dans les 30 s qui suivent la précédente, qu'elle contient déjà) ; une programmation supprimée dans l'appli Dreame ne revient plus.
+  - Sauvegarde de carte : une sauvegarde précédente apparue en retard ne peut plus servir de preuve à la nouvelle.
+  - Les actions `dreame_control.*` qui modifient la carte ou le robot en profondeur, et `vacuum.send_command`, sont réservées aux administrateurs quand un utilisateur les appelle, directement ou par un script qu'il lance (les automatisations le peuvent toujours).
+  - Petites corrections : menu d'appui long fermé au changement d'étage ; avec des modifications non enregistrées, la fenêtre de la tuile demande avant de se fermer et le navigateur avant de quitter la page ; un réglage refusé ne laisse plus d'erreur dans la console ; noms des pièces d'un nettoyage passé tirés de sa propre carte ; la suppression d'une carte compte aussi les programmations du robot sur ses pièces ; noms de carte ou de pièce vides refusés ; une image de fond utilisée par un autre robot est gardée ; une modification interrompue par un rechargement de l'intégration n'envoie rien ; une erreur de préparation de Dreame Control ne bloque plus le robot.
+
 ## 1.5.0 — 2026-12-08
 
 - **Présence des programmations expliquée et au choix** : l'éditeur du Planning indique sur quoi se base « maison vide » (par défaut la zone Maison de Home Assistant, c'est-à-dire les personnes à la maison) et ce qui détecte une présence en ce moment. Vous pouvez la baser sur les entités de votre choix : personnes, traceurs, capteurs de présence, d'occupation ou de mouvement (une entité indisponible compte comme une présence). Une condition modifiée dans Home Assistant reste conservée.

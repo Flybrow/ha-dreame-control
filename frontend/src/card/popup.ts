@@ -41,11 +41,15 @@ export class DcPopup extends LitElement {
     this._requestClose();
   };
 
+  /** Modifications non enregistrées : l'utilisateur confirme qu'il les abandonne (sinon faux). */
+  confirmClose(): boolean {
+    const view = this.renderRoot.querySelector<HTMLElement & { confirmLeave(): boolean }>("dc-console-view");
+    return !view || view.confirmLeave();
+  }
+
   /** Fermeture demandée par l'utilisateur : modifications non enregistrées confirmées d'abord. */
   private _requestClose(): void {
-    const view = this.renderRoot.querySelector<HTMLElement & { confirmLeave(): boolean }>("dc-console-view");
-    if (view && !view.confirmLeave()) return;
-    this.close();
+    if (this.confirmClose()) this.close();
   }
 
   /** Élément qui avait le focus avant l'ouverture (rendu à la fermeture). */
@@ -79,11 +83,30 @@ export class DcPopup extends LitElement {
     super.disconnectedCallback();
     window.removeEventListener("keydown", this._onKey);
     this.removeEventListener(DEVICES_CHANGED, this._onDevicesChanged);
+    window.clearInterval(this._follow);
+    this._follow = undefined;
     if (--DcPopup._open === 0) document.documentElement.style.overflow = "";
+  }
+
+  private _follow?: number;
+
+  /**
+   * La tuile qui la tenait à jour est retirée (fenêtre gardée pour ne pas perdre des
+   * modifications) : l'état de Home Assistant est repris de la page, sinon la fenêtre
+   * afficherait et vérifierait un état figé (robot, étage sélectionné…).
+   */
+  followHass(): void {
+    if (this._follow !== undefined) return;
+    this._follow = window.setInterval(() => {
+      const hass = (document.querySelector("home-assistant") as (Element & { hass?: HomeAssistant }) | null)?.hass;
+      if (hass && hass !== this.hass) this.hass = hass;
+    }, 1000);
   }
 
   close(): void {
     if (!this.isConnected) return;
+    window.clearInterval(this._follow);
+    this._follow = undefined;
     this.remove();
     this.dispatchEvent(new Event("closed"));
     this.opener?.focus();
@@ -203,6 +226,15 @@ export class DcPopup extends LitElement {
 
 /** Ouvre la vue complète d'un appareil dans une fenêtre. */
 export const openPopup = (hass: HomeAssistant, device: DeviceInfo, heading: string, opener?: HTMLElement): DcPopup => {
+  // Fenêtre de ce robot déjà ouverte (gardée après le départ de sa tuile, modifications non
+  // enregistrées) : c'est elle qui sert, pas une seconde par-dessus.
+  const open = [...document.body.querySelectorAll("dc-popup")].find((p) => p.device?.entry_id === device.entry_id);
+  if (open) {
+    open.hass = hass;
+    // Bouton de l'ancienne tuile retiré de la page : le focus reviendra à celui-ci.
+    if (opener && !open.opener?.isConnected) open.opener = opener;
+    return open;
+  }
   const popup = document.createElement("dc-popup");
   popup.opener = opener ?? deepActiveElement();
   popup.hass = hass;

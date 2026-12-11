@@ -33,8 +33,14 @@ export class DreameControlTileCard extends LitElement {
     // Tableau de bord quitté : la fenêtre ouverte depuis la tuile se ferme aussi. Fermeture
     // différée : une réorganisation du tableau de bord (rotation d'une tablette) déplace
     // la tuile (retirée puis remise aussitôt), ce qui ne doit pas fermer la fenêtre.
+    // Modifications non enregistrées dans la fenêtre : confirmées d'abord ; refusé, elle reste
+    // ouverte (elle se ferme ensuite par son bouton, avec la même confirmation).
     requestAnimationFrame(() => {
       if (this.isConnected) return;
+      if (this._popup && !this._popup.confirmClose()) {
+        this._popup.followHass();
+        return;
+      }
       this._popup?.close();
       this._popup = undefined;
     });

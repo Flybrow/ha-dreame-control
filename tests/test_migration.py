@@ -227,3 +227,18 @@ async def test_plan_matches_by_platform_and_suffix(hass):
     assert ("button.robot_self_clean_button_2", "button.robot_self_clean_button") in pairs
     assert ("switch.robot_self_clean_switch_2", "switch.robot_self_clean_switch") in pairs
     assert plan["unmatched"] == ["number.robot_drying"]
+
+
+async def test_device_customization_failure_is_reported_not_raised(hass):
+    """Personnalisation de l'appareil refusée : rendue dans le compte rendu (comme une entité),
+    sans interrompre la bascule ni empêcher l'enregistrement du plan de reprise."""
+    from homeassistant.helpers import device_registry as dr
+
+    _old, new_entry = await _setup(hass)
+    devices = dr.async_get(hass)
+    devices.async_get_or_create(config_entry_id=new_entry.entry_id, identifiers={(DOMAIN, MAC)}, name="D10 Plus")
+    pending = {"renames": [], "custom": {"entities": {}, "device": {"name_by_user": "Aspi"}}}
+    with patch.object(devices, "async_update_device", side_effect=ValueError("refusé")):
+        done, failed = migration._apply(hass, new_entry.entry_id, pending)
+    assert done == []
+    assert failed == [{"entity": "D10 Plus", "error": "refusé"}]

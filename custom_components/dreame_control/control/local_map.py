@@ -131,16 +131,24 @@ class LocalMap:
                 await self._async_forget_image(previous["image_id"], floors)
 
     async def async_remove(self) -> None:
-        """Appareil supprimé : ses images et ses ajouts."""
+        """Appareil supprimé : ses images (sauf celles d'un autre robot) et ses ajouts."""
         for content in (await self.async_floors()).values():
             if background := content.get("background"):
-                await async_delete_image(self._hass, background["image_id"])
+                await self._async_forget_image(background["image_id"], {})
         await self._store.async_remove()
 
     async def _async_forget_image(self, image_id: str, floors: dict[str, dict[str, Any]]) -> None:
-        # Image encore utilisée par un autre étage : gardée.
-        if all((c.get("background") or {}).get("image_id") != image_id for c in floors.values()):
-            await async_delete_image(self._hass, image_id)
+        # Image encore utilisée par un autre étage, ou par un autre robot : gardée.
+        if _uses(floors, image_id):
+            return
+        for entry in self._hass.config_entries.async_entries(DOMAIN):
+            if entry.entry_id != self._entry_id and _uses(await get_local_map(self._hass, entry.entry_id).async_floors(), image_id):
+                return
+        await async_delete_image(self._hass, image_id)
+
+
+def _uses(floors: dict[str, dict[str, Any]], image_id: str) -> bool:
+    return any((c.get("background") or {}).get("image_id") == image_id for c in floors.values())
 
 
 def image_exists(hass: HomeAssistant, image_id: str) -> bool:
@@ -195,13 +203,26 @@ async def ws_subscribe(hass, connection, msg) -> None:
     """Ajouts de l'appareil, puis chaque changement (toutes les cartes ouvertes suivent)."""
     if not _known_entry(hass, connection, msg):
         return
-    floors = await get_local_map(hass, msg["entry_id"]).async_floors()
+    local = get_local_map(hass, msg["entry_id"])
+    ready = False
 
     @callback
     def forward(updated: dict[str, dict[str, Any]]) -> None:
-        connection.send_message(websocket_api.event_message(msg["id"], {"floors": updated}))
+        if ready:
+            connection.send_message(websocket_api.event_message(msg["id"], {"floors": updated}))
 
+    # Écoute inscrite avant le premier chargement : si la connexion se ferme pendant celui-ci,
+    # HA la retire avec les autres (inscrite après, elle ne le serait jamais). Un changement
+    # pendant le chargement est compris dans la liste envoyée ensuite (déjà à jour).
     connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL_UPDATED.format(msg["entry_id"]), forward)
+    try:
+        floors = await local.async_floors()
+    except Exception:
+        # Lecture impossible : le client reçoit une erreur, l'écoute ne doit pas rester.
+        if unsub := connection.subscriptions.pop(msg["id"], None):
+            unsub()
+        raise
+    ready = True
     connection.send_result(msg["id"])
     connection.send_message(websocket_api.event_message(msg["id"], {"floors": dict(floors)}))
 

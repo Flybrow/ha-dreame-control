@@ -17,6 +17,11 @@ const revertOnError = (e: Event, actual: string, call: Promise<unknown>): void =
   });
 };
 
+/** Refus d'une action : Home Assistant l'affiche déjà ; pas de rejet non géré en plus. */
+const quiet = (call: Promise<unknown>): void => {
+  call.catch(() => undefined);
+};
+
 export const entityLabel = (obj: HassEntity, deviceName?: string): string => {
   const name: string = obj.attributes.friendly_name ?? obj.entity_id;
   if (deviceName && name.startsWith(`${deviceName} `)) {
@@ -48,7 +53,7 @@ export const renderEntityControl = (
     case "switch":
       return html`<div class="item">
         <div class="grow title">${label}</div>
-        ${renderSwitch(obj.state === "on", () => hass.callService("switch", "toggle", { entity_id: id }), label)}
+        ${renderSwitch(obj.state === "on", () => quiet(hass.callService("switch", "toggle", { entity_id: id })), label)}
       </div>`;
     case "select": {
       const options: string[] = obj.attributes.options ?? [];
@@ -59,7 +64,7 @@ export const renderEntityControl = (
           <div class="segmented" role="group" aria-label=${label}>
             ${options.map(
               (o) =>
-                html`<button class=${obj.state === o ? "on" : ""} aria-pressed=${obj.state === o ? "true" : "false"} @click=${() => pick(o)}>
+                html`<button class=${obj.state === o ? "on" : ""} aria-pressed=${obj.state === o ? "true" : "false"} @click=${() => quiet(pick(o))}>
                   ${format(hass, obj, o)}
                 </button>`,
             )}
@@ -110,7 +115,7 @@ export const renderEntityControl = (
       return html`<button
         class="btn outline"
         @click=${() => {
-          if (!confirmText || confirm(confirmText(label))) hass.callService("button", "press", { entity_id: id });
+          if (!confirmText || confirm(confirmText(label))) quiet(hass.callService("button", "press", { entity_id: id }));
         }}
       >
         ${label}

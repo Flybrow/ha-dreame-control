@@ -226,6 +226,43 @@ def patch_services() -> None:
     )
 
 
+def patch_vacuum() -> None:
+    """Actions destructrices réservées aux administrateurs (control/admin_services.py) : chaque
+    action est enregistrée avec `guarded(nom, méthode)`, qui choisit selon la liste."""
+
+    def fn(t: str) -> str:
+        t = replace_once(
+            t,
+            "from .recorder import VACUUM_UNRECORDED_ATTRIBUTES\n",
+            "from .recorder import VACUUM_UNRECORDED_ATTRIBUTES\nfrom .control.admin_services import check_admin, guarded\n",
+            "vacuum.py",
+        )
+        # Commande brute (vacuum.send_command) : mêmes droits que vacuum_set_property.
+        t = replace_once(
+            t,
+            '        """Send a command to a vacuum cleaner."""\n'
+            '        await self._try_command("Unable to call send_command: %s", self.device.send_command, command, params)\n',
+            '        """Send a command to a vacuum cleaner."""\n'
+            "        await check_admin(self.hass, self._context)\n"
+            '        await self._try_command("Unable to call send_command: %s", self.device.send_command, command, params)\n',
+            "vacuum.py",
+        )
+        total = t.count("platform.async_register_entity_service(")
+        new, count = re.subn(
+            r'(platform\.async_register_entity_service\(\s*"(\w+)",'
+            r"(?:(?!platform\.async_register_entity_service).)*?)"
+            r"(DreameVacuum\.\w+\.__name__),",
+            r'\1guarded("\2", \3),',
+            t,
+            flags=re.S,
+        )
+        if count != total or not count:
+            fail(f"vacuum.py : {count} actions sur {total} branchées sur guarded()")
+        return new
+
+    edit(WORK / "vacuum.py", fn)
+
+
 def patch_coordinator() -> None:
     def fn(t: str) -> str:
         # Notification « collecte de poussière non effectuée » : seulement quand l'état y passe
@@ -436,6 +473,7 @@ def main() -> None:
         patch_camera()
         patch_init()
         patch_services()
+        patch_vacuum()
         patch_coordinator()
         patch_device()
         patch_translations()

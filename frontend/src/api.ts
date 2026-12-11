@@ -197,6 +197,9 @@ export interface Snapshot {
   id: string;
   ts: number;
   map_id: number | null;
+  /** Vrai : `map_id` est l'étage (carte enregistrée). Absent (anciennes versions) : il peut
+   *  être l'identifiant de la carte en direct de cet étage. */
+  floor_key?: boolean;
   reason: "edit" | "restore";
   data: Restrictions;
 }
@@ -289,6 +292,7 @@ export const decideTemporaryMap = (hass: HomeAssistant, entryId: string, op: "ke
 const ERROR_KEYS: Record<string, StringKey> = {
   offline: "error_offline",
   busy: "error_busy",
+  reloaded: "error_reloaded",
   refused: "error_refused",
   other_map: "error_other_map",
   other_floor: "error_other_floor",

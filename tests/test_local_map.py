@@ -202,3 +202,71 @@ async def test_only_images_sent_by_dreame_control(hass, hass_ws_client):
     assert (await client.receive_json())["error"]["code"] == "not_found"
     await local_map_api.async_delete_image(hass, IMG_B)
     assert IMG_B in images.data and images.deleted == []
+
+
+async def test_image_used_by_another_robot_is_kept(hass):
+    """Même image posée sur deux robots : la retirer de l'un (ou supprimer l'un) la garde pour l'autre."""
+    first, images = await setup(hass, IMG_A)
+    second = MockConfigEntry(domain=DOMAIN, data={})
+    second.add_to_hass(hass)
+    await local_map_api.get_local_map(hass, first).async_set_background(1, background())
+    await local_map_api.get_local_map(hass, second.entry_id).async_set_background(1, background())
+    await local_map_api.get_local_map(hass, first).async_set_background(1, None)
+    await local_map_api.async_remove_local_map(hass, first)
+    assert images.deleted == []
+    # Plus personne : supprimée.
+    await local_map_api.async_remove_local_map(hass, second.entry_id)
+    assert images.deleted == [IMG_A]
+
+
+async def test_subscription_closed_during_first_load_leaves_no_listener(hass):
+    """Connexion fermée pendant le premier chargement : HA retire alors les abonnements
+    inscrits ; celui-ci doit déjà l'être (sinon son écoute resterait pour toujours)."""
+    import asyncio
+    from types import SimpleNamespace
+
+    entry_id, _images = await setup(hass)
+    local = local_map_api.get_local_map(hass, entry_id)
+    release = asyncio.Event()
+    real_floors = local.async_floors
+
+    async def slow_floors():
+        await release.wait()
+        return await real_floors()
+
+    local.async_floors = slow_floors
+    sent = []
+    connection = SimpleNamespace(subscriptions={}, send_result=lambda *a: sent.append(a), send_message=sent.append, send_error=sent.append)
+    task = hass.async_create_task(
+        local_map_api.ws_subscribe.__wrapped__(hass, connection, {"id": 7, "type": "dreame_control/local_map/subscribe", "entry_id": entry_id})
+    )
+    await asyncio.sleep(0)
+    # Fermeture de la connexion, comme HA : chaque abonnement est retiré.
+    for unsub in connection.subscriptions.values():
+        unsub()
+    connection.subscriptions.clear()
+    release.set()
+    await task
+    assert connection.subscriptions == {}
+    signal = local_map_api.SIGNAL_UPDATED.format(entry_id)
+    assert not hass.data.get("dispatcher", {}).get(signal)
+
+
+async def test_unreadable_storage_leaves_no_listener(hass):
+    """Ajouts illisibles : le client reçoit une erreur, et aucune écoute ne reste inscrite."""
+    from types import SimpleNamespace
+
+    import pytest
+
+    entry_id, _images = await setup(hass)
+    local = local_map_api.get_local_map(hass, entry_id)
+
+    async def broken():
+        raise ValueError("fichier illisible")
+
+    local.async_floors = broken
+    connection = SimpleNamespace(subscriptions={}, send_result=lambda *a: None, send_message=lambda *a: None, send_error=lambda *a: None)
+    with pytest.raises(ValueError):
+        await local_map_api.ws_subscribe.__wrapped__(hass, connection, {"id": 8, "type": "dreame_control/local_map/subscribe", "entry_id": entry_id})
+    assert connection.subscriptions == {}
+    assert not hass.data.get("dispatcher", {}).get(local_map_api.SIGNAL_UPDATED.format(entry_id))

@@ -779,7 +779,7 @@ export const newAutomationId = () => `dreame_control_${Date.now().toString(36)}_
 
 /** Ouvre l'éditeur d'automatisations de HA. */
 export const openInHa = (id?: string) => {
-  const path = id ? `/config/automation/edit/${id}` : "/config/automation/dashboard";
+  const path = id ? `/config/automation/edit/${encodeURIComponent(id)}` : "/config/automation/dashboard";
   history.pushState(null, "", path);
   window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
 };
@@ -802,21 +802,21 @@ const fromWallClock = (wall: number, timeZone: string) => {
 };
 
 /**
- * Prochaine exécution d'une programmation simple, `undefined` si aucune.
- * @param timeZone fuseau de Home Assistant (celui où l'automatisation se déclenche).
+ * Prochain instant, après `from`, où l'horloge du fuseau affiche l'une des heures `times`
+ * (HH:MM) un des jours `days` (0 = lundi) ; `undefined` si aucun jour.
  */
-export const nextOccurrence = (s: SimpleSchedule, from = new Date(), timeZone?: string): Date | undefined => {
-  if (!s.days.length || !s.timeEnabled) return undefined;
+export const nextAt = (times: readonly string[], days: readonly number[], from = new Date(), timeZone?: string): Date | undefined => {
+  if (!days.length) return undefined;
   const tz = timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
   const today = new Date(wallClock(from, tz));
   let next: Date | undefined;
-  for (const time of [s.time, ...s.extraTimes]) {
+  for (const time of times) {
     const [h, m] = time.split(":").map(Number);
     for (let i = 0; i < 8; i++) {
       const wall = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + i, h, m);
       const weekday = (new Date(wall).getUTCDay() + 6) % 7; // 0 = lundi
       const at = fromWallClock(wall, tz);
-      if (at > from && s.days.includes(weekday)) {
+      if (at > from && days.includes(weekday)) {
         if (!next || at < next) next = at;
         break;
       }
@@ -824,3 +824,10 @@ export const nextOccurrence = (s: SimpleSchedule, from = new Date(), timeZone?: 
   }
   return next;
 };
+
+/**
+ * Prochaine exécution d'une programmation simple, `undefined` si aucune.
+ * @param timeZone fuseau de Home Assistant (celui où l'automatisation se déclenche).
+ */
+export const nextOccurrence = (s: SimpleSchedule, from = new Date(), timeZone?: string): Date | undefined =>
+  s.timeEnabled ? nextAt([s.time, ...s.extraTimes], s.days, from, timeZone) : undefined;

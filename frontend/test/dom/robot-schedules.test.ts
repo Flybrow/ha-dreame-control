@@ -72,6 +72,8 @@ describe("programmations du robot", () => {
     const subs = $$(el, ".item .sub").map((t) => t.textContent);
     expect(subs[0]).toMatch(/^sam\..*#1, #2 · turbo$/);
     expect(subs[1]).toMatch(/^Tous les jours · /);
+    // Bascule nommée par l'heure et le résumé : deux programmations à la même heure se distinguent.
+    expect($$(el, ".switch")[0].getAttribute("aria-label")).toBe(`10:30 · ${subs[0]}`);
   });
 
   it("bascule : seul l'état change (la programmation n'est pas réécrite)", async () => {

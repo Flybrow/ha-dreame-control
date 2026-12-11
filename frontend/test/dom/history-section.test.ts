@@ -204,3 +204,72 @@ const mountWithLog = async (opts: { admin: boolean; log?: Record<string, unknown
   await settle(el);
   return { el, calls, hass: withLog as any };
 };
+
+describe("pièces bloquées d'un nettoyage passé", () => {
+  it("nettoyage ouvert : noms de sa carte (autre étage possible), pas de la carte affichée", async () => {
+    vi.useFakeTimers({ now: NOW * 1000, toFake: ["Date"] });
+    const raw = (mapId: number) => ({
+      size: [0, 0, 0, 0, 100, 100, 50, 0, [0, 0, 0, 0], null],
+      data: { "1": [0, 0, 100] },
+      map_id: mapId,
+      segments: [[2, 0, 0]],
+    });
+    const local = {
+      ...hass,
+      states: {
+        "sensor.robot_cleaning_history": {
+          entity_id: "sensor.robot_cleaning_history",
+          state: "",
+          attributes: { a: { ...item(NOW, "40 min", "39 m²", false), blocked_rooms: { "2": "Blocked by door" } } },
+        },
+      },
+      callWS: async (msg: Record<string, unknown>) =>
+        msg.type === "dreame_control/map/history" ? { map: raw(4), names: { "2": "Bureau" } } : null,
+    } as unknown as HomeAssistant;
+    const { MapModel } = await import("../../src/map/model");
+    const el = document.createElement("dc-history-section") as DcHistorySection;
+    Object.assign(el, { hass: local, device, model: new MapModel(raw(3) as never, { "2": "Séjour" }) });
+    document.body.append(el);
+    await el.updateComplete;
+    // Fermé : noms de la carte affichée (seuls connus).
+    expect(text(el, ".warn-text").join(" ")).toContain("Séjour");
+    el.shadowRoot!.querySelector<HTMLElement>(".item.clickable")!.click();
+    await vi.waitFor(async () => {
+      await el.updateComplete;
+      expect(text(el, ".warn-text").join(" ")).toContain("Bureau");
+    });
+    expect(text(el, ".warn-text").join(" ")).not.toContain("Séjour");
+  });
+
+  it("autre nettoyage en cours de chargement : pas les noms de la carte du précédent", async () => {
+    vi.useFakeTimers({ now: NOW * 1000, toFake: ["Date"] });
+    const raw = (mapId: number) => ({ size: [0, 0, 0, 0, 100, 100, 50, 0, [0, 0, 0, 0], null], data: { "1": [0, 0, 100] }, map_id: mapId, segments: [[2, 0, 0]] });
+    const blocked = (ts: number) => ({ ...item(ts, "40 min", "39 m²", false), blocked_rooms: { "2": "Blocked by door" } });
+    let hold: Promise<void> | undefined;
+    const local = {
+      ...hass,
+      states: { "sensor.robot_cleaning_history": { entity_id: "sensor.robot_cleaning_history", state: "", attributes: { a: blocked(NOW), b: blocked(NOW - H) } } },
+      callWS: async (msg: Record<string, unknown>) => {
+        if (msg.type !== "dreame_control/map/history") return null;
+        if (msg.index === 2) await hold;
+        return { map: raw(4), names: { "2": "Bureau" } };
+      },
+    } as unknown as HomeAssistant;
+    const { MapModel } = await import("../../src/map/model");
+    const el = document.createElement("dc-history-section") as DcHistorySection;
+    Object.assign(el, { hass: local, device, model: new MapModel(raw(3) as never, { "2": "Séjour" }) });
+    document.body.append(el);
+    await el.updateComplete;
+    const rows = () => [...el.shadowRoot!.querySelectorAll<HTMLElement>(".item.clickable")];
+    rows()[0].click();
+    await vi.waitFor(async () => {
+      await el.updateComplete;
+      expect(text(el, ".warn-text")[0]).toContain("Bureau");
+    });
+    hold = new Promise(() => undefined); // le second ne répond pas
+    rows()[1].click();
+    await el.updateComplete;
+    // Le second, ouvert mais pas encore chargé : noms de la carte affichée.
+    expect(text(el, ".warn-text").join(" ")).toContain("Séjour");
+  });
+});

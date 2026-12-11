@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { LAZY_SECTIONS, ViewBase } from "../../src/views/view-base";
 import { mapLayerStyles } from "../../src/views/view-base";
 import type { Section } from "../../src/views/sections";
+import { MapModel, type RawMap } from "../../src/map/model";
 
 class TestView extends ViewBase {
   static styles = [mapLayerStyles];
@@ -166,5 +167,28 @@ describe("onglets à la demande (DOM)", () => {
   it("Nettoyage (dans le bundle) : affiché tout de suite", async () => {
     const view = await mount();
     expect($(view, ".body dc-clean-section")).not.toBeNull();
+  });
+});
+
+/** Carte minimale (vraie, 100 × 100 cases) de l'étage `mapId`. */
+const floor = (mapId: number) =>
+  new MapModel({ size: [0, 0, 0, 0, 100, 100, 50, 0, [0, 0, 0, 0], null], data: { "1": [0, 0, 100] }, map_id: mapId, segments: [] } as unknown as RawMap, {});
+
+describe("changement d'étage", () => {
+  it("menu d'appui long et fiche d'obstacle de l'ancien étage fermés", async () => {
+    const view = await mount();
+    const internals = view as unknown as { _model?: MapModel; _hold?: unknown; _obstacle?: unknown };
+    internals._model = floor(3);
+    await view.updateComplete;
+    internals._hold = { room: 1, mm: [0, 0], x: 10, y: 10 };
+    internals._obstacle = { key: "o1", x: 0, y: 0, type: 1, hasPicture: false, ignoreStatus: 0 };
+    internals._model = floor(3);
+    await view.updateComplete;
+    // Même étage (carte relue) : rien ne se ferme.
+    expect(internals._hold).toBeDefined();
+    internals._model = floor(4);
+    await view.updateComplete;
+    expect(internals._hold).toBeUndefined();
+    expect(internals._obstacle).toBeUndefined();
   });
 });

@@ -306,6 +306,8 @@ export class DcEditorSection extends SectionBase {
       this._message = { text: this.t("edit_map_changed"), error: true };
       return;
     }
+    // Étage fixé maintenant : la carte peut changer pendant les attentes (sauvegarde du robot).
+    const mapId = this._mapId;
     const data = toRestrictions(this._shapes);
     // Zones, murs et zones sans serpillière envoyés seulement s'ils ont changé : modifier un
     // tapis ne réécrit pas les zones (ni ne redresse celles en biais sans raison).
@@ -328,33 +330,34 @@ export class DcEditorSection extends SectionBase {
     this._message = undefined;
     let zonesSaved = false;
     try {
-      const res = zonesChanged ? await saveRestrictions(this.hass, this.device.entry_id, data, this._mapId) : undefined;
+      const res = zonesChanged ? await saveRestrictions(this.hass, this.device.entry_id, data, mapId) : undefined;
       zonesSaved = zonesChanged;
-      if (Object.keys(objects).length) await this._saveObjects(objects);
+      if (Object.keys(objects).length) await this._saveObjects(objects, mapId);
       // Meubles gardés par HA (robot qui n'en gère pas) : rien n'est envoyé au robot.
-      if (changed("localFurnitures") && this._mapId !== undefined) await setLocalFurnitures(this.hass, this.device.entry_id, this._mapId, extras.localFurnitures);
+      if (changed("localFurnitures") && mapId !== undefined) await setLocalFurnitures(this.hass, this.device.entry_id, mapId, extras.localFurnitures);
       // Zones envoyées sans retour du robot pour l'instant : ce n'est pas une erreur.
       this._message = { text: res?.confirmed === false ? this.t("saved_unconfirmed") : this.t("saved") };
-      if (zonesChanged) this._pending = { data, until: Date.now() + SYNC_TIMEOUT };
+      // Attente des zones sur la carte : seulement si c'est encore l'étage affiché.
+      if (zonesChanged && this._mapId === mapId) this._pending = { data, until: Date.now() + SYNC_TIMEOUT };
       this._dirty = false;
       this._history = undefined;
     } catch (err) {
       const text = errorText(err, this.hass);
       // Écriture partielle : dire précisément ce qui est déjà sur le robot.
       this._message = { text: zonesSaved ? this.t("saved_partial", { error: text }) : this.t("error_prefix", { error: text }), error: true };
-      if (zonesSaved) this._pending = { data, until: Date.now() + SYNC_TIMEOUT };
+      if (zonesSaved && this._mapId === mapId) this._pending = { data, until: Date.now() + SYNC_TIMEOUT };
     } finally {
       this._busy = false;
     }
   }
 
   /** Tapis, seuils, meubles, rideaux ; sauvegarde du robot impossible : l'utilisateur décide. */
-  private async _saveObjects(objects: MapObjects): Promise<void> {
+  private async _saveObjects(objects: MapObjects, mapId: number | undefined): Promise<void> {
     try {
-      await saveMapObjects(this.hass!, this.device!.entry_id, objects, this._mapId);
+      await saveMapObjects(this.hass!, this.device!.entry_id, objects, mapId);
     } catch (err) {
       if ((err as { code?: string }).code !== "backup_failed" || !confirm(this.t("backup_failed_confirm", { error: errorText(err) }))) throw err;
-      await saveMapObjects(this.hass!, this.device!.entry_id, objects, this._mapId, true);
+      await saveMapObjects(this.hass!, this.device!.entry_id, objects, mapId, true);
     }
   }
 
@@ -372,11 +375,15 @@ export class DcEditorSection extends SectionBase {
 
   private async _restore(snapshot: Snapshot): Promise<void> {
     if (!this.hass || !this.device) return;
-    if (this._dirty && !confirm(this.t("restore_discard_confirm"))) return;
+    // Remplace toutes les zones et tous les murs du robot : toujours confirmé, comme une carte.
+    if (!confirm(this.t(this._dirty ? "restore_discard_confirm" : "restore_zones_confirm"))) return;
+    const mapId = this._mapId;
     let confirmed = true;
     const ok = await this._run(async () => {
       confirmed = (await restoreSnapshot(this.hass!, this.device!.entry_id, snapshot.id))?.confirmed !== false;
     }, this.t("restored"));
+    // Autre étage affiché pendant l'attente : ces zones ne sont pas les siennes.
+    if (ok && this._mapId !== mapId) return;
     if (ok) {
       // Zones envoyées mais sans accusé de réception du robot : le dire, pas « Restauré ».
       if (!confirmed) this._message = { text: this.t("saved_unconfirmed") };
@@ -416,15 +423,17 @@ export class DcEditorSection extends SectionBase {
     if (this._roomAction === "merge" && ids.length === 2) edit = { op: "merge", segments: ids };
     if (this._roomAction === "split" && this._splitLine) edit = { op: "split", segment: ids[0], line: normalized(this._splitLine) };
     if (!edit) return;
+    // Étage fixé maintenant : la carte peut changer pendant l'attente de la sauvegarde.
+    const mapId = this._mapId;
     let confirmed = true;
     const ok = await this._run(async () => {
       let res;
       try {
-        res = await editRooms(this.hass!, this.device!.entry_id, edit!, false, this._mapId);
+        res = await editRooms(this.hass!, this.device!.entry_id, edit!, false, mapId);
       } catch (err) {
         // Sauvegarde du robot impossible : l'utilisateur décide de continuer ou non.
         if ((err as { code?: string }).code !== "backup_failed" || !confirm(this.t("backup_failed_confirm", { error: errorText(err) }))) throw err;
-        res = await editRooms(this.hass!, this.device!.entry_id, edit!, true, this._mapId);
+        res = await editRooms(this.hass!, this.device!.entry_id, edit!, true, mapId);
       }
       // Nom : envoi asynchrone, confirmé seulement par l'accusé de réception du robot.
       confirmed = res?.confirmed !== false;
@@ -526,6 +535,7 @@ export class DcEditorSection extends SectionBase {
           </div>`
         : nothing}
       ${ids.length === 1 && !action ? this._renderRoomSettings(ids[0]) : nothing}
+      ${!action ? this._renderHiddenRooms() : nothing}
       ${!ids.length ? this._renderRoomOptions() : nothing}
       <div class="hint">${this.t("rooms_safety")}</div>
     `;
@@ -599,6 +609,26 @@ export class DcEditorSection extends SectionBase {
     const map: Record<string, number[]> = {};
     for (const [id, [m, d]] of floors) if (m) map[String(id)] = [m, d ?? 0];
     this._sendRoomSetting({ ...state, floors, until: Date.now() + SYNC_TIMEOUT }, { setting: "floor_material", material: map });
+  }
+
+  /**
+   * Pièces masquées : absentes de la carte et des boutons de pièces, donc impossibles à
+   * sélectionner ; cette liste est le seul moyen de les ré-afficher depuis l'interface.
+   */
+  private _renderHiddenRooms() {
+    if (!this._cap("segment_visibility")) return nothing;
+    const hidden = this._roomState().hidden;
+    const rooms = (this.model?.rooms ?? []).filter((r) => hidden.has(r.id));
+    if (!rooms.length) return nothing;
+    return html`<div class="row-label group">${this.t("hidden_rooms")}</div>
+      <div class="actions">
+        ${rooms.map(
+          (r) =>
+            html`<button class="btn outline" ?disabled=${this._busy} @click=${() => this._toggleHidden(r.id)}>
+              ${this.t("show_room", { room: r.name || `#${r.id}` })}
+            </button>`,
+        )}
+      </div>`;
   }
 
   private _renderRoomExtras(room: number) {
@@ -767,9 +797,17 @@ export class DcEditorSection extends SectionBase {
   }
 
   private _renderHistory() {
-    const items = this._history ?? [];
+    // Versions restaurables sur l'étage affiché, comme le vérifie le serveur : étage noté égal ;
+    // anciennes versions (sans clé d'étage) : étage ou carte en direct de cet étage ; sans
+    // étage noté : jamais (refusées, l'étage ne peut pas être vérifié).
+    const items = (this._history ?? []).filter(
+      (s) => s.map_id != null && (this._mapId === undefined || s.map_id === this._mapId || (!s.floor_key && s.map_id === this.model?.mapId)),
+    );
+    // Le serveur restaure sur l'étage sélectionné du robot : autre étage affiché, rien à proposer.
+    const selected = isDisplayedFloorSelected(this.model?.floorId, this.vacuum);
     return html`
       <div class="row-label">${this.t("history_title")}</div>
+      ${items.length && !selected ? html`<div class="hint">${this.t("floor_not_selected")}</div>` : nothing}
       ${items.length
         ? html`<div class="list">
             ${items.map(
@@ -780,7 +818,7 @@ export class DcEditorSection extends SectionBase {
                     ${this.t("history_counts", { no_go: s.data.zones.length, no_mop: s.data.no_mops.length, walls: s.data.walls.length })}
                   </div>
                 </div>
-                <button class="btn" ?disabled=${this._busy} @click=${() => this._restore(s)}>${this.t("restore")}</button>
+                <button class="btn" ?disabled=${this._busy || !selected} @click=${() => this._restore(s)}>${this.t("restore")}</button>
               </div>`,
             )}
           </div>`

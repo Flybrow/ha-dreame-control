@@ -13,6 +13,7 @@ import { formatDateTime, WEAR_THRESHOLD } from "./format";
 import { historyEntries } from "./history-data";
 import type { CleaningProgress } from "./progress";
 import "./robot-ring";
+import { nextRobotRun, robotTasks } from "./robot-schedules";
 import { stationAlerts } from "./station-rules";
 import type { Section } from "./sections";
 
@@ -78,6 +79,17 @@ const cardStyles = css`
 const vacuumOf = (hass?: HomeAssistant, device?: DeviceInfo): HassEntity | undefined => {
   const id = device && vacuumEntityOf(device);
   return id ? hass?.states[id] : undefined;
+};
+
+/** Fuseau reconnu par le navigateur, sinon undefined (valeur du robot inattendue). */
+const knownZone = (zone: unknown): string | undefined => {
+  if (typeof zone !== "string" || !zone) return undefined;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    return zone;
+  } catch {
+    return undefined;
+  }
 };
 
 const openSection = (el: HTMLElement, section: Section) =>
@@ -251,7 +263,12 @@ export class DcAgendaCard extends LitElement {
   @property({ attribute: false }) hass?: HomeAssistant;
   @property({ attribute: false }) device?: DeviceInfo;
 
+  /** Prochaine programmation Home Assistant (lue par le serveur). */
   @state() private _next?: { date: Date; name: string };
+  /** Prochaine programmation du robot, recalculée quand son attribut change ou chaque minute. */
+  private _robotNext?: { date: Date; name: string };
+  private _robotFor?: HassEntity;
+  private _robotAt = 0;
   private _nextFor?: string;
   private _nextAt = 0;
   private _nextSeq = 0;
@@ -273,6 +290,7 @@ export class DcAgendaCard extends LitElement {
   }
 
   protected willUpdate(): void {
+    this._updateRobotNext();
     const id = this.device?.entry_id;
     if (!this.hass || !this.device || (id === this._nextFor && Date.now() - this._nextAt < NEXT_REFRESH)) return;
     this._nextFor = id;
@@ -283,8 +301,7 @@ export class DcAgendaCard extends LitElement {
         // Autre robot, ou relecture plus récente déjà partie : réponse ignorée.
         if (this.device?.entry_id !== id || seq !== this._nextSeq) return;
         // Pièces ou zones d'un autre étage : la programmation ne partira pas (condition de carte).
-        const vac = this.device && vacuumEntityOf(this.device);
-        const floor = vac ? this.hass?.states[vac]?.attributes.selected_map_id : undefined;
+        const floor = vacuumOf(this.hass, this.device)?.attributes.selected_map_id;
         const onFloor = (s: NonNullable<(typeof items)[number]["simple"]>) =>
           !usesMap(s) || s.mapId == null || floor == null || s.mapId === Number(floor);
         this._next = items
@@ -298,9 +315,26 @@ export class DcAgendaCard extends LitElement {
       });
   }
 
+  /** Programmations enregistrées dans le robot : elles partent aussi sans Home Assistant. */
+  private _updateRobotNext(): void {
+    const vacuum = vacuumOf(this.hass, this.device);
+    if (vacuum === this._robotFor && Date.now() - this._robotAt < 60_000 && (!this._robotNext || this._robotNext.date.getTime() > Date.now())) return;
+    this._robotFor = vacuum;
+    this._robotAt = Date.now();
+    const floor = Number(vacuum?.attributes.selected_map_id) || undefined;
+    // Fuseau du robot (il compte l'heure) ; non reconnu, celui de Home Assistant.
+    const timeZone = knownZone(vacuum?.attributes.timezone) ?? this.hass?.config?.time_zone;
+    const name = localize(this.hass, "edit_robot_schedule");
+    this._robotNext = (robotTasks(vacuum) ?? [])
+      .map((task) => ({ date: nextRobotRun(task, floor, new Date(), timeZone), name }))
+      .filter((x): x is { date: Date; name: string } => !!x.date)
+      .sort((a, b) => a.date.getTime() - b.date.getTime())[0];
+  }
+
   render() {
     const t = (k: StringKey) => localize(this.hass, k);
     const last = historyEntries(this.hass, this.device)[0];
+    const next = [this._next, this._robotNext].filter((x) => !!x).sort((a, b) => a!.date.getTime() - b!.date.getTime())[0];
     return html`
       <h3>${t("agenda")}</h3>
       <button class="row" @click=${() => openSection(this, "schedules")}>
@@ -308,8 +342,8 @@ export class DcAgendaCard extends LitElement {
         <div class="grow">
           <div class="label">${t("next_clean")}</div>
           <div class="value">
-            ${this._next
-              ? `${formatDateTime(this.hass, this._next.date, { weekday: "long", hour: "2-digit", minute: "2-digit" })} · ${this._next.name}`
+            ${next
+              ? `${formatDateTime(this.hass, next.date, { weekday: "long", hour: "2-digit", minute: "2-digit" })} · ${next.name}`
               : t("none")}
           </div>
         </div>

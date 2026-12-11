@@ -11,6 +11,17 @@
 - **Robot schedules** in the Schedules tab, below the Home Assistant ones: those stored in the robot, as in the Dreame app (they run even when Home Assistant is off). Time, every week or once, full cleaning or rooms picked on the map, suction and water; turn on / off, create, edit, delete. Only the edited schedule changes, the others are sent back as they are.
 - **Fix — moving a shape with a finger**: on phones, a zone, a piece of furniture, a virtual wall… did not move when dragged (the browser took the gesture for a page scroll and cancelled it).
 
+- **Fix — audit**:
+  - Map editor: a room merge or a carpet change retried "without backup" after the robot switched floors went to the other floor; it now stays on the floor it was made on.
+  - A hidden room can be shown again: a "Hidden rooms" list in Map & zones › Rooms.
+  - The Agenda's "Next cleaning" also counts the robot schedules.
+  - "Go here" and "Clean around" ask before replacing the current cleaning, like the long-press menu; "Start" can no longer be sent twice by a double click.
+  - Zone history: "Restore" asks for confirmation and only lists the versions of the floor shown.
+  - Robot schedules: the list is read again from the robot before each change (except within 30 s of the previous one, which it already includes), so a schedule deleted in the Dreame app no longer comes back.
+  - Map backup: a late-listed earlier backup can no longer be taken as proof of a new one.
+  - The `dreame_control.*` actions that change the map or the robot deeply, and `vacuum.send_command`, are admin-only when a user calls them, directly or through a script they run (automations still can).
+  - Smaller fixes: long-press menu closed on a floor change; with unsaved changes, the tile's window asks before closing and the browser asks before leaving the page; refused settings no longer leave errors in the console; room names of a past cleaning taken from its own map; map deletion also counts the robot schedules on its rooms; empty map or room names refused; a background image used by another robot is kept; a change interrupted by a reload of the integration sends nothing; Dreame Control setup errors no longer block the robot.
+
 ## 1.5.0 — 2026-12-08
 
 - **Schedule presence explained and configurable**: the Schedules editor shows what "home empty" is based on (by default Home Assistant's Home zone, i.e. the people at home) and what detects a presence right now. You can base it on the entities of your choice: people, trackers, presence, occupancy or motion sensors (an unavailable entity counts as a presence). A condition changed in Home Assistant is still kept.
