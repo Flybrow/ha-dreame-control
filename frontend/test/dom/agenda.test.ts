@@ -27,7 +27,7 @@ const mount = async (schedule: unknown[], timezone = "Europe/Paris") => {
   const hass = {
     user: { is_admin: true },
     language: "fr",
-    locale: { language: "fr", time_format: "24" },
+    locale: { language: "fr", time_format: "24", time_zone: "server" },
     config: { time_zone: "Europe/Paris" },
     states: {
       "vacuum.robot": { entity_id: "vacuum.robot", state: "docked", attributes: { selected_map_id: 3, timezone, schedule } },
