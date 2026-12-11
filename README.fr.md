@@ -64,9 +64,8 @@ Liste complète, onglet par onglet : [FEATURES.fr.md](FEATURES.fr.md).
   passages, aspiration, réglages du robot avant le nettoyage (mode, eau,
   renfort sur tapis, réglages par pièce… selon le modèle), *seulement si
   personne n'est à la maison* (ou attendre que la maison soit vide), pas deux
-  fois par jour, **plus de déclencheurs** (autres heures, départ de tout le
-  monde, état d'une entité) et **plus de conditions** (état, valeur, plage
-  horaire, jour ouvré, calendrier), lancement immédiat.
+  fois par jour, **plus de déclencheurs et de conditions** dans l'éditeur
+  d'automatisations de Home Assistant, lancement immédiat.
 - **Programmations du robot** (comme dans l'appli Dreame, elles partent même
   sans Home Assistant) : heure, chaque semaine ou une fois, complet ou pièces,
   aspiration et eau ; activer, créer, modifier, supprimer.

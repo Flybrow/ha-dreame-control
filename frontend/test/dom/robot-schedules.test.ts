@@ -30,7 +30,7 @@ interface Block extends HTMLElement {
   onMapTap(detail: { room: number; mm: [number, number] }): void;
 }
 
-const setup = async (schedule: unknown = SCHEDULE, admin = true) => {
+const setup = async (schedule: unknown = SCHEDULE, admin = true, open = true) => {
   const callWS = vi.fn(async () => ({ id: 9 }));
   const el = document.createElement("dc-robot-schedules") as Block;
   el.hass = {
@@ -48,6 +48,12 @@ const setup = async (schedule: unknown = SCHEDULE, admin = true) => {
   el.model = new MapModel(raw, {});
   document.body.append(el);
   await el.updateComplete;
+  // Liste repliée à l'ouverture de l'onglet : dépliée par son titre.
+  const fold = el.shadowRoot.querySelector<HTMLButtonElement>("button.fold");
+  if (open && fold) {
+    fold.click();
+    await el.updateComplete;
+  }
   return { el, callWS };
 };
 
@@ -140,6 +146,36 @@ describe("programmations du robot", () => {
       task: { enabled: true, time: "10:00", days: "0111110", once: false, map_id: 3, suction: 2, water: 2, rooms: [4] },
     });
     await vi.waitFor(() => expect(el.editing).toBe(false));
+  });
+
+  it("eau : proposée même si son réglage est indisponible (réservoir retiré), envoyée au robot", async () => {
+    const { el, callWS } = await setup();
+    const hass = el.hass as { states: Record<string, unknown> };
+    hass.states["select.robot_water_volume"] = { entity_id: "select.robot_water_volume", state: "unavailable", attributes: { options: ["unavailable"], friendly_name: "Robot Débit d'eau" } };
+    (el.device as { entities: { select: Record<string, string> } }).entities.select.water_volume = "select.robot_water_volume";
+    el.hass = { ...hass };
+    await el.updateComplete;
+    button(el, "Nouvelle programmation du robot").click();
+    await el.updateComplete;
+    const group = $$(el, ".segmented").find((g) => g.getAttribute("aria-label") === "Débit d'eau");
+    expect(group).toBeDefined();
+    [...group!.querySelectorAll("button")][2].click();
+    await el.updateComplete;
+    button(el, "Enregistrer").click();
+    await vi.waitFor(() => expect(callWS).toHaveBeenCalled());
+    expect((callWS.mock.calls[0] as unknown[])[0]).toMatchObject({ type: "dreame_control/robot_schedule/save", task: { water: 3 } });
+  });
+
+  it("eau : pas proposée pour une entité orpheline (restaurée, plus créée par le modèle)", async () => {
+    const { el } = await setup();
+    const hass = el.hass as { states: Record<string, unknown> };
+    hass.states["select.robot_water_volume"] = { entity_id: "select.robot_water_volume", state: "unavailable", attributes: { restored: true, friendly_name: "Robot Débit d'eau" } };
+    (el.device as { entities: { select: Record<string, string> } }).entities.select.water_volume = "select.robot_water_volume";
+    el.hass = { ...hass };
+    await el.updateComplete;
+    button(el, "Nouvelle programmation du robot").click();
+    await el.updateComplete;
+    expect($$(el, ".segmented").some((g) => g.getAttribute("aria-label") === "Débit d'eau")).toBe(false);
   });
 
   it("une fois : plus de jours à choisir, enregistrable sans jour", async () => {
@@ -244,6 +280,8 @@ describe("onglet Planning : la carte suit la programmation du robot ouverte", ()
     await section.updateComplete;
     const robot = section.shadowRoot.querySelector("dc-robot-schedules") as Block;
     await robot.updateComplete;
+    robot.shadowRoot.querySelector<HTMLButtonElement>("button.fold")!.click();
+    await robot.updateComplete;
     button(robot, "Nouvelle programmation du robot").click();
     await robot.updateComplete;
     await section.updateComplete;
@@ -259,21 +297,38 @@ describe("onglet Planning : la carte suit la programmation du robot ouverte", ()
     expect(robot.hasAttribute("console")).toBe(true);
   });
 
-  it("ligne de comparaison en haut seulement si le robot a des programmations", async () => {
-    const make = async (schedule: unknown) => {
-      const { el: probe } = await setup(schedule);
-      const section = document.createElement("dc-schedules-section") as Block;
-      section.hass = { ...(probe.hass as object), callWS: vi.fn(async () => ({ automation: [] })) };
-      section.device = probe.device;
-      document.body.append(section);
+  it("sections repliées à l'ouverture : titre avec le nombre, description, dépliées par le titre", async () => {
+    const { el: probe } = await setup(SCHEDULE, true, false);
+    const section = document.createElement("dc-schedules-section") as Block;
+    section.hass = { ...(probe.hass as object), callWS: vi.fn(async () => ({ automation: [] })) };
+    section.device = probe.device;
+    document.body.append(section);
+    await vi.waitFor(async () => {
       await section.updateComplete;
-      return section.shadowRoot.firstElementChild as HTMLElement;
-    };
-    const compare = await make([]);
-    expect([...compare.children].map((c) => c.textContent)).toEqual([
-      expect.stringMatching(/^Programmation Home Assistant : .*HA doit être allumé\.$/),
-      "Programmation dans le Robot : se déclenche même sans HA, options de base.",
-    ]);
-    expect((await make(null)).classList.contains("block")).toBe(true);
+      expect(section.shadowRoot.querySelector("button.fold")!.textContent!.trim()).toBe("Programmations Home Assistant (0)");
+    });
+    const robot = section.shadowRoot.querySelector("dc-robot-schedules") as Block;
+    await robot.updateComplete;
+    const robotFold = robot.shadowRoot.querySelector<HTMLButtonElement>("button.fold")!;
+    expect(robotFold.textContent!.trim()).toBe("Programmations du robot (2)");
+    expect(robotFold.getAttribute("aria-expanded")).toBe("false");
+    // Descriptions sous les titres, plus de texte de comparaison en haut.
+    expect(section.shadowRoot.querySelector(".fold-desc")!.textContent).toMatch(/^Automatisation HA native, .*HA doit être allumé\.$/);
+    expect(robot.shadowRoot.querySelector(".fold-desc")!.textContent).toBe(
+      "Programmation enregistrée dans le robot : elle fonctionne même si Home Assistant est arrêté, avec les options de base (heure, pièces, aspiration, eau).",
+    );
+    expect(section.shadowRoot.querySelector(".compare")).toBeNull();
+    // Repliées : ni liste ni bouton de création ; dépliée par le titre.
+    expect(button(robot, "Nouvelle programmation du robot")).toBeUndefined();
+    robotFold.click();
+    await robot.updateComplete;
+    expect(robotFold.getAttribute("aria-expanded")).toBe("true");
+    expect($$(robot, ".item")).toHaveLength(2);
+    // Onglet rouvert (section retirée puis remise) : de nouveau repliée.
+    document.body.replaceChildren();
+    document.body.append(section);
+    await section.updateComplete;
+    await robot.updateComplete;
+    expect(robot.shadowRoot.querySelector("button.fold")!.getAttribute("aria-expanded")).toBe("false");
   });
 });

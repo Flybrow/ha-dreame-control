@@ -26,8 +26,8 @@ import {
 } from "./robot-schedules";
 import { DEFAULT_MAP_STATE, EMPTY_SELECTION, SectionBase, type MapState } from "./section";
 import { sectionStyles } from "./styles";
-import { entityLabel } from "./entity-controls";
-import { renderChoice, renderRoomButtons, renderSwitch } from "./widgets";
+import { entityLabel, isUsable } from "./entity-controls";
+import { renderChoice, renderFoldHeader, renderRoomButtons, renderSwitch } from "./widgets";
 
 type Mode = "all" | "rooms";
 
@@ -42,6 +42,13 @@ export class DcRobotSchedules extends SectionBase {
   /** Effets attendus des dernières actions, le temps que le robot les reflète. */
   private _pending = new Map<number, Pending>();
   private _timer?: number;
+  /** Liste dépliée (repliée à chaque ouverture de l'onglet). */
+  @state() private _listOpen = false;
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    this._listOpen = false;
+  }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
@@ -189,10 +196,15 @@ export class DcRobotSchedules extends SectionBase {
     return key ? (sel ? this.format(sel, key) : key) : `#${code}`;
   }
 
+  /**
+   * Réglage de l'eau du robot. Indisponible (réservoir retiré, comme souvent sur un D10 Plus) :
+   * proposé quand même, le robot garde ce réglage dans ses programmations (codes 1 à 3).
+   */
   private _waterSelect() {
     const sel = this.entity("select", "water_volume");
     const options: unknown[] = Array.isArray(sel?.attributes.options) ? sel!.attributes.options : [];
-    return sel && WATER_CODES.every((w) => options.includes(w)) ? sel : undefined;
+    if (!sel || sel.attributes.restored) return undefined;
+    return WATER_CODES.every((w) => options.includes(w)) || !isUsable(sel) ? sel : undefined;
   }
 
   private _summary(t: RobotTask): string {
@@ -216,6 +228,14 @@ export class DcRobotSchedules extends SectionBase {
 
   private _renderList(tasks: RobotTask[]) {
     const admin = isAdmin(this.hass);
+    const open = this._listOpen;
+    return html`
+      ${renderFoldHeader(this.t("robot_schedules"), tasks.length, this.t("robot_schedules_desc"), open, "dc-robot-schedules-list", () => (this._listOpen = !open))}
+      <div id="dc-robot-schedules-list" class="fold-body" ?hidden=${!open}>${open ? this._renderTasks(tasks, admin) : nothing}</div>
+    `;
+  }
+
+  private _renderTasks(tasks: RobotTask[], admin: boolean) {
     return html`
       ${tasks.length
         ? html`<div class="list">
@@ -326,8 +346,10 @@ export class DcRobotSchedules extends SectionBase {
     // Modèle sans programmations (attribut absent) : rien.
     if (!tasks && !this._draft) return nothing;
     return html`<div class="block">
-      <h3 class="block-title">${this.t(this._draft ? (this._draft.id ? "edit_robot_schedule" : "new_robot_schedule") : "robot_schedules")}</h3>
-      ${this._draft ? this._renderEditor(this._draft) : this._renderList(tasks ?? [])}
+      ${this._draft
+        ? html`<h3 class="block-title">${this.t(this._draft.id ? "edit_robot_schedule" : "new_robot_schedule")}</h3>
+            ${this._renderEditor(this._draft)}`
+        : this._renderList(tasks ?? [])}
       ${this._message?.text ? html`<div role="status" aria-live="polite" class="message ${this._message.error ? "error" : ""}">${this._message.text}</div>` : nothing}
     </div>`;
   }

@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
-// Planning : « Plus de déclencheurs », « Plus de conditions » dans l'éditeur, et résumé lisible
-// d'une automatisation personnalisée.
+// Planning : déclencheurs et conditions d'une programmation (bases dans l'éditeur, « Plus de … »
+// dans l'éditeur de HA), et résumé lisible d'une automatisation personnalisée.
 
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { HomeAssistant } from "../../src/ha-types";
 import { loadLanguage } from "../../src/i18n";
+import { newCondition, newTrigger } from "../../src/views/schedule-rules";
 
 interface Section extends HTMLElement {
   hass: unknown;
@@ -31,7 +32,7 @@ const setup = async () => {
     callWS: vi.fn(async () => ({ automation: [] })),
     formatEntityState: (_obj: unknown, s: string) => s,
   };
-  el.device = { entry_id: "e1", name: "Robot", entities: { vacuum: { vacuum: "vacuum.robot" } } };
+  el.device = { entry_id: "e1", name: "Robot", device_ids: ["d1"], entities: { vacuum: { vacuum: "vacuum.robot" } } };
   document.body.append(el);
   await el.updateComplete;
   return el;
@@ -39,36 +40,89 @@ const setup = async () => {
 
 const $$ = (el: Section, sel: string) => [...el.shadowRoot.querySelectorAll(sel)] as HTMLElement[];
 const saveButton = (el: Section) => $$(el, "button").find((b) => b.textContent!.trim() === "Enregistrer") as HTMLButtonElement;
-/** Menu « Plus de … » n° `menu` (0 déclencheurs, 1 conditions) : clic sur le type. */
-const choose = async (el: Section, menu: number, kind: string) => {
-  const details = $$(el, "details.add-menu")[menu];
-  details.setAttribute("open", "");
-  (details.querySelector(`button[data-kind=${kind}]`) as HTMLButtonElement).click();
-  await el.updateComplete;
-  expect(details.hasAttribute("open")).toBe(false);
-};
-const kinds = (el: Section, menu: number) => [...$$(el, "details.add-menu")[menu].querySelectorAll("button")].map((b) => b.textContent!.trim());
 const type = async (el: Section, input: HTMLInputElement, value: string) => {
   input.value = value;
   input.dispatchEvent(new Event("change"));
   await el.updateComplete;
 };
 
-describe("éditeur : plus de déclencheurs et de conditions", () => {
+describe("éditeur : déclencheurs et conditions", () => {
   beforeAll(async () => {
     await loadLanguage({ language: "fr", locale: { language: "fr" } } as HomeAssistant);
     await import("../../src/views/schedules-section");
   });
-  afterEach(() => document.body.replaceChildren());
+  afterEach(() => {
+    document.body.replaceChildren();
+    vi.restoreAllMocks();
+  });
 
-  it("un déclencheur « état d'une entité » : enregistrable seulement une fois complet", async () => {
+  /** Nouvelle programmation ouverte, avec des éléments déjà présents (ajoutés avant). */
+  const editWith = async (patch: Record<string, unknown> = {}) => {
     const el = await setup();
     el._edit();
     await el.updateComplete;
-    expect(saveButton(el).disabled).toBe(false);
-    expect($$(el, "details.add-menu > summary")[0].textContent!.trim()).toBe("+ Plus de déclencheurs");
-    expect(kinds(el, 0)).toEqual(["Une autre heure", "Quand tout le monde part", "Quand une entité change d'état"]);
-    await choose(el, 0, "state");
+    if (Object.keys(patch).length) {
+      (el as unknown as { _patch(p: object): void })._patch(patch);
+      await el.updateComplete;
+    }
+    return el;
+  };
+  const moreButton = (el: Section, text: string) => $$(el, "button").find((b) => b.textContent!.trim() === text) as HTMLButtonElement | undefined;
+
+  it("création : les bases seulement ; « Plus de déclencheurs / conditions » enregistrent puis ouvrent l'éditeur de HA", async () => {
+    const el = await editWith();
+    expect($$(el, ".extra")).toHaveLength(0);
+    expect(el.shadowRoot.querySelector("details.add-menu")).toBeNull();
+    const pushState = vi.spyOn(history, "pushState").mockImplementation(() => undefined);
+    const hass = el.hass as { callApi?: unknown; callWS: unknown; states: Record<string, unknown> };
+    // HA : l'automatisation enregistrée apparaît, étiquette et catégorie « Dreame Control » existent.
+    const callApi = vi.fn(async (_method: string, _path: string, config: { id: string }) => {
+      hass.states["automation.nouvelle"] = { entity_id: "automation.nouvelle", state: "on", attributes: { id: config.id } };
+      return {};
+    });
+    hass.callApi = callApi;
+    hass.callWS = vi.fn(async (msg: { type: string }) => {
+      if (msg.type === "config/label_registry/list") return [{ label_id: "l", name: "Dreame Control" }];
+      if (msg.type === "config/category_registry/list") return [{ category_id: "c", name: "Dreame Control" }];
+      if (msg.type === "config/entity_registry/get") return { entity_id: "automation.nouvelle", platform: "automation", unique_id: "x", labels: ["l"], categories: { automation: "c" } };
+      return { automation: [] };
+    });
+    moreButton(el, "Plus de déclencheurs")!.click();
+    await vi.waitFor(() => expect(pushState).toHaveBeenCalled());
+    const [method, path, config] = callApi.mock.calls[0] as unknown as [string, string, { id: string; triggers: unknown[] }];
+    expect(method).toBe("POST");
+    expect(path).toBe(`config/automation/config/${config.id}`);
+    expect(config.triggers).toEqual([{ trigger: "time", at: "10:00:00", weekday: ["mon", "tue", "wed", "thu", "fri"] }]);
+    expect(pushState.mock.calls[0][2]).toBe(`/config/automation/edit/${config.id}`);
+    expect(moreButton(el, "Plus de conditions")).toBeUndefined(); // éditeur fermé
+  });
+
+  it("« Plus de … » : rangement refusé par HA, message gardé à l'écran plutôt que de partir", async () => {
+    const el = await editWith();
+    const pushState = vi.spyOn(history, "pushState").mockImplementation(() => undefined);
+    const hass = el.hass as { callApi?: unknown; callWS: unknown };
+    hass.callApi = vi.fn(async () => ({}));
+    hass.callWS = vi.fn(async (msg: { type: string }) => {
+      if (msg.type === "config/label_registry/list") throw new Error("étiquettes indisponibles");
+      return { automation: [] };
+    });
+    moreButton(el, "Plus de conditions")!.click();
+    await vi.waitFor(async () => {
+      await el.updateComplete;
+      expect(el.shadowRoot.textContent).toContain("étiquettes indisponibles");
+    });
+    expect(pushState).not.toHaveBeenCalled();
+  });
+
+  it("« Plus de … » indisponible tant que la programmation n'est pas enregistrable", async () => {
+    const el = await editWith({ days: [] });
+    expect(moreButton(el, "Plus de déclencheurs")!.disabled).toBe(true);
+    expect(moreButton(el, "Plus de conditions")!.disabled).toBe(true);
+    expect(saveButton(el).disabled).toBe(true);
+  });
+
+  it("déclencheur « état d'une entité » déjà présent : modifiable, enregistrable seulement une fois complet", async () => {
+    const el = await editWith({ triggers: [newTrigger("state")] });
     expect($$(el, ".extra")).toHaveLength(1);
     expect(saveButton(el).disabled).toBe(true);
     expect(el.shadowRoot.querySelector(".extra .warn")!.textContent).toBe("À compléter.");
@@ -80,13 +134,27 @@ describe("éditeur : plus de déclencheurs et de conditions", () => {
     expect($$(el, ".extra datalist option").map((o) => (o as HTMLOptionElement).value)).toContain("armed_away");
   });
 
-  it("« Une autre heure » ajoute une heure ; heure fixe désactivée sans autre déclencheur : pas enregistrable", async () => {
-    const el = await setup();
-    el._edit();
+  it("« Heure fixe » : à couper seulement s'il reste un autre déclencheur", async () => {
+    // Nouvelle programmation : rien d'autre que l'heure, pas d'interrupteur (sinon plus rien à ajouter ici).
+    const plain = await editWith();
+    expect($$(plain, "label.check").some((l) => l.textContent!.includes("À heure fixe"))).toBe(false);
+    document.body.replaceChildren();
+    const el = await editWith({ triggers: [{ kind: "state", entity: "alarm_control_panel.maison", to: "armed_away", minutes: 0 }] });
+    const toggle = $$(el, "label.check").find((l) => l.textContent!.includes("À heure fixe"))!.querySelector(".switch") as HTMLButtonElement;
+    toggle.click();
     await el.updateComplete;
-    await choose(el, 0, "time");
+    expect(saveButton(el).disabled).toBe(false);
+    // Le déclencheur retiré : plus aucun, pas enregistrable ; l'interrupteur reste pour remettre l'heure.
+    (el as unknown as { _patch(p: object): void })._patch({ triggers: [] });
+    await el.updateComplete;
+    expect(saveButton(el).disabled).toBe(true);
+    expect(el.shadowRoot.textContent).toContain("Ajoutez au moins un déclencheur.");
+    expect($$(el, "label.check").some((l) => l.textContent!.includes("À heure fixe"))).toBe(true);
+  });
+
+  it("autres heures déjà présentes : jamais deux fois la même", async () => {
+    const el = await editWith({ extraTimes: ["11:00"] });
     const times = $$(el, ".times input[type=time]") as HTMLInputElement[];
-    // Une heure après la première, jamais la même (HA déclencherait deux fois).
     expect(times.map((t) => t.value)).toEqual(["10:00", "11:00"]);
     times[1].value = "10:00";
     times[1].dispatchEvent(new Event("change"));
@@ -96,18 +164,10 @@ describe("éditeur : plus de déclencheurs et de conditions", () => {
     times[1].dispatchEvent(new Event("change"));
     await el.updateComplete;
     expect(saveButton(el).disabled).toBe(false);
-    ($$(el, "label.check .switch")[0] as HTMLButtonElement).click();
-    await el.updateComplete;
-    expect(saveButton(el).disabled).toBe(true);
-    expect(el.shadowRoot.textContent).toContain("Ajoutez au moins un déclencheur.");
   });
 
-  it("une condition numérique : bornes vérifiées", async () => {
-    const el = await setup();
-    el._edit();
-    await el.updateComplete;
-    expect($$(el, "details.add-menu > summary")[1].textContent!.trim()).toBe("+ Plus de conditions");
-    await choose(el, 1, "numeric");
+  it("condition numérique déjà présente : bornes vérifiées", async () => {
+    const el = await editWith({ conditions: [newCondition("numeric")] });
     const [entity, above] = $$(el, ".extra input") as HTMLInputElement[];
     await type(el, entity, "sensor.robot_battery");
     expect(saveButton(el).disabled).toBe(true);
@@ -115,20 +175,8 @@ describe("éditeur : plus de déclencheurs et de conditions", () => {
     expect(saveButton(el).disabled).toBe(false);
   });
 
-  it("présence modifiée dans HA : « tout le monde part » n'est pas proposé", async () => {
-    const el = await setup();
-    el._edit();
-    await el.updateComplete;
-    (el as unknown as { _patch(p: object): void })._patch({ presence: "skip", presenceEntities: null });
-    await el.updateComplete;
-    expect(kinds(el, 0)).toEqual(["Une autre heure", "Quand une entité change d'état"]);
-  });
-
-  it("« tout le monde part » ajouté, puis présence remise sur sa règle modifiée dans HA : pas enregistrable", async () => {
-    const el = await setup();
-    el._edit();
-    await el.updateComplete;
-    await choose(el, 0, "away");
+  it("« tout le monde part », puis présence remise sur sa règle modifiée dans HA : pas enregistrable", async () => {
+    const el = await editWith({ triggers: [newTrigger("away")] });
     expect(saveButton(el).disabled).toBe(false);
     (el as unknown as { _patch(p: object): void })._patch({ presence: "skip", presenceEntities: null });
     await el.updateComplete;
@@ -154,6 +202,42 @@ describe("éditeur : plus de déclencheurs et de conditions", () => {
       },
     ];
     await el.updateComplete;
+    // Section repliée à l'ouverture : nombre dans le titre, dépliée par lui.
+    const fold = el.shadowRoot.querySelector<HTMLButtonElement>("button.fold")!;
+    expect(fold.textContent!.trim()).toBe("Programmations Home Assistant (1)");
+    expect($$(el, ".item")).toHaveLength(0);
+    fold.click();
+    await el.updateComplete;
     expect($$(el, ".item .sub")[0].textContent).toBe("Personnalisée · Déclencheurs : quand Alarme passe à armed_away · Conditions : si Batterie > 30");
+  });
+
+  it("retour sur l'onglet (après l'éditeur de HA) : liste relue et de nouveau repliée", async () => {
+    const el = await setup();
+    const callWS = (el.hass as { callWS: ReturnType<typeof vi.fn> }).callWS;
+    await vi.waitFor(() => expect(el._items).toBeDefined());
+    const fold = () => el.shadowRoot.querySelector<HTMLButtonElement>("button.fold")!;
+    fold().click();
+    await el.updateComplete;
+    expect(fold().getAttribute("aria-expanded")).toBe("true");
+    const reads = callWS.mock.calls.length;
+    document.body.replaceChildren();
+    document.body.append(el);
+    await el.updateComplete;
+    expect(fold().getAttribute("aria-expanded")).toBe("false");
+    await vi.waitFor(() => expect(callWS.mock.calls.length).toBeGreaterThan(reads));
+  });
+
+  it("liste illisible : pas de nombre dans le titre", async () => {
+    const el = await setup();
+    (el.hass as { callWS: unknown }).callWS = vi.fn(async () => {
+      throw new Error("refus");
+    });
+    document.body.replaceChildren();
+    document.body.append(el);
+    await vi.waitFor(async () => {
+      await el.updateComplete;
+      expect(el.shadowRoot.textContent).toContain("refus");
+    });
+    expect(el.shadowRoot.querySelector("button.fold")!.textContent!.trim()).toBe("Programmations Home Assistant");
   });
 });

@@ -35,7 +35,7 @@ const MIN_PIXELS = 100;
 const SCENES = [
   ["panel-clean-dark", "dark=1&rooms=2,4", 1280, 760],
   ["panel-editor-dark", "dark=1&tab=1&tool=1", 1280, 760],
-  ["panel-planning-light", "dark=0&tab=2", 1280, 760],
+  ["panel-planning-light", "dark=0&tab=2", 1280, 760, { click: ["dc-schedules-section >>> button.fold", "dc-robot-schedules >>> button.fold"] }],
   ["panel-settings-dark", "dark=1&tab=3", 1280, 760],
   ["panel-maintenance-light", "dark=0&tab=4", 1280, 760],
   ["panel-history-dark", "dark=1&tab=5", 1280, 760],
@@ -115,8 +115,8 @@ for (const [name, query, width, height, opts = {}] of SCENES) {
     const tab = Number(new URLSearchParams(query).get("tab") ?? 0);
     errors.push(...(await page.evaluate(checkShown, tab, !!opts.tile)));
   }
-  if (opts.click) {
-    await page.click(`>>> ${opts.click}`);
+  for (const selector of opts.click ? [opts.click].flat() : []) {
+    await page.click(`>>> ${selector}`);
     await new Promise((r) => setTimeout(r, 500));
   }
   const shot = await page.screenshot();

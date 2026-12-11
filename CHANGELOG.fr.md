@@ -11,6 +11,7 @@
 - **Programmations du robot** dans le Planning, sous celles de Home Assistant : celles enregistrées dans le robot, comme dans l'appli Dreame (elles partent même si Home Assistant est arrêté). Heure, chaque semaine ou une fois, nettoyage complet ou pièces choisies sur la carte, aspiration et eau ; activer, créer, modifier, supprimer. Seule la programmation modifiée change, les autres sont renvoyées telles quelles.
 - **Correction — déplacer une forme au doigt** : sur téléphone, une zone, un meuble, un mur virtuel… ne se déplaçait pas en le faisant glisser (le navigateur prenait le geste pour un défilement de la page et l'annulait).
 
+- **Planning repensé** : deux sections repliables, repliées à l'ouverture de l'onglet, avec le nombre de programmations dans le titre et une courte description dessous (le texte de comparaison du haut disparaît). « Plus de déclencheurs » et « Plus de conditions » enregistrent la programmation puis ouvrent son éditeur dans Home Assistant (ce qui y est ajouté la rend personnalisée) ; ceux déjà présents restent modifiables dans le Planning. Programmations du robot : l'eau est proposée même quand son réglage est indisponible (réservoir retiré).
 - **Corrections — audit** :
   - Éditeur de carte : une fusion de pièces ou un changement de tapis refait « sans sauvegarde » après un changement d'étage du robot partait sur l'autre étage ; il reste maintenant sur l'étage où il a été fait.
   - Une pièce masquée peut être ré-affichée : liste « Pièces masquées » dans Carte & zones › Pièces.

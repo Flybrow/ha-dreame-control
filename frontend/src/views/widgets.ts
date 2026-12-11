@@ -1,6 +1,7 @@
 // Petits gabarits réutilisés par les sections (choix segmenté, passages, interrupteur).
 
-import { html, type TemplateResult } from "lit";
+import { html, nothing, type TemplateResult } from "lit";
+import { icon, mdiChevronDown } from "../icons";
 
 /**
  * Pièces en boutons (bascule) : sélection au clavier et aux lecteurs d'écran, pas seulement
@@ -58,6 +59,19 @@ export const renderRepeats = (iconTpl: unknown, label: string, current: number, 
     current,
     onPick,
   );
+
+/**
+ * Titre d'une section repliable : « Titre (nombre) » et un chevron, puis sa description, toujours
+ * visible. Le contenu (affiché par l'appelant quand `open`) est désigné par `contentId`.
+ */
+export const renderFoldHeader = (title: string, count: number | undefined, description: string, open: boolean, contentId: string, onToggle: () => unknown) =>
+  html`<h3 class="block-title fold-title">
+      <button class="fold" aria-expanded=${open ? "true" : "false"} aria-controls=${contentId} @click=${onToggle}>
+        <span class="grow">${count === undefined ? title : `${title} (${count})`}</span>
+        <span class="chevron ${open ? "open" : ""}">${icon(mdiChevronDown, 20)}</span>
+      </button>
+    </h3>
+    ${description ? html`<div class="hint fold-desc">${description}</div>` : nothing}`;
 
 export const renderSwitch = (on: boolean, onToggle: () => unknown, label?: string) =>
   html`<button class="switch ${on ? "on" : ""}" role="switch" aria-checked=${on ? "true" : "false"} aria-label=${label ?? ""} @click=${onToggle}></button>`;

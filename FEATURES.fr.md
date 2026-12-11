@@ -231,7 +231,10 @@ serpillière, aspirer et laver, ignorer…).
 ## 6. Onglet Planning
 
 Deux sortes de programmations, au choix : celles de **Home Assistant** (le plus
-d'options) et celles **enregistrées dans le robot** (comme l'appli Dreame).
+d'options) et celles **enregistrées dans le robot** (comme l'appli Dreame). Chacune
+a sa **section repliable**, repliée à l'ouverture de l'onglet : son titre donne
+le nombre de programmations (« Programmations Home Assistant (3) ») et une
+courte description la suit.
 
 ### Programmations Home Assistant
 
@@ -243,15 +246,17 @@ leurs déclencheurs et conditions en clair (« quand Alarme passe à Armée », 
 Batterie > 30 »…).
 
 - **Heure** et **jours** (ou tous les jours), nom facultatif.
-- **Plus de déclencheurs** (la programmation part au premier) : une autre
-  heure (mêmes jours), **quand tout le monde part** (après X minutes, selon la
-  même règle que la présence), **quand une entité change d'état** (alarme
-  armée, porte fermée…, depuis X minutes). L'heure fixe peut être retirée s'il
-  reste un autre déclencheur ; les jours s'appliquent alors comme condition.
-- **Plus de conditions** (toutes doivent être vraies) : **état d'une entité**
-  (égal ou différent), **valeur numérique** (au-dessus, en dessous, entre),
-  **plage horaire**, **jour ouvré** (intégration Workday), **calendrier libre**
-  (aucun événement en cours). Les états proposés suivent l'entité choisie.
+- **Plus de déclencheurs** et **Plus de conditions** : enregistrent la
+  programmation avec ce qui est saisi, puis ouvrent son éditeur dans Home
+  Assistant, où tous les déclencheurs et conditions de HA sont disponibles. Ce
+  qui y est ajouté la rend « personnalisée » : elle se modifie ensuite dans Home
+  Assistant (le Planning la liste et la résume).
+- Les déclencheurs et conditions déjà présents d'une programmation du Planning
+  restent modifiables ici : autres heures, **quand tout le monde part**, **quand
+  une entité change d'état**, **état d'une entité**, **valeur numérique**,
+  **plage horaire**, **jour ouvré**, **calendrier libre**. L'heure fixe peut être
+  retirée s'il reste un autre déclencheur ; les jours s'appliquent alors comme
+  condition.
 - **Quoi** : nettoyage complet, pièces choisies sur la carte, ou zones.
 - **Passages** (1 à 3) et **aspiration**. Nettoyage complet en plusieurs
   passages : les pièces de l'étage affiché au moment de l'enregistrement, dans
@@ -297,7 +302,10 @@ modèles qui en ont).
 - **Quoi** : nettoyage complet, ou pièces choisies sur la carte (de l'étage
   affiché ; depuis un autre étage, les pièces d'une programmation ne se
   modifient pas).
-- **Aspiration**, et **eau** sur les modèles qui la règlent.
+- **Aspiration**, et **eau** sur les modèles qui la règlent (proposée même
+  quand son réglage est momentanément indisponible, réservoir retiré : le robot
+  la garde dans ses programmations). Ce sont toutes les options que le robot
+  garde dans une programmation.
 - **Activer / désactiver**, **créer**, **modifier**, **supprimer**.
 - Elles partent **même si Home Assistant est arrêté**, à l'heure du robot (son
   fuseau est rappelé s'il diffère de celui de Home Assistant). En échange, pas

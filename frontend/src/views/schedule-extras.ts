@@ -1,11 +1,12 @@
-// Éditeur des déclencheurs et conditions ajoutés à une programmation du Planning
-// (« Plus de déclencheurs », « Plus de conditions ») : une ligne par élément.
+// Éditeur des déclencheurs et conditions supplémentaires déjà présents dans une programmation
+// du Planning : une ligne par élément, modifiable ou à retirer. On en ajoute dans l'éditeur
+// d'automatisations de Home Assistant (« Plus de déclencheurs », « Plus de conditions »).
 
 import { html, nothing, type TemplateResult } from "lit";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import type { StringKey } from "../i18n";
 import { icon, mdiClose } from "../icons";
-import { CONDITION_KINDS, newCondition, newTrigger, TRIGGER_KINDS, type ExtraCondition, type ExtraTrigger } from "./schedule-rules";
+import { type ExtraCondition, type ExtraTrigger } from "./schedule-rules";
 
 export interface ExtrasContext {
   hass: HomeAssistant;
@@ -225,48 +226,3 @@ export const renderCondition = (ctx: ExtrasContext, cond: ExtraCondition, index:
     }
   }
 };
-
-/**
- * Menu « Plus de … » : un bouton qui déplie les types, un clic en ajoute un. Pas une liste
- * déroulante : au clavier, ses flèches ajouteraient un élément à chaque appui.
- */
-const addMenu = <K extends string>(label: string, kinds: readonly K[], labelOf: (k: K) => string, onAdd: (k: K) => void) =>
-  html`<details class="add-menu">
-    <summary>+ ${label}</summary>
-    <div class="add-items" role="group" aria-label=${label}>
-      ${kinds.map(
-        (k) =>
-          html`<button
-            class="btn outline"
-            data-kind=${k}
-            @click=${(e: Event) => {
-              const details = (e.currentTarget as HTMLElement).closest("details");
-              details?.removeAttribute("open");
-              onAdd(k);
-              // Le bouton disparaît en refermant le menu : le focus revient sur le menu.
-              details?.querySelector("summary")?.focus();
-            }}
-          >
-            ${labelOf(k)}
-          </button>`,
-      )}
-    </div>
-  </details>`;
-
-/**
- * « Plus de déclencheurs » : une autre heure, ou un déclencheur ajouté. Un seul « tout le monde
- * part », et pas quand la présence a été modifiée dans HA (`awayAllowed` faux) : il suit la même
- * règle, que l'éditeur ne saurait alors pas écrire.
- */
-export const renderAddTrigger = (ctx: ExtrasContext, triggers: readonly ExtraTrigger[], awayAllowed: boolean, onAdd: (kind: (typeof TRIGGER_KINDS)[number]) => void) =>
-  addMenu(
-    ctx.t("more_triggers"),
-    TRIGGER_KINDS.filter((k) => k !== "away" || (awayAllowed && !triggers.some((t) => t.kind === "away"))),
-    (k) => ctx.t(`trigger_kind_${k}` as StringKey),
-    onAdd,
-  );
-
-export const renderAddCondition = (ctx: ExtrasContext, onAdd: (kind: ExtraCondition["kind"]) => void) =>
-  addMenu(ctx.t("more_conditions"), CONDITION_KINDS, (k) => ctx.t(`cond_kind_${k}` as StringKey), onAdd);
-
-export { newCondition, newTrigger };

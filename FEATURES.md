@@ -220,7 +220,10 @@ mop, ignore…).
 ## 6. Schedules tab
 
 Two kinds of schedules, your choice: **Home Assistant** ones (the most options)
-and the ones **stored in the robot** (like the Dreame app).
+and the ones **stored in the robot** (like the Dreame app). Each has its
+**collapsible section**, collapsed when the tab opens: its title gives the
+number of schedules ("Home Assistant schedules (3)") and a short description
+follows it.
 
 ### Home Assistant schedules
 
@@ -231,15 +234,15 @@ Home Assistant), with their triggers and conditions in plain words ("when Alarm
 changes to Armed away", "if Battery > 30"…).
 
 - **Time** and **days** (or every day), optional name.
-- **More triggers** (the schedule starts on the first one): another time (same
-  days), **when everyone leaves** (after X minutes, with the same rule as
-  presence), **when an entity changes state** (alarm armed, door closed…, for X
-  minutes). The set time can be removed when another trigger remains; the days
-  then apply as a condition.
-- **More conditions** (all must be true): **entity state** (equal or not),
-  **numeric value** (above, below, between), **time range**, **workday**
-  (Workday integration), **calendar free** (no event now). The suggested states
-  follow the chosen entity.
+- **More triggers** and **More conditions**: save the schedule with what was
+  entered, then open its editor in Home Assistant, where all of HA's triggers
+  and conditions are available. What you add there makes it "custom": it is then
+  edited in Home Assistant (the Schedules tab lists and summarises it).
+- The triggers and conditions a Schedules-tab schedule already has stay
+  editable here: other times, **when everyone leaves**, **when an entity
+  changes state**, **entity state**, **numeric value**, **time range**,
+  **workday**, **calendar free**. The set time can be removed when another
+  trigger remains; the days then apply as a condition.
 - **What**: full cleaning, rooms picked on the map, or zones.
 - **Passes** (1 to 3) and **suction**. Full cleaning with several passes: all
   the rooms of the floor shown when saving, in their order (a full cleaning
@@ -281,7 +284,9 @@ them).
 - **Time**, **every week** (days of your choice) or **once**.
 - **What**: full cleaning, or rooms picked on the map (of the floor shown;
   from another floor, the rooms of a schedule cannot be changed).
-- **Suction**, and **water** on models that set it.
+- **Suction**, and **water** on models that set it (offered even when its
+  setting is briefly unavailable, tank removed: the robot keeps it in its
+  schedules). These are all the options the robot keeps in a schedule.
 - **Turn on / off**, **create**, **edit**, **delete**.
 - They run **even when Home Assistant is off**, at the robot's time (its time
   zone is shown when it differs from Home Assistant's). In exchange, no passes,

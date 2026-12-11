@@ -17,11 +17,12 @@ const DEMO = fileURLToPath(new URL(".", import.meta.url));
 // SHOTS_DIR : écrire ailleurs (contrôle sans toucher aux images du README).
 const ASSETS = process.env.SHOTS_DIR ? resolve(process.env.SHOTS_DIR) : resolve(DEMO, "../../assets");
 
-// nom, paramètres de la démo, largeur, hauteur, vue 3D
+// nom, paramètres de la démo, largeur, hauteur, vue 3D, éléments à toucher avant la capture
 const SHOTS = [
   ["clean-dark", "dark=1&rooms=2,4", 1280, 760],
   ["editor-dark", "dark=1&tab=1&tool=1", 1280, 760],
-  ["planning-light", "dark=0&tab=2", 1280, 760],
+  // Sections repliées à l'ouverture : celle de Home Assistant dépliée pour montrer la liste.
+  ["planning-light", "dark=0&tab=2", 1280, 760, false, ["dc-schedules-section >>> button.fold"]],
   ["settings-dark", "dark=1&tab=3", 1280, 760],
   ["phone-light", "dark=0&narrow=1", 390, 844],
   ["3d-dark", "dark=1&rooms=2,4", 1280, 760, true],
@@ -36,7 +37,7 @@ let failed = false;
 for (const lang of ["fr", "en"]) {
   const dir = lang === "fr" ? ASSETS : join(ASSETS, lang);
   await mkdir(dir, { recursive: true });
-  for (const [name, query, width, height, tilt] of SHOTS) {
+  for (const [name, query, width, height, tilt, clicks = []] of SHOTS) {
     const page = await browser.newPage();
     await page.setViewport({ width, height, deviceScaleFactor: 2 });
     const errors = watchErrors(page);
@@ -50,6 +51,10 @@ for (const lang of ["fr", "en"]) {
     }
     // Onglet, outil et sélection demandés par la démo (appliqués après un court délai).
     await new Promise((r) => setTimeout(r, 1500));
+    for (const selector of clicks) {
+      await page.click(`>>> ${selector}`);
+      await new Promise((r) => setTimeout(r, 500));
+    }
     const tab = Number(new URLSearchParams(query).get("tab") ?? 0);
     errors.push(...(await page.evaluate(checkShown, tab, query.includes("tile=1"))));
     // Capture écrite à côté, puis mise en place seulement si tout s'est bien passé :

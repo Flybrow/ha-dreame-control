@@ -308,6 +308,47 @@ export const sectionStyles = css`
     border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, #e0e0e0));
     box-shadow: var(--ha-card-box-shadow, none);
   }
+  /* Section repliable : tout le titre est le bouton. */
+  .fold {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 32px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+  .fold:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 4px;
+    border-radius: 4px;
+  }
+  .fold .grow {
+    flex: 1;
+    min-width: 0;
+  }
+  .fold .chevron {
+    display: inline-flex;
+    transition: transform 0.2s;
+  }
+  .fold .chevron.open {
+    transform: rotate(180deg);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .fold .chevron {
+      transition: none;
+    }
+  }
+  .fold-desc {
+    margin-top: -6px;
+  }
   :host([console]) .block-title {
     font-size: 16px;
     text-transform: none;

@@ -24,6 +24,7 @@ import {
   newAutomationId,
   newSchedule,
   notifySchedulesChanged,
+  SCHEDULES_CHANGED,
   openInHa,
   ORGANISE_ENTITY_NOT_FOUND,
   saveAutomation,
@@ -39,16 +40,15 @@ import { serverTimeZoneHint } from "./format";
 import { presenceCandidates, presentNow } from "./presence-rules";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
 import { sectionStyles } from "./styles";
-import { renderChoice, renderRepeats, renderRoomButtons, renderSwitch } from "./widgets";
+import { renderChoice, renderFoldHeader, renderRepeats, renderRoomButtons, renderSwitch } from "./widgets";
 import { SCHEDULE_SELECTS, SCHEDULE_SWITCHES } from "./clean-settings";
 import { entityLabel } from "./entity-controls";
 import type { HassEntity } from "../ha-types";
 import type { StringKey } from "../i18n";
 import "./robot-schedules-block";
-import { robotTasks } from "./robot-schedules";
 import { describeAutomation, describeCondition, describeTrigger, type DescribeContext } from "./automation-describe";
 import { buildConditions, buildTriggers, conditionValid, triggerValid } from "./schedule-rules";
-import { newCondition, newTrigger, renderAddCondition, renderAddTrigger, renderCondition, renderEntityLists, renderTrigger, type ExtrasContext } from "./schedule-extras";
+import { renderCondition, renderEntityLists, renderTrigger, type ExtrasContext } from "./schedule-extras";
 import type { DcRobotSchedules } from "./robot-schedules-block";
 
 const EMPTY_SHAPES: Shape[] = [];
@@ -56,19 +56,6 @@ const EMPTY_SHAPES: Shape[] = [];
 /** Heures valides et toutes différentes (la même deux fois déclencherait deux fois). */
 const fullTime = (t: string) => (t.length === 5 ? `${t}:00` : t);
 const timesValid = (times: string[]) => times.every(isValidTime) && new Set(times.map(fullTime)).size === times.length;
-
-/** Heure à proposer pour « Une autre heure » : une heure après la dernière, sans doublon. */
-const nextFreeTime = (times: string[]): string => {
-  const used = new Set(times.map((t) => t.slice(0, 5)));
-  // Dernière heure valide (un champ vidé n'en est pas une).
-  const last = [...times].reverse().find(isValidTime) ?? "10:00";
-  const [h, m] = last.split(":").map(Number);
-  for (let i = 1; i <= 24; i++) {
-    const candidate = `${String((h + i) % 24).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
-    if (!used.has(candidate)) return candidate;
-  }
-  return last;
-};
 
 /**
  * « Tout le monde part » sur une présence modifiée dans HA (remise par le choix de présence
@@ -99,6 +86,28 @@ export class DcSchedulesSection extends SectionBase {
   private _settingsOpen = false;
   /** Une programmation du robot est ouverte : la carte et la place lui reviennent. */
   @state() private _robotEditing = false;
+  /** Liste des programmations Home Assistant dépliée (repliée à chaque ouverture de l'onglet). */
+  @state() private _listOpen = false;
+
+  /** Programmations modifiées ailleurs (Agenda, autre onglet) : liste relue. */
+  private _onSchedulesChanged = () => {
+    if (this.hass && this.device) this._reload();
+  };
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    this._listOpen = false;
+    // Retour de l'éditeur de HA (même élément remis en place) : la liste est relue, sinon une
+    // version périmée, enregistrée de nouveau, effacerait ce qui vient d'être ajouté dans HA.
+    this._loadedFor = undefined;
+    this.requestUpdate();
+    window.addEventListener(SCHEDULES_CHANGED, this._onSchedulesChanged);
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    window.removeEventListener(SCHEDULES_CHANGED, this._onSchedulesChanged);
+  }
   @query("dc-robot-schedules") private _robot?: DcRobotSchedules;
   /** Présentation en cartes (attribut posé par la vue) : suivie pour le bloc du robot. */
   @property({ type: Boolean, attribute: "console" }) consoleLook = false;
@@ -106,9 +115,9 @@ export class DcSchedulesSection extends SectionBase {
   protected willUpdate(changed: Map<string, unknown>): void {
     super.willUpdate?.(changed);
     if (this.hass && this.device && this._loadedFor !== this.device.entry_id) {
-      this._loadedFor = this.device.entry_id;
-      // Liste de l'ancien robot : jamais affichée pour le nouveau.
-      this._items = undefined;
+      // Liste de l'ancien robot : jamais affichée pour le nouveau (même robot : gardée le temps de la relire).
+      if (this._itemsFor !== this.device.entry_id) this._items = undefined;
+      this._loadedFor = this._itemsFor = this.device.entry_id;
       this._reload();
     }
     // Étage = carte enregistrée (floorId), pas la carte en direct dont l'identifiant change.
@@ -127,6 +136,10 @@ export class DcSchedulesSection extends SectionBase {
   private _changed = false;
 
   private _loadedFor?: string;
+  /** Robot de la liste affichée. */
+  private _itemsFor?: string;
+  /** Liste illisible : pas de nombre dans le titre (« 0 » serait faux). */
+  @state() private _listFailed = false;
 
   isDirty(): boolean {
     return (!!this._draft && this._changed) || (this._robotEditing && !!this._robot?.isDirty());
@@ -147,10 +160,14 @@ export class DcSchedulesSection extends SectionBase {
     const seq = ++this._reloadSeq;
     try {
       const items = await listRobotAutomations(this.hass!, this.device!);
-      if (seq === this._reloadSeq) this._items = items;
+      if (seq === this._reloadSeq) {
+        this._items = items;
+        this._listFailed = false;
+      }
     } catch (err) {
       if (seq !== this._reloadSeq) return;
       this._items = [];
+      this._listFailed = true;
       this._message = { text: this.t("error_prefix", { error: errorText(err, this.hass) }), error: true };
     }
   }
@@ -398,7 +415,8 @@ export class DcSchedulesSection extends SectionBase {
     }
   }
 
-  private async _save(): Promise<void> {
+  /** @param openInEditor puis ouvrir l'automatisation dans l'éditeur de HA (« Plus de … »). */
+  private async _save(openInEditor = false): Promise<void> {
     const draft = this._draft;
     const vacuum = this.device && vacuumEntityOf(this.device);
     if (!draft || !this.hass || !this.device || !vacuum) return;
@@ -428,6 +446,13 @@ export class DcSchedulesSection extends SectionBase {
     if (ok) {
       notifySchedulesChanged();
       this._close();
+      // Rangement impossible (étiquette, catégorie) : message gardé à l'écran, pas de départ.
+      // Entité pas encore apparue : départ quand même, le rangement se refera au prochain
+      // enregistrement.
+      if (openInEditor && typeof config.id === "string" && (!warning || warning === ORGANISE_ENTITY_NOT_FOUND)) {
+        openInHa(config.id);
+        return;
+      }
       await this._reload();
       if (warning) {
         const detail = warning === ORGANISE_ENTITY_NOT_FOUND ? this.t("automation_not_found_yet") : warning;
@@ -563,18 +588,45 @@ export class DcSchedulesSection extends SectionBase {
 
   private _renderList() {
     const items = this._items;
+    const open = this._listOpen;
     return html`
-      <h3 class="block-title">${this.t("ha_schedules")}</h3>
-      ${items === undefined
-        ? html`<div class="hint center">…</div>`
-        : items.length
-          ? html`<div class="list">${items.map((i) => this._renderItem(i))}</div>`
-          : html`<div class="hint center">${this.t("no_schedule")}</div>`}
-      ${isAdmin(this.hass)
-        ? html`<button class="btn outline" @click=${() => this._edit()}>${icon(mdiPlus, 18)} ${this.t("new_schedule")}</button>`
-        : html`<div class="hint">${this.t("admin_only_schedules")}</div>`}
-      <div class="hint">${this.t("schedules_hint_automations")}</div>
+      ${renderFoldHeader(this.t("ha_schedules"), this._listFailed ? undefined : items?.length, this.t("ha_schedules_desc"), open, "dc-ha-schedules", () => (this._listOpen = !open))}
+      <div id="dc-ha-schedules" class="fold-body" ?hidden=${!open}>
+        ${open
+          ? html`${items === undefined
+                ? html`<div class="hint center">…</div>`
+                : items.length
+                  ? html`<div class="list">${items.map((i) => this._renderItem(i))}</div>`
+                  : html`<div class="hint center">${this.t("no_schedule")}</div>`}
+              ${isAdmin(this.hass)
+                ? html`<button class="btn outline" @click=${() => this._edit()}>${icon(mdiPlus, 18)} ${this.t("new_schedule")}</button>`
+                : html`<div class="hint">${this.t("admin_only_schedules")}</div>`}
+              <div class="hint">${this.t("schedules_hint_automations")}</div>`
+          : nothing}
+      </div>
     `;
+  }
+
+  /** Programmation enregistrable (même règle pour « Enregistrer » et « Plus de … » dans HA). */
+  private _canSave(d: SimpleSchedule, locked: boolean): boolean {
+    return (
+      !this._busy &&
+      (d.timeEnabled ? timesValid([d.time, ...d.extraTimes]) : d.triggers.length > 0) &&
+      d.triggers.every(triggerValid) &&
+      d.conditions.every(conditionValid) &&
+      !awayOnCustomPresence(d) &&
+      d.days.length > 0 &&
+      (locked || d.mode !== "rooms" || this._rooms.size > 0) &&
+      (locked || d.mode !== "zone" || this._zones.length > 0) &&
+      (locked || !allRoomsPasses(d) || this._allRooms().length > 0)
+    );
+  }
+
+  /** « Plus de déclencheurs / conditions » : enregistre ce qui est saisi, puis l'éditeur de HA. */
+  private _renderMoreInHa(label: string, d: SimpleSchedule, locked: boolean) {
+    return html`<button class="btn outline" ?disabled=${!this._canSave(d, locked)} @click=${() => this._save(true)}>
+      ${icon(mdiOpenInNew, 18)} ${label}
+    </button>`;
   }
 
   private _renderEditor(draft: Draft) {
@@ -594,7 +646,12 @@ export class DcSchedulesSection extends SectionBase {
         @input=${(e: Event) => this._patch({ name: (e.target as HTMLInputElement).value })}
       />
       <div class="group">${this.t("triggers_title")}</div>
-      <label class="check">${renderSwitch(d.timeEnabled, () => this._patch({ timeEnabled: !d.timeEnabled }), this.t("fixed_time"))} ${this.t("fixed_time")}</label>
+      ${
+        // Couper l'heure fixe n'a de sens qu'avec un autre déclencheur (on n'en ajoute plus ici).
+        d.triggers.length || !d.timeEnabled
+          ? html`<label class="check">${renderSwitch(d.timeEnabled, () => this._patch({ timeEnabled: !d.timeEnabled }), this.t("fixed_time"))} ${this.t("fixed_time")}</label>`
+          : nothing
+      }
       ${d.timeEnabled
         ? html`<div class="actions times">
             <input type="time" aria-label=${this.t("schedule_time")} .value=${d.time} @change=${(e: Event) => this._patch({ time: (e.target as HTMLInputElement).value })} />
@@ -631,11 +688,7 @@ export class DcSchedulesSection extends SectionBase {
           this._patch({ triggers: next ? d.triggers.map((x, j) => (j === i ? next : x)) : d.triggers.filter((_, j) => j !== i) }),
         ),
       )}
-      ${renderAddTrigger(extras, d.triggers, d.presenceEntities !== null, (kind) =>
-        kind === "time"
-          ? this._patch(d.timeEnabled ? { extraTimes: [...d.extraTimes, nextFreeTime([d.time, ...d.extraTimes])] } : { timeEnabled: true })
-          : this._patch({ triggers: [...d.triggers, newTrigger(kind)] }),
-      )}
+      ${this._renderMoreInHa(this.t("more_triggers"), d, locked)}
       ${!d.timeEnabled && !d.triggers.length ? html`<div class="message">${this.t("no_trigger")}</div>` : nothing}
       ${awayOnCustomPresence(d) ? html`<div class="message">${this.t("away_custom_presence")}</div>` : nothing}
       ${locked
@@ -704,21 +757,10 @@ export class DcSchedulesSection extends SectionBase {
           this._patch({ conditions: next ? d.conditions.map((x, j) => (j === i ? next : x)) : d.conditions.filter((_, j) => j !== i) }),
         ),
       )}
-      ${renderAddCondition(extras, (kind) => this._patch({ conditions: [...d.conditions, newCondition(kind)] }))}
+      ${this._renderMoreInHa(this.t("more_conditions"), d, locked)}
+      <div class="hint">${this.t("more_in_ha_hint")}</div>
       <div class="actions">
-        <button
-          class="btn primary big"
-          ?disabled=${this._busy ||
-          !(d.timeEnabled ? timesValid([d.time, ...d.extraTimes]) : d.triggers.length > 0) ||
-          !d.triggers.every(triggerValid) ||
-          !d.conditions.every(conditionValid) ||
-          awayOnCustomPresence(d) ||
-          !d.days.length ||
-          (!locked && d.mode === "rooms" && !this._rooms.size) ||
-          (!locked && d.mode === "zone" && !this._zones.length) ||
-          (!locked && allRoomsPasses(d) && !this._allRooms().length)}
-          @click=${this._save}
-        >
+        <button class="btn primary big" ?disabled=${!this._canSave(d, locked)} @click=${() => this._save()}>
           ${this.t("save")}
         </button>
         <button class="btn" @click=${() => this._close()}>${this.t("cancel")}</button>
@@ -729,15 +771,11 @@ export class DcSchedulesSection extends SectionBase {
             <button class="btn danger" @click=${() => this._delete(draft.source!).then((done) => done && this._close())}>${icon(mdiDelete, 18)} ${this.t("delete")}</button>
           </div>`
         : nothing}
-      <div class="hint">${this.t("more_options_in_ha")}</div>
     `;
   }
 
   render() {
-    // Le robot a ses propres programmations : la différence en une ligne, en haut.
-    const compare = !this._draft && !this._robotEditing && robotTasks(this.vacuum) !== undefined;
-    return html`${compare ? html`<div class="hint compare">${this.t("schedules_compare").split("\n").map((line) => html`<div>${line}</div>`)}</div>` : nothing}
-      <div class="block" ?hidden=${this._robotEditing}>
+    return html`<div class="block" ?hidden=${this._robotEditing}>
         ${this._draft ? this._renderEditor(this._draft) : this._renderList()}
         ${this._message?.text ? html`<div role="status" aria-live="polite" class="message ${this._message.error ? "error" : ""}">${this._message.text}</div>` : nothing}
       </div>
@@ -838,19 +876,6 @@ export class DcSchedulesSection extends SectionBase {
       .extra-time {
         display: inline-flex;
         align-items: center;
-      }
-      .add-menu > summary {
-        cursor: pointer;
-        color: var(--primary-color);
-        font-weight: 500;
-        padding: 6px 0;
-        width: fit-content;
-      }
-      .add-items {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-        margin-top: 6px;
       }
       .hint.warn {
         color: var(--warning-color, #ffa600);

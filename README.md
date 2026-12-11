@@ -60,9 +60,8 @@ Full list, tab by tab: [FEATURES.md](FEATURES.md).
   not stored in the robot): time and days, full / rooms / zones, passes, suction, robot
   settings before cleaning (mode, water, carpet boost, per-room settings…
   depending on the model), *only when nobody is home* (or wait until the home
-  is empty), not twice a day, **more triggers** (other times, everyone leaving,
-  entity state) and **more conditions** (state, value, time range, workday,
-  calendar), run now.
+  is empty), not twice a day, **more triggers and conditions** in Home
+  Assistant's automation editor, run now.
 - **Robot schedules** (like in the Dreame app, they run even without Home
   Assistant): time, every week or once, full or rooms, suction and water; turn
   on / off, create, edit, delete.
