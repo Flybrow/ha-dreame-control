@@ -7,6 +7,7 @@ import pytest
 
 from custom_components.dreame_control.control import maps_api
 from custom_components.dreame_control.control.robot_ops import RobotError
+from tests.helpers import serving
 
 
 def _device(versions, backup=True):
@@ -135,7 +136,7 @@ async def test_restore_end_to_end_by_name(hass, hass_ws_client):
     device.restore_map = lambda index, map_id: restored.append((index, map_id)) or [{"code": 0}]
     maps_api.register(hass)
     client = await hass_ws_client(hass)
-    with patch.object(maps_api, "get_coordinator", return_value=SimpleNamespace(device=device)):
+    with serving(maps_api, device):
         map_data.recovery_map_list.insert(0, SimpleNamespace(object_name="new"))
         await client.send_json(
             {"id": 1, "type": "dreame_control/maps/action", "entry_id": "e", "op": "restore", "map_id": 3, "index": 2, "name": "b"}
@@ -216,7 +217,7 @@ async def test_deleted_map_forgets_its_background_and_furniture(hass, hass_ws_cl
     device.delete_map = lambda map_id: {"code": 0}
     maps_api.register(hass)
     client = await hass_ws_client(hass)
-    with patch.object(maps_api, "get_coordinator", return_value=SimpleNamespace(device=device)):
+    with serving(maps_api, device):
         await client.send_json({"id": 1, "type": "dreame_control/maps/action", "entry_id": "e", "op": "delete", "map_id": 3})
         msg = await client.receive_json()
     assert msg["success"], msg

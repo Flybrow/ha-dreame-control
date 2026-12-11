@@ -9,6 +9,7 @@ import type { DcEditorSection } from "../../src/views/editor-section";
 import type { DeviceInfo } from "../../src/api";
 import type { MapModel } from "../../src/map/model";
 import type { HomeAssistant } from "../../src/ha-types";
+import { settle } from "./helpers";
 
 const room = (id: number, name: string, hidden = false) => ({ id, name, order: 0, x: id * 1000, y: 0, hidden, floorMaterial: 0, floorDirection: null });
 
@@ -51,12 +52,6 @@ const setup = async (capable = true) => {
   return { el, sent };
 };
 const button = (el: DcEditorSection, text: string) => [...el.shadowRoot!.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent!.trim() === text);
-const settle = async (el: DcEditorSection) => {
-  for (let i = 0; i < 4; i++) {
-    await new Promise((r) => setTimeout(r, 0));
-    await el.updateComplete;
-  }
-};
 
 beforeAll(() => loadLanguage({ language: "fr", locale: { language: "fr" } } as unknown as HomeAssistant));
 

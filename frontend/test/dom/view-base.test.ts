@@ -8,6 +8,7 @@ import { LAZY_SECTIONS, ViewBase } from "../../src/views/view-base";
 import { mapLayerStyles } from "../../src/views/map-layer-styles";
 import type { Section } from "../../src/views/sections";
 import { MapModel, type RawMap } from "../../src/map/model";
+import { settle } from "./helpers";
 
 class TestView extends ViewBase {
   static styles = [mapLayerStyles];
@@ -29,12 +30,6 @@ const mount = async (tabs?: Section[]) => {
   return view;
 };
 const $ = <T extends Element = HTMLElement>(view: TestView, sel: string) => view.shadowRoot!.querySelector<T>(sel);
-const settle = async (view: TestView) => {
-  for (let i = 0; i < 5; i++) {
-    await new Promise((r) => setTimeout(r, 0));
-    await view.updateComplete;
-  }
-};
 
 afterEach(() => {
   document.body.innerHTML = "";

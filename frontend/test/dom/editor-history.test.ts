@@ -9,6 +9,7 @@ import type { DcEditorSection } from "../../src/views/editor-section";
 import type { DeviceInfo, Snapshot } from "../../src/api";
 import type { MapModel } from "../../src/map/model";
 import type { HomeAssistant } from "../../src/ha-types";
+import { settle } from "./helpers";
 
 const data = (zones: number) => ({ zones: Array.from({ length: zones }, () => [0, 0, 1000, 1000]), no_mops: [], walls: [] });
 // Étage affiché : carte enregistrée 3, carte en direct 13 (comme sur un vrai D10 Plus).
@@ -44,12 +45,6 @@ const setup = async (selectedMap = 3) => {
   el.shadowRoot!.querySelector<HTMLButtonElement>('button[title="Historique"]')!.click();
   await settle(el);
   return { el, sent };
-};
-const settle = async (el: DcEditorSection) => {
-  for (let i = 0; i < 4; i++) {
-    await new Promise((r) => setTimeout(r, 0));
-    await el.updateComplete;
-  }
 };
 const restoreButtons = (el: DcEditorSection) =>
   [...el.shadowRoot!.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.textContent!.trim() === "Restaurer");

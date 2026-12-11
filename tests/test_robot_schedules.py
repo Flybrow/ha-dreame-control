@@ -10,6 +10,7 @@ from custom_components.dreame_control.control import robot_schedules
 from custom_components.dreame_control.control.robot_ops import RobotError
 from custom_components.dreame_control.control.robot_schedules import split_tasks, with_task
 from custom_components.dreame_control.dreame.types import DreameVacuumProperty
+from tests.helpers import serving
 
 # Valeur réelle d'un D10 Plus : samedi 10:30 Cuisine + Séjour (carte 3), tous les jours
 # 20:09 complet, une fois 23:10 désactivée.
@@ -102,7 +103,7 @@ def _device(raw=REAL, connected=True, ok=True):
 async def _send(hass, hass_ws_client, device, payload):
     robot_schedules.register(hass)
     client = await hass_ws_client(hass)
-    with patch.object(robot_schedules, "get_coordinator", return_value=SimpleNamespace(device=device)):
+    with serving(robot_schedules, device):
         await client.send_json({"id": 1, "entry_id": "e1", **payload})
         return await client.receive_json()
 
@@ -156,7 +157,7 @@ async def test_non_admin_cannot_write(hass, hass_ws_client, hass_read_only_acces
     robot_schedules.register(hass)
     client = await hass_ws_client(hass, hass_read_only_access_token)
     device = _device()
-    with patch.object(robot_schedules, "get_coordinator", return_value=SimpleNamespace(device=device)):
+    with serving(robot_schedules, device):
         await client.send_json({"id": 1, "type": "dreame_control/robot_schedule/delete", "entry_id": "e1", "schedule_id": 1})
         msg = await client.receive_json()
     assert not msg["success"]

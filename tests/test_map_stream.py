@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from custom_components.dreame_control.control.const import DATA_MAP_STREAMS
 from custom_components.dreame_control.control.map_stream import MapStream, async_subscribe
+from tests.helpers import serving
 
 
 def _coordinator():
@@ -143,7 +144,7 @@ async def test_history_map_rechecks_date_of_map_read(hass, hass_ws_client):
 
     async_register_command(hass, websocket_api.ws_history_map)
     client = await hass_ws_client(hass)
-    with patch.object(websocket_api, "get_coordinator", return_value=SimpleNamespace(device=device)), patch.object(
+    with serving(websocket_api, device), patch.object(
         websocket_api, "build_payload", lambda *a, **k: '{"map":{},"names":{}}'
     ):
         await client.send_json({"id": 1, "type": "dreame_control/map/history", "entry_id": "e", "index": 1, "ts": base + 100})
