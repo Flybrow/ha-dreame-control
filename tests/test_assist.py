@@ -307,3 +307,12 @@ def test_documented_dock_sentences_are_recognised():
         assert matches(text), text
     for text in ("send it to me", "renvoie-le", "send the email home", "send it home"):
         assert not matches(text), text
+
+
+def test_every_sentence_verb_is_stripped():
+    """VERB_PREFIX est dérivé de ROOM_VERBS : chaque verbe de chaque langue laisse les pièces seules."""
+    from custom_components.dreame_control.control import assist
+
+    for verbs in assist.ROOM_VERBS.values():
+        for verb in verbs.strip("()").split("|"):
+            assert assist.rooms_text(f"{verb} cuisine") == "cuisine", verb

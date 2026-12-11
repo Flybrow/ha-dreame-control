@@ -10,14 +10,9 @@ from homeassistant.core import HomeAssistant
 
 from ..const import LOGGER
 from .devices import DeviceNotFound
-from .robot_ops import RobotError
+from .robot_ops import RobotError, error_text
 
 UNKNOWN_DEVICE = "Unknown device"
-
-
-def error_text(err: BaseException) -> str:
-    """Message d'une exception ; son type si elle n'en a pas."""
-    return str(err) or type(err).__name__
 
 
 def send_unknown_device(connection: websocket_api.ActiveConnection, msg_id: int) -> None:

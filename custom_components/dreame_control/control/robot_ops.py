@@ -30,6 +30,11 @@ NAME = vol.All(str, vol.Strip, vol.Length(min=1, max=255))
 BACKUP_TIMEOUT = 90
 
 
+def error_text(err: BaseException) -> str:
+    """Message d'une exception ; son type si elle n'en a pas."""
+    return str(err) or type(err).__name__
+
+
 # Refus d'une modification pendant un nettoyage (code « running »).
 RUNNING_TEXT = "Not available while the robot is cleaning"
 
@@ -206,7 +211,7 @@ async def backup_map(hass: HomeAssistant, device, map_id) -> str:
     try:
         await hass.async_add_executor_job(device.backup_map, map_id)
     except Exception as err:  # noqa: BLE001 - motif transmis à l'interface
-        raise RobotError("backup_failed", str(err) or type(err).__name__) from err
+        raise RobotError("backup_failed", error_text(err)) from err
     running = DreameVacuumMapBackupStatus.RUNNING.value
     success = DreameVacuumMapBackupStatus.SUCCESS.value
     failed = DreameVacuumMapBackupStatus.FAIL.value

@@ -29,7 +29,7 @@ def test_clean_services():
 
 
 def test_weekdays():
-    assert tuple(_strings("views/days.ts", r"export const WEEKDAYS = \[(.*?)\]")) == schedules_api.WEEKDAYS
+    assert tuple(_strings("views/days.ts", r"export const WEEKDAYS: readonly string\[\] = \[(.*?)\]")) == schedules_api.WEEKDAYS
 
 
 def test_image_prefix():
