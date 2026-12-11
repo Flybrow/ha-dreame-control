@@ -27,7 +27,8 @@ import {
 import { DEFAULT_MAP_STATE, EMPTY_SELECTION, SectionBase, type MapState } from "./section";
 import { sectionStyles } from "./styles";
 import { entityLabel, isUsable } from "./entity-controls";
-import { renderChoice, renderFoldBody, renderFoldHeader, renderRoomButtons, renderSwitch } from "./widgets";
+import { type Message, renderChoice, renderDayPicker, renderFoldBody, renderFoldHeader, renderMessage, renderRoomButtons, renderSwitch } from "./widgets";
+import { weekdayNames } from "./format";
 
 type Mode = "all" | "rooms";
 
@@ -37,7 +38,7 @@ export class DcRobotSchedules extends SectionBase {
   @state() private _mode: Mode = "all";
   @state() private _rooms: ReadonlySet<number> = EMPTY_SELECTION;
   @state() private _busy = false;
-  @state() private _message?: { text: string; error?: boolean };
+  @state() private _message?: Message;
   private _changed = false;
   /** Effets attendus des dernières actions, le temps que le robot les reflète. */
   private _pending = new Map<number, Pending>();
@@ -184,12 +185,6 @@ export class DcRobotSchedules extends SectionBase {
 
   // --- Rendu --------------------------------------------------------------
 
-  private _dayNames(): string[] {
-    const lang = this.hass?.locale?.language ?? this.hass?.language;
-    // 2024-01-01 est un lundi.
-    return [0, 1, 2, 3, 4, 5, 6].map((d) => new Date(2024, 0, 1 + d).toLocaleDateString(lang, { weekday: "short" }));
-  }
-
   private _suctionLabel(code: number): string {
     const key = SUCTION_CODES[code];
     const sel = this.entity("select", "suction_level");
@@ -208,7 +203,7 @@ export class DcRobotSchedules extends SectionBase {
   }
 
   private _summary(t: RobotTask): string {
-    const names = this._dayNames();
+    const names = weekdayNames(this.hass);
     const days = t.once ? this.t("once") : t.days.length === 7 ? this.t("every_day") : t.days.map((d) => names[d]).join(", ");
     const otherMap = this._locked(t);
     const what = t.rooms.length
@@ -260,7 +255,7 @@ export class DcRobotSchedules extends SectionBase {
   }
 
   private _renderEditor(d: RobotTask) {
-    const names = this._dayNames();
+    const names = weekdayNames(this.hass);
     const locked = this._locked(d);
     const sel = this.entity("select", "suction_level");
     const water = this._waterSelect();
@@ -281,12 +276,7 @@ export class DcRobotSchedules extends SectionBase {
       ${d.invalid ? html`<div class="message">${this.t("robot_schedule_invalid")}</div>` : nothing}
       ${d.once
         ? nothing
-        : html`<div class="segmented" role="group" aria-label=${this.t("weekly")}>
-            ${names.map((n, i) => {
-              const on = d.days.includes(i);
-              return html`<button class=${on ? "on" : ""} aria-pressed=${on ? "true" : "false"} @click=${() => this._patch({ days: on ? d.days.filter((x) => x !== i) : [...d.days, i].sort((a, b) => a - b) })}>${n}</button>`;
-            })}
-          </div>`}
+        : renderDayPicker(names, d.days, this.t("weekly"), (days) => this._patch({ days }))}
       ${locked
         ? html`<div class="hint">${this._summary(d)}</div>
             <div class="message">${this.t("schedule_locked_other_map")}</div>`
@@ -350,7 +340,7 @@ export class DcRobotSchedules extends SectionBase {
         ? html`<h3 class="block-title">${this.t(this._draft.id ? "edit_robot_schedule" : "new_robot_schedule")}</h3>
             ${this._renderEditor(this._draft)}`
         : this._renderList(tasks ?? [])}
-      ${this._message?.text ? html`<div role="status" aria-live="polite" class="message ${this._message.error ? "error" : ""}">${this._message.text}</div>` : nothing}
+      ${renderMessage(this._message)}
     </div>`;
   }
 

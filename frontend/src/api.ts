@@ -136,6 +136,12 @@ export const entityOf = (
 
 export const vacuumEntityOf = (device: DeviceInfo) => entityOf(device, "vacuum", undefined, true);
 
+/** État de l'aspirateur du robot ; undefined sans robot ou sans état. */
+export const vacuumOf = (hass?: HomeAssistant, device?: DeviceInfo): HassEntity | undefined => {
+  const id = device && vacuumEntityOf(device);
+  return id ? hass?.states[id] : undefined;
+};
+
 /**
  * Noms des pièces traduits par l'intégration (attribut « rooms » de l'aspirateur),
  * pour la carte SÉLECTIONNÉE seulement : les numéros de pièce se répètent d'un étage

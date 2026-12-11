@@ -29,6 +29,7 @@ import {
   type Rename,
 } from "./migration-rules";
 import { sectionStyles } from "./styles";
+import { type Message, renderMessage } from "./widgets";
 
 interface Plan {
   available: boolean;
@@ -66,7 +67,7 @@ export class DcMigrationCard extends LitElement {
   @state() private _plan?: Plan;
   @state() private _details = false;
   @state() private _busy = false;
-  @state() private _message?: { text: string; error?: boolean };
+  @state() private _message?: Message;
   /** Automatisations du robot (pour reporter les nouveaux identifiants après la bascule). */
   @state() private _automations?: RobotAutomation[];
   /** Liste des automatisations illisible : la bascule ne pourra pas les corriger. */
@@ -272,7 +273,7 @@ export class DcMigrationCard extends LitElement {
 
   render() {
     const plan = this._plan;
-    if (this._message) return html`<div role="status" aria-live="polite" class="message ${this._message.error ? "error" : ""}">${this._message.text}</div>`;
+    if (this._message) return renderMessage(this._message);
     if (!plan?.available) return this._repair ? this._renderRepair(this._repair) : nothing;
     const renames = plan.renames ?? [];
     // Entités de Dreame Vacuum sans équivalent : elles disparaîtront avec lui.

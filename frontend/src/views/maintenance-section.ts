@@ -6,7 +6,7 @@ import { html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { wearThreshold, WEAR_THRESHOLD_CHANGED } from "../api";
 import { entityLabel, isUsable } from "./entity-controls";
-import { durationMinutes, formatDateTime, WEAR_THRESHOLD } from "./format";
+import { durationMinutes, formatDateTime, langOf, WEAR_THRESHOLD } from "./format";
 import { SectionBase } from "./section";
 import { sectionStyles } from "./styles";
 import "./stats-chart";
@@ -99,7 +99,7 @@ export class DcMaintenanceSection extends SectionBase {
   }
 
   private _renderStats() {
-    const lang = this.hass?.locale?.language ?? this.hass?.language;
+    const lang = langOf(this.hass);
     const area = this._sensor("total_cleaned_area");
     const time = this._sensor("total_cleaning_time");
     // Unité d'affichage du capteur respectée (minutes par défaut, heures si l'utilisateur l'a changée).

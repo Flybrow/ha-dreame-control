@@ -29,8 +29,7 @@ def test_clean_services():
 
 
 def test_weekdays():
-    for path in ("views/automations.ts", "views/automation-describe.ts"):
-        assert tuple(_strings(path, r"const WEEKDAYS = \[(.*?)\]")) == schedules_api.WEEKDAYS, path
+    assert tuple(_strings("views/days.ts", r"export const WEEKDAYS = \[(.*?)\]")) == schedules_api.WEEKDAYS
 
 
 def test_image_prefix():

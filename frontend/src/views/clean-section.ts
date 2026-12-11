@@ -13,7 +13,7 @@ import { zonesAfterObjectTap } from "./zone-rules";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
 import { canResume, isAvailable, replacesTask, vacuumActions } from "./vacuum-actions";
 import { sectionStyles } from "./styles";
-import { renderChoice, renderRepeats, renderRoomButtons } from "./widgets";
+import { renderChoice, renderError, renderRepeats, renderRoomButtons } from "./widgets";
 import { entityLabel, isUsable } from "./entity-controls";
 import { QUICK_SELECTS } from "./clean-settings";
 import "./remote-control";
@@ -292,7 +292,7 @@ export class DcCleanSection extends SectionBase {
           </span>`;
         })}
       </div>
-      ${this._shortcutError ? html`<div role="status" aria-live="polite" class="message error">${this._shortcutError}</div>` : nothing}
+      ${renderError(this._shortcutError)}
     `;
   }
 

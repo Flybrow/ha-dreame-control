@@ -7,6 +7,7 @@
 import { DOMAIN, type DeviceInfo } from "../api";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import { nextAt } from "./automations";
+import { ALL_DAYS } from "./days";
 
 export interface RobotTask {
   /** Absent : nouvelle programmation (le serveur choisit le numéro). */
@@ -37,7 +38,7 @@ export const daysFromRobot = (code: string): number[] =>
   [...code.padStart(7, "0").slice(-7)].flatMap((c, pos) => (c === "1" ? [dayOf(pos)] : [])).sort((a, b) => a - b);
 
 export const daysToRobot = (days: readonly number[]): string =>
-  [0, 1, 2, 3, 4, 5, 6].map((pos) => (days.includes(dayOf(pos)) ? "1" : "0")).join("");
+  ALL_DAYS.map((pos) => (days.includes(dayOf(pos)) ? "1" : "0")).join("");
 
 const isTime = (v: unknown): v is string => typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 
@@ -90,7 +91,6 @@ export function withPending(tasks: RobotTask[], pending: Map<number, Pending>, n
   return sortTasks([...kept, ...[...pending.values()].flatMap((p) => (p.task ? [p.task] : []))]);
 }
 
-const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
 
 /**
  * Prochain départ d'une programmation du robot, `undefined` si elle ne partira pas

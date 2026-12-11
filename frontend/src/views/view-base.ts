@@ -3,7 +3,7 @@
 
 import { LitElement, html, nothing } from "lit";
 import { property, query, state } from "lit/decorators.js";
-import { callDreame, errorText, isAdmin, roomNamesFor, subscribeLocalMap, subscribeMap, subscribeNativeMap, vacuumEntityOf, type DeviceInfo, type MapEvent } from "../api";
+import { callDreame, type DeviceInfo, errorText, isAdmin, type MapEvent, roomNamesFor, subscribeLocalMap, subscribeMap, subscribeNativeMap, vacuumOf } from "../api";
 import { LocalMapFeed, localFloorOf, localFurnituresFor } from "../map/local-map";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import { deepActiveElement } from "../focus";
@@ -469,8 +469,7 @@ export abstract class ViewBase extends LitElement {
   }
 
   protected get _vacuum(): HassEntity | undefined {
-    const id = this.device && vacuumEntityOf(this.device);
-    return id ? this.hass?.states[id] : undefined;
+    return vacuumOf(this.hass, this.device);
   }
 
   /** Ordre de nettoyage activé sur le robot : numéros sur les étiquettes. */

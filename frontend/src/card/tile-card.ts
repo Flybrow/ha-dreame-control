@@ -3,7 +3,7 @@
 
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { vacuumEntityOf, type DeviceInfo } from "../api";
+import { type DeviceInfo, vacuumOf } from "../api";
 import { DevicesController } from "../devices-controller";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import { languageGate, localize, type StringKey } from "../i18n";
@@ -140,8 +140,7 @@ export class DreameControlTileCard extends LitElement {
 
   render() {
     const device = this._device;
-    const id = device && vacuumEntityOf(device);
-    const vac = id ? this.hass?.states[id] : undefined;
+    const vac = vacuumOf(this.hass, device);
     const langReady = languageGate(this, this.hass);
     if (!this._devices || !langReady) return html`<ha-card>${renderLinesSkeleton(this._t("loading"))}</ha-card>`;
     if (!vac) return html`<ha-card class="empty">${this._t(this._devices.length && !device ? "device_not_found" : "no_device")}</ha-card>`;

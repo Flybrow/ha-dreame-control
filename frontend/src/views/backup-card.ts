@@ -24,6 +24,7 @@ import {
 import { foreignAutomationIds, importablesOf, isOtherRobot, planImport, zonesBlocked, zonesFloor } from "./backup-rules";
 import { formatDateTime } from "./format";
 import { sectionStyles } from "./styles";
+import { type Message, renderError, renderMessage } from "./widgets";
 
 const FORMAT = "dreame-control-backup";
 
@@ -64,7 +65,7 @@ export class DcBackupCard extends LitElement {
 
   @state() private _pending?: Backup;
   @state() private _busy = false;
-  @state() private _message?: { text: string; error?: boolean };
+  @state() private _message?: Message;
 
   private _t(key: StringKey, vars?: Record<string, string | number>) {
     return localize(this.hass, key, vars);
@@ -253,7 +254,7 @@ export class DcBackupCard extends LitElement {
       ${p
         ? html`<div class="item" style="flex-direction:column;align-items:stretch;gap:8px">
             <div class="sub">${this._t("import_summary", { date: formatDateTime(this.hass, new Date(p.created), { dateStyle: "medium", timeStyle: "short" }), device: p.device })}</div>
-            ${this._otherRobot(p) ? html`<div role="status" aria-live="polite" class="message error">${this._t("import_other_device")}</div>` : nothing}
+            ${renderError(this._otherRobot(p) ? this._t("import_other_device") : undefined)}
             ${otherRooms ? html`<div class="hint">${this._t("import_other_robot_rooms", { count: otherRooms })}</div>` : nothing}
             ${importables.length
               ? html`<div class="list">
@@ -278,7 +279,7 @@ export class DcBackupCard extends LitElement {
             </div>
           </div>`
         : nothing}
-      ${this._message ? html`<div role="status" aria-live="polite" class="message ${this._message.error ? "error" : ""}">${this._message.text}</div>` : nothing}
+      ${renderMessage(this._message)}
     `;
   }
 

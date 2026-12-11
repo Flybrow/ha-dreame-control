@@ -4,19 +4,7 @@
 
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import {
-  errorText,
-  fetchRecoveryMap,
-  listMaps,
-  mapAction,
-  roomNamesFor,
-  vacuumEntityOf,
-  type DeviceInfo,
-  type MapAction,
-  type MapsInfo,
-  type RecoveryInfo,
-  type RobotMap,
-} from "../api";
+import { type DeviceInfo, errorText, fetchRecoveryMap, listMaps, type MapAction, mapAction, type MapsInfo, type RecoveryInfo, type RobotMap, roomNamesFor, vacuumOf } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import { MapModel, type RawMap } from "../map/model";
@@ -24,6 +12,7 @@ import { listRobotAutomations, schedulesOnFloor } from "./automations";
 import { formatDateTime } from "./format";
 import { robotTasks } from "./robot-schedules";
 import { sectionStyles } from "./styles";
+import { type Message, renderMessage } from "./widgets";
 
 /** Libellé du type de version de récupération (« backup » : sauvegarde faite par le robot à la demande). */
 const RECOVERY_LABELS: Record<string, StringKey> = {
@@ -50,7 +39,7 @@ export class DcMapsPanel extends LitElement {
   @state() private _renaming?: number;
   @state() private _name = "";
   @state() private _busy = false;
-  @state() private _message?: { text: string; error?: boolean };
+  @state() private _message?: Message;
   /** Numéro du dernier aperçu demandé : seule sa fin libère les boutons. */
   private _previewSeq = 0;
 
@@ -78,8 +67,7 @@ export class DcMapsPanel extends LitElement {
   }
 
   private _vacuum() {
-    const id = this.device && vacuumEntityOf(this.device);
-    return id ? this.hass?.states[id] : undefined;
+    return vacuumOf(this.hass, this.device);
   }
 
   /** Nom traduit par l'intégration (attribut « maps » de l'aspirateur). */
@@ -319,7 +307,7 @@ export class DcMapsPanel extends LitElement {
       ${this.device?.entities.button?.start_mapping
         ? html`<button class="btn outline" ?disabled=${this._busy || running} @click=${this._fullMapping}>${this._t("full_mapping")}</button>`
         : nothing}
-      ${this._message?.text ? html`<div role="status" aria-live="polite" class="message ${this._message.error ? "error" : ""}">${this._message.text}</div>` : nothing}
+      ${renderMessage(this._message)}
     `;
   }
 

@@ -44,7 +44,7 @@ import "./maps-panel";
 import { formatDateTime } from "./format";
 import { completeOrder, orderApplied, orderMap, togglePick } from "./order-rules";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
-import { renderChoice, renderFoldBody, renderFoldHeader, renderRoomButtons, renderSwitch } from "./widgets";
+import { type Message, renderChoice, renderFoldBody, renderFoldHeader, renderMessage, renderRoomButtons, renderSwitch } from "./widgets";
 import type { StringKey } from "../i18n";
 import { sectionStyles } from "./styles";
 import { FURNITURE_TYPES } from "../map/furniture-types";
@@ -91,7 +91,7 @@ export class DcEditorSection extends SectionBase {
   @state() private _shapes: Shape[] = [];
   @state() private _dirty = false;
   @state() private _busy = false;
-  @state() private _message?: { text: string; error?: boolean };
+  @state() private _message?: Message;
   @state() private _history?: Snapshot[];
   @state() private _rooms: ReadonlySet<number> = EMPTY_SELECTION;
   @state() private _roomAction: RoomAction;
@@ -883,9 +883,7 @@ export class DcEditorSection extends SectionBase {
         )}
         ${
           // Résultat de la dernière action de cette section : visible (et annoncé) même repliée.
-          group === groupOf(this._tool) && this._message?.text
-            ? html`<div role="status" aria-live="polite" class="message ${this._message.error ? "error" : ""}">${this._message.text}</div>`
-            : nothing
+          group === groupOf(this._tool) ? renderMessage(this._message) : nothing
         }
       </div>`;
     };

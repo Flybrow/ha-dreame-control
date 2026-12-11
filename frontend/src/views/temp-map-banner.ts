@@ -3,7 +3,7 @@
 
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { decideTemporaryMap, errorText, isAdmin, vacuumEntityOf, type DeviceInfo } from "../api";
+import { decideTemporaryMap, type DeviceInfo, errorText, isAdmin, vacuumOf } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import { icon, mdiMapMarkerPath } from "../icons";
@@ -35,8 +35,7 @@ export class DcTempMapBanner extends LitElement {
   }
 
   render() {
-    const id = this.device && vacuumEntityOf(this.device);
-    const vac = id ? this.hass?.states[id] : undefined;
+    const vac = vacuumOf(this.hass, this.device);
     if (!vac?.attributes.has_temporary_map) return nothing;
     return html`
       <div class="banner">

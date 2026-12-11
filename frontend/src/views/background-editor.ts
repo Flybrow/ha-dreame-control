@@ -3,7 +3,7 @@
 // à faire glisser (position) ou à tirer par un coin (taille), plus rotation et opacité.
 // L'éditeur de carte transmet le cadre et ses déplacements (voir mapPart / onFrameChange).
 
-import { LitElement, css, html, nothing } from "lit";
+import { LitElement, css, html } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import { deleteImage, errorText, setBackground, uploadImage, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
@@ -25,6 +25,7 @@ import type { MapModel } from "../map/model";
 import type { Shape } from "../map/shapes";
 import { ImageTooLarge, UnreadableImage, prepareImage } from "./background-image";
 import { sectionStyles } from "./styles";
+import { type Message, renderMessage } from "./widgets";
 
 /** L'étage affiché a changé pendant l'envoi de l'image : elle n'est pas posée sur l'autre. */
 class FloorChanged extends Error {}
@@ -44,7 +45,7 @@ export class DcBackgroundEditor extends LitElement {
   @state() private _draft?: Background;
   @state() private _aligning = false;
   @state() private _busy = false;
-  @state() private _message?: { text: string; error?: boolean };
+  @state() private _message?: Message;
   @query("input[type=file]") private _file?: HTMLInputElement;
   /** Étage du réglage en cours : un autre étage a une autre image. */
   private _floorId?: number;
@@ -278,7 +279,7 @@ export class DcBackgroundEditor extends LitElement {
           : html`<div class="actions">
               <button class="btn primary" ?disabled=${!ready} @click=${() => this._file?.click()}>${icon(mdiImagePlus, 18)} ${this.t("bg_choose")}</button>
             </div>`}
-      ${this._message?.text ? html`<div role="status" aria-live="polite" class="message ${this._message.error ? "error" : ""}">${this._message.text}</div>` : nothing}
+      ${renderMessage(this._message)}
     `;
   }
 

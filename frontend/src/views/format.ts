@@ -2,12 +2,19 @@
 // durées selon l'unité réelle du capteur, seuil d'usure des consommables.
 
 import type { HassEntity, HomeAssistant } from "../ha-types";
+import { ALL_DAYS } from "./days";
 
 /** Fuseau d'affichage : celui du serveur si le profil HA le demande, sinon celui du navigateur. */
 const userTimeZone = (hass?: HomeAssistant): string | undefined =>
   hass?.locale?.time_zone === "server" ? hass.config?.time_zone : undefined;
 
-const langOf = (hass?: HomeAssistant) => hass?.locale?.language ?? hass?.language;
+/** Langue de l'utilisateur (profil HA, sinon celle de HA). */
+export const langOf = (hass?: HomeAssistant) => hass?.locale?.language ?? hass?.language;
+
+/** Noms courts des jours, du lundi (0) au dimanche (6), dans la langue de l'utilisateur. */
+export const weekdayNames = (hass?: HomeAssistant): string[] =>
+  // 2024-01-01 est un lundi.
+  ALL_DAYS.map((d) => new Date(2024, 0, 1 + d).toLocaleDateString(langOf(hass), { weekday: "short" }));
 
 /** Date (objet, ou horodatage en secondes) formatée dans la langue et le fuseau de l'utilisateur. */
 export const formatDateTime = (hass: HomeAssistant | undefined, date: Date | number, options: Intl.DateTimeFormatOptions): string =>

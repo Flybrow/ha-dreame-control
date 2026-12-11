@@ -2,12 +2,12 @@
 
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property } from "lit/decorators.js";
-import { type DeviceInfo } from "../api";
+import { type DeviceInfo, vacuumOf } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import type { CleaningProgress } from "./progress";
 import "./robot-ring";
-import { cardStyles, vacuumOf } from "./overview-shared";
+import { cardStyles } from "./overview-shared";
 
 // --- État ----------------------------------------------------------------------
 

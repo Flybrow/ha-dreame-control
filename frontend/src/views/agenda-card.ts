@@ -2,7 +2,7 @@
 
 import { LitElement, html } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { type DeviceInfo } from "../api";
+import { type DeviceInfo, vacuumOf } from "../api";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import { icon, mdiCalendarClock, mdiChevronRight, mdiHistoryTab } from "../icons";
@@ -10,7 +10,7 @@ import { listRobotAutomations, mapOfConfig, nextFromConfig, nextOccurrence, SCHE
 import { formatDateTime } from "./format";
 import { historyEntries } from "./history-data";
 import { nextRobotRun, robotTasks } from "./robot-schedules";
-import { cardStyles, openSection, vacuumOf } from "./overview-shared";
+import { cardStyles, openSection } from "./overview-shared";
 
 /** Rafraîchissement de la prochaine programmation (ms). */
 const NEXT_REFRESH = 5 * 60 * 1000;

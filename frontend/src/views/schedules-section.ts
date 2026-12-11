@@ -37,11 +37,11 @@ import {
   type ForeignParts,
 } from "./automations";
 import { DEFAULT_ZONE_SIZE, MAX_ZONES } from "./clean-section";
-import { serverTimeZoneHint } from "./format";
+import { serverTimeZoneHint, weekdayNames } from "./format";
 import { presenceCandidates, presentNow } from "./presence-rules";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
 import { sectionStyles } from "./styles";
-import { renderChoice, renderFoldBody, renderFoldHeader, renderRepeats, renderRoomButtons, renderSwitch } from "./widgets";
+import { type Message, renderChoice, renderDayPicker, renderFoldBody, renderFoldHeader, renderMessage, renderRepeats, renderRoomButtons, renderSwitch } from "./widgets";
 import { SCHEDULE_SELECTS, SCHEDULE_SWITCHES } from "./clean-settings";
 import { entityLabel } from "./entity-controls";
 import type { HassEntity } from "../ha-types";
@@ -133,7 +133,7 @@ export class DcSchedulesSection extends SectionBase {
     }
     this._mapId = mapId;
   }
-  @state() private _message?: { text: string; error?: boolean };
+  @state() private _message?: Message;
   @state() private _busy = false;
   /** Le brouillon ouvert a été modifié (avertissement avant de changer d'onglet). */
   private _changed = false;
@@ -392,11 +392,6 @@ export class DcSchedulesSection extends SectionBase {
     this._changed = true;
   }
 
-  private _toggleDay(day: number): void {
-    const days = this._draft!.schedule.days;
-    this._patch({ days: days.includes(day) ? days.filter((d) => d !== day) : [...days, day].sort() });
-  }
-
   private _addZone(): void {
     if (!this.mapView || this._zones.length >= MAX_ZONES) return;
     const [x, y] = this.mapView.centerMm();
@@ -504,12 +499,6 @@ export class DcSchedulesSection extends SectionBase {
 
   // --- Rendu --------------------------------------------------------------
 
-  private _dayNames(): string[] {
-    const lang = this.hass?.locale?.language ?? this.hass?.language;
-    // 2024-01-01 est un lundi.
-    return [0, 1, 2, 3, 4, 5, 6].map((d) => new Date(2024, 0, 1 + d).toLocaleDateString(lang, { weekday: "short" }));
-  }
-
   /** Contexte du résumé lisible des déclencheurs et conditions. */
   private _describeCtx(): DescribeContext {
     const hass = this.hass;
@@ -517,7 +506,7 @@ export class DcSchedulesSection extends SectionBase {
       t: (key, vars) => this.t(key, vars),
       name: (id) => String(hass?.states[id]?.attributes.friendly_name ?? id),
       state: (id, value) => (hass?.states[id] ? this.format(hass.states[id], value) : value),
-      dayNames: this._dayNames(),
+      dayNames: weekdayNames(this.hass),
     };
   }
 
@@ -533,7 +522,7 @@ export class DcSchedulesSection extends SectionBase {
   }
 
   private _summary(s: SimpleSchedule): string {
-    const names = this._dayNames();
+    const names = weekdayNames(this.hass);
     const days = s.days.length === 7 ? this.t("every_day") : s.days.map((d) => names[d]).join(", ");
     // Pièces ou zones d'un autre étage : la programmation ne part que sur cette carte-là.
     const floor = scheduleFloor(s.mapId, this.model, this._floors);
@@ -653,7 +642,7 @@ export class DcSchedulesSection extends SectionBase {
 
   private _renderEditor(draft: Draft) {
     const d = draft.schedule;
-    const names = this._dayNames();
+    const names = weekdayNames(this.hass);
     const sel = this.entity("select", "suction_level");
     const suctions: string[] = sel?.attributes.options ?? [];
     const locked = this._locked(d);
@@ -698,12 +687,7 @@ export class DcSchedulesSection extends SectionBase {
           </div>`
         : nothing}
       ${serverTimeZoneHint(this.hass) ? html`<div class="hint">${this.t("schedule_time_server", { zone: serverTimeZoneHint(this.hass)! })}</div>` : nothing}
-      <div class="segmented" role="group" aria-label=${this.t("days")}>
-        ${names.map(
-          (n, i) =>
-            html`<button class=${d.days.includes(i) ? "on" : ""} aria-pressed=${d.days.includes(i) ? "true" : "false"} @click=${() => this._toggleDay(i)}>${n}</button>`,
-        )}
-      </div>
+      ${renderDayPicker(names, d.days, this.t("days"), (days) => this._patch({ days }))}
       ${d.triggers.length && d.days.length < 7 ? html`<div class="hint">${this.t("days_condition_hint")}</div>` : nothing}
       ${d.triggers.map((tr, i) =>
         renderTrigger(extras, tr, i, triggerValid(tr), (next) =>
@@ -800,7 +784,7 @@ export class DcSchedulesSection extends SectionBase {
   render() {
     return html`<div class="block" ?hidden=${this._robotEditing}>
         ${this._draft ? this._renderEditor(this._draft) : this._renderList()}
-        ${this._message?.text ? html`<div role="status" aria-live="polite" class="message ${this._message.error ? "error" : ""}">${this._message.text}</div>` : nothing}
+        ${renderMessage(this._message)}
       </div>
       ${this._draft
         ? nothing

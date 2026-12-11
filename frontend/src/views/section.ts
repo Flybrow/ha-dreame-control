@@ -5,7 +5,7 @@
 
 import { LitElement } from "lit";
 import { property } from "lit/decorators.js";
-import { entityOf, vacuumEntityOf, type DeviceInfo } from "../api";
+import { type DeviceInfo, entityOf, vacuumOf } from "../api";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import type { DcMapView, MapTapDetail } from "../map/map-view";
@@ -47,8 +47,7 @@ export abstract class SectionBase extends LitElement {
   }
 
   protected get vacuum(): HassEntity | undefined {
-    const id = this.device && vacuumEntityOf(this.device);
-    return id ? this.hass?.states[id] : undefined;
+    return vacuumOf(this.hass, this.device);
   }
 
   protected entity(platform: string, key: string): HassEntity | undefined {

@@ -4,6 +4,7 @@
 
 import type { StringKey } from "../i18n";
 import { entitiesOfTemplate } from "./presence-rules";
+import { WEEKDAYS } from "./days";
 
 export interface DescribeContext {
   t(key: StringKey, vars?: Record<string, string | number>): string;
@@ -15,7 +16,6 @@ export interface DescribeContext {
   dayNames: readonly string[];
 }
 
-const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
 const list = (value: unknown): any[] => (value == null ? [] : Array.isArray(value) ? value : [value]);
 

@@ -6,6 +6,7 @@ import { isAdmin, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import { legacyStatIds } from "./stats-rules";
+import { langOf } from "./format";
 
 type Metric = "total_cleaned_area" | "total_cleaning_time" | "cleaning_count";
 type Period = "week" | "month";
@@ -123,7 +124,7 @@ export class DcStatsChart extends LitElement {
   }
 
   private _label(ts: number): string {
-    const lang = this.hass?.locale?.language ?? this.hass?.language;
+    const lang = langOf(this.hass);
     return new Date(ts).toLocaleDateString(lang, this._period === "week" ? { day: "numeric", month: "short" } : { month: "short" });
   }
 

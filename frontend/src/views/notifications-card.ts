@@ -7,7 +7,7 @@ import { DOMAIN, errorText, forgetWearThreshold, type DeviceInfo } from "../api"
 import type { HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import { sectionStyles } from "./styles";
-import { renderSwitch } from "./widgets";
+import { renderError, renderSwitch } from "./widgets";
 
 interface NotifySettings {
   notify_targets: string[];
@@ -81,7 +81,7 @@ export class DcNotificationsCard extends LitElement {
 
   render() {
     const d = this._data;
-    if (!d) return this._error ? html`<div role="status" aria-live="polite" class="message error">${this._error}</div>` : nothing;
+    if (!d) return renderError(this._error);
     const s = d.settings;
     const toggle = (key: "notify_finished" | "notify_error" | "notify_consumable", label: StringKey) =>
       html`<div class="item"><div class="grow title">${this._t(label)}</div>${renderSwitch(s[key], () => this._set({ [key]: !s[key] }), this._t(label))}</div>`;
@@ -127,7 +127,7 @@ export class DcNotificationsCard extends LitElement {
             .map((v) => html`<option value=${v} ?selected=${s.consumable_threshold === v}>${v} %</option>`)}
         </select>
       </div>
-      ${this._error ? html`<div role="status" aria-live="polite" class="message error">${this._error}</div>` : nothing}
+      ${renderError(this._error)}
 
       <h3 class="block-title">${this._t("assist_title")}</h3>
       <div class="hint">${this._t("assist_hint")}</div>

@@ -19,6 +19,7 @@ import {
   type ExtraCondition,
   type ExtraTrigger,
 } from "./schedule-rules";
+import { ALL_DAYS, WEEKDAYS } from "./days";
 
 const LABEL_NAME = "Dreame Control";
 
@@ -82,7 +83,6 @@ export const knownFloorsOf = (vacuum?: { attributes: Record<string, unknown> }):
 
 /** Identifiant d'automatisation sûr (inséré dans une URL de l'API). */
 export const isSafeId = (id: unknown): id is string => typeof id === "string" && /^[a-z0-9_]+$/.test(id);
-const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
 export type Presence = "any" | "skip" | "wait";
 
@@ -498,7 +498,7 @@ const parseWith = (config: Record<string, any>, foreign?: ForeignParts): SimpleS
   const s = newSchedule();
   s.name = config.alias ?? "";
   const weekdays = (w: unknown): number[] | undefined => {
-    if (w == null) return [0, 1, 2, 3, 4, 5, 6];
+    if (w == null) return [...ALL_DAYS];
     const days = (Array.isArray(w) ? w : [w]).map((d) => WEEKDAYS.indexOf(d as string));
     return days.includes(-1) ? undefined : days;
   };
@@ -539,7 +539,7 @@ const parseWith = (config: Record<string, any>, foreign?: ForeignParts): SimpleS
     s.triggers.push(extra.trigger);
   }
   if (s.triggers.filter((t) => t.kind === "away").length > 1) return undefined;
-  s.days = triggerDays ?? [0, 1, 2, 3, 4, 5, 6];
+  s.days = triggerDays ?? [...ALL_DAYS];
   let daysCondition = false;
 
   for (const c of conditions) {
@@ -913,10 +913,9 @@ export const nextAt = (times: readonly string[], days: readonly number[], from =
 };
 
 const asList = (v: unknown): any[] => (v == null ? [] : Array.isArray(v) ? v : [v]);
-const ALL_WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
 const weekdaysOf = (w: unknown): number[] => {
   const days = asList(w).map((d) => WEEKDAYS.indexOf(d)).filter((i) => i >= 0);
-  return asList(w).length ? days : ALL_WEEKDAYS;
+  return asList(w).length ? days : [...ALL_DAYS];
 };
 
 /** Heure écrite en clair (« 7:30 », « 10:00:00 ») en « HH:MM:SS » ; undefined sinon (entité…). */

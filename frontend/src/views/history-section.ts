@@ -13,7 +13,7 @@ import { CALL_AFTER, CALL_BEFORE, historyDetails, type Actor, type CleaningDetai
 import { isAdmin, vacuumEntityOf } from "../api";
 import { DEFAULT_MAP_STATE, SectionBase, type MapState } from "./section";
 import { sectionStyles } from "./styles";
-import { onActivateKey } from "./widgets";
+import { onActivateKey, renderError } from "./widgets";
 
 type Entry = HistoryEntry;
 
@@ -355,7 +355,7 @@ export class DcHistorySection extends SectionBase {
     return html`<div class="block">
       ${this._renderSummary(entries, now)}
       <div class="hint">${this.t("history_tap")}</div>
-      ${this._error ? html`<div role="status" aria-live="polite" class="message error">${this._error}</div>` : nothing}
+      ${renderError(this._error)}
       ${groups.map(
         (g) => html`<div class="row-label day" role="heading" aria-level="3">${this._dayLabel(g.entries[0].timestamp, now)}</div>
           <div class="list">${g.entries.map((e) => this._renderEntry(e, detailOf.get(e)))}</div>`,

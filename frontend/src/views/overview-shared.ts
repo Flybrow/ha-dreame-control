@@ -1,8 +1,6 @@
 // Commun aux cartes de la colonne « Contrôle » de la console (état, agenda, entretien).
 
 import { css } from "lit";
-import { vacuumEntityOf, type DeviceInfo } from "../api";
-import type { HassEntity, HomeAssistant } from "../ha-types";
 import type { Section } from "./sections";
 
 export const cardStyles = css`
@@ -61,10 +59,6 @@ export const cardStyles = css`
   }
 `;
 
-export const vacuumOf = (hass?: HomeAssistant, device?: DeviceInfo): HassEntity | undefined => {
-  const id = device && vacuumEntityOf(device);
-  return id ? hass?.states[id] : undefined;
-};
 
 export const openSection = (el: HTMLElement, section: Section) =>
   el.dispatchEvent(new CustomEvent("open-section", { detail: section, bubbles: true, composed: true }));

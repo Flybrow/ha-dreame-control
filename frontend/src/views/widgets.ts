@@ -82,6 +82,32 @@ export const renderFoldBody = (open: boolean, id: string, content: unknown) =>
     <div class="fold-inner">${content}</div>
   </div>`;
 
+/** Jours choisis avec ce jour en plus, ou en moins (triés, 0 = lundi). */
+export const toggledDay = (days: readonly number[], day: number): number[] =>
+  days.includes(day) ? days.filter((d) => d !== day) : [...days, day].sort((a, b) => a - b);
+
+/** Jours de la semaine en boutons à bascule (noms courts, du lundi au dimanche). */
+export const renderDayPicker = (names: readonly string[], days: readonly number[], label: string, onChange: (days: number[]) => unknown) =>
+  html`<div class="segmented" role="group" aria-label=${label}>
+    ${names.map((name, i) => {
+      const on = days.includes(i);
+      return html`<button class=${on ? "on" : ""} aria-pressed=${on ? "true" : "false"} @click=${() => onChange(toggledDay(days, i))}>${name}</button>`;
+    })}
+  </div>`;
+
+/** Résultat d'une action (erreur en rouge). */
+export interface Message {
+  text: string;
+  error?: boolean;
+}
+
+/** Résultat d'une action, annoncé aux lecteurs d'écran ; rien sans texte. */
+export const renderMessage = (message: Message | undefined) =>
+  message?.text ? html`<div role="status" aria-live="polite" class="message ${message.error ? "error" : ""}">${message.text}</div>` : nothing;
+
+/** Erreur seule (texte), annoncée ; rien sans texte. */
+export const renderError = (text: string | undefined) => renderMessage(text ? { text, error: true } : undefined);
+
 export const renderSwitch = (on: boolean, onToggle: () => unknown, label?: string) =>
   html`<button class="switch ${on ? "on" : ""}" role="switch" aria-checked=${on ? "true" : "false"} aria-label=${label ?? ""} @click=${onToggle}></button>`;
 
