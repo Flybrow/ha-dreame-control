@@ -24,7 +24,7 @@ def _strings(path: str, pattern: str) -> list[str]:
 
 
 def test_clean_services():
-    ui = _strings("views/automations.ts", r"export const CLEAN_SERVICES = new Set\(\[(.*?)\]\)")
+    ui = _strings("views/automation-agenda.ts", r"export const CLEAN_SERVICES = new Set\(\[(.*?)\]\)")
     assert set(ui) == set(schedules_api.CLEAN_SERVICES)
 
 
