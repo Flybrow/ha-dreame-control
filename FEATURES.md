@@ -82,7 +82,8 @@ Set up in the visual editor:
 ### Status cards
 - **Robot** seen from above, surrounded by a **battery ring** that spins while
   cleaning and pulses while charging; state and battery.
-- **Agenda**: next scheduled cleaning and last cleaning.
+- **Agenda**: next scheduled cleaning (Home Assistant and robot schedules) and
+  last cleaning.
 - **Care**: "all good", or the current alerts (robot error, consumables
   below the chosen threshold, station: clean water tank empty or missing,
   dirty water tank full, dust bag to check, detergent low).
@@ -103,7 +104,7 @@ Set up in the visual editor:
   remove it). Below "Add zone", the **list of furniture and rugs** (type and
   room) lets you tick them too.
 - **Point**: tap the map, adjust the marker, then **Go here** or **Clean
-  around**.
+  around** (during a cleaning, you confirm it will be replaced).
 - **Number of passes** for rooms, zones and "Clean around".
 
 ### Cleaning settings
@@ -172,10 +173,12 @@ If a cleaning is running, these actions ask to confirm that they replace it.
   **Robot that does not handle furniture**: it is kept in Home Assistant, shown
   on the map on all your screens and usable to create a cleaning zone; the
   robot does not know about it.
-- **Save** or **discard changes**; warns if you leave the tab without saving.
+- **Save** or **discard changes**; warns if you leave the tab, the page or the
+  window without saving.
 - **Previous versions** of no-go zones, no-mop zones and walls: each save
-  keeps the previous version in Home Assistant (30 versions), **restored in one
-  click**.
+  keeps the previous version in Home Assistant (30 versions), **restored**
+  after confirmation; only those of the floor shown are offered, when it is the
+  one selected on the robot.
 
 ### Rooms
 - **Rename**, **split** (place the cut line), **merge** two neighbouring rooms.
@@ -200,7 +203,7 @@ mop, ignore…).
 - **Recovery versions** kept by the robot, **previewed on the map** before
   restoring.
 - **Rename** or **delete** a map (the confirmation names the schedules of that
-  map that will no longer run).
+  map, from Home Assistant or the robot, that will no longer run).
 - **New mapping**, fast or full.
 - After a mapping: **keep the new map** or **go back to the old one**.
 - **Wi-Fi coverage map** (green = excellent → red = poor) with the **router
@@ -285,7 +288,8 @@ them).
   zones, presence condition or settings before cleaning: use a Home Assistant
   schedule for those.
 - Only the edited schedule changes: the others are sent back to the robot as
-  they are. A schedule deleted meanwhile (in the app) is never recreated.
+  they are, from its list read again just before. A schedule added or deleted
+  meanwhile in the app is therefore respected.
 
 ## 7. Settings tab
 

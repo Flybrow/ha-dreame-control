@@ -85,7 +85,8 @@ Configurable dans l'éditeur visuel :
 ### Cartes d'état
 - **Robot** vu de dessus, entouré d'un **anneau de batterie** qui tourne pendant
   le nettoyage et pulse pendant la charge ; état et batterie.
-- **Agenda** : prochain nettoyage programmé et dernier nettoyage.
+- **Agenda** : prochain nettoyage programmé (programmations de Home Assistant
+  et du robot) et dernier nettoyage.
 - **Entretien** : « tout va bien », ou les alertes en cours (erreur du robot,
   consommables sous le seuil choisi, station : réservoir d'eau vide ou absent,
   réservoir d'eau sale plein, sac à vérifier, détergent bas).
@@ -107,7 +108,7 @@ Configurable dans l'éditeur visuel :
   créée (toucher de nouveau la retire). Sous « Ajouter une zone », la **liste
   des meubles et tapis** (type et pièce) permet aussi de les cocher.
 - **Point** : touchez la carte, ajustez le repère, puis **Aller ici** ou
-  **Nettoyer autour**.
+  **Nettoyer autour** (pendant un nettoyage, confirmation qu'il sera remplacé).
 - **Nombre de passages** pour les pièces, les zones et « Nettoyer autour ».
 
 ### Réglages du nettoyage
@@ -179,10 +180,11 @@ qu'elle le remplace.
   affichés sur la carte de tous vos écrans et utilisables pour créer une zone
   de nettoyage ; le robot ne les connaît pas.
 - **Enregistrer** ou **annuler les modifications** ; prévient si vous quittez
-  l'onglet sans enregistrer.
+  l'onglet, la page ou la fenêtre sans enregistrer.
 - **Versions précédentes** des zones interdites, zones sans serpillière et
   murs : chaque enregistrement garde l'ancienne version dans Home Assistant
-  (30 versions), **restaurables en un clic**.
+  (30 versions), **restaurables** après confirmation ; seules celles de l'étage
+  affiché sont proposées, quand il est sélectionné sur le robot.
 
 ### Pièces
 - **Renommer**, **diviser** (ligne de coupe à placer), **fusionner** deux
@@ -209,7 +211,8 @@ serpillière, aspirer et laver, ignorer…).
 - **Versions de récupération** gardées par le robot, **en aperçu sur la
   carte** avant de les restaurer.
 - **Renommer** ou **supprimer** une carte (la confirmation signale les
-  programmations de cette carte qui ne partiront plus).
+  programmations de cette carte, de Home Assistant ou du robot, qui ne
+  partiront plus).
 - **Nouvelle cartographie** rapide ou complète.
 - Après une cartographie : **garder la nouvelle carte** ou **revenir à
   l'ancienne**.
@@ -300,8 +303,8 @@ modèles qui en ont).
   de passages, de zones, de condition de présence ni de réglages avant le
   nettoyage : pour cela, une programmation Home Assistant.
 - Seule la programmation modifiée change : les autres sont renvoyées au robot
-  telles quelles. Une programmation supprimée entre-temps (dans l'appli) n'est
-  jamais recréée.
+  telles quelles, d'après sa liste relue juste avant. Une programmation ajoutée
+  ou supprimée entre-temps dans l'appli est donc respectée.
 
 ## 7. Onglet Réglages
 
