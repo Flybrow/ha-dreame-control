@@ -7,10 +7,13 @@
 import { css, html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { icon } from "../icons";
-import "./overview-cards";
+import "./status-card";
+import "./agenda-card";
+import "./care-card";
 import type { Section } from "./sections";
 import { renderLinesSkeleton } from "./skeleton";
-import { mapLayerStyles, ViewBase } from "./view-base";
+import { mapLayerStyles } from "./map-layer-styles";
+import { ViewBase } from "./view-base";
 import { onTabKeys } from "../tab-keys";
 
 /** Onglets sans carte du logement : une colonne centrée, comme les pages Paramètres de HA. */

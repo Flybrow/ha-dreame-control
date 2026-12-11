@@ -5,7 +5,7 @@
 import { html } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LAZY_SECTIONS, ViewBase } from "../../src/views/view-base";
-import { mapLayerStyles } from "../../src/views/view-base";
+import { mapLayerStyles } from "../../src/views/map-layer-styles";
 import type { Section } from "../../src/views/sections";
 import { MapModel, type RawMap } from "../../src/map/model";
 

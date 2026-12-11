@@ -4,8 +4,8 @@
 
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { loadLanguage } from "../../src/i18n";
-import "../../src/views/overview-cards";
-import type { DcAgendaCard } from "../../src/views/overview-cards";
+import "../../src/views/agenda-card";
+import type { DcAgendaCard } from "../../src/views/agenda-card";
 import type { DeviceInfo } from "../../src/api";
 import type { HomeAssistant } from "../../src/ha-types";
 

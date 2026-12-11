@@ -7,7 +7,7 @@ const read = (path: string) => readFileSync(new URL(`../src/${path}`, import.met
 
 describe("accessibilité de la carte", () => {
   it("obstacles : cible tactile d'au moins 24 px autour du point (14 px)", () => {
-    const src = read("map/map-view.ts");
+    const src = read("map/map-view.styles.ts");
     const size = Number(src.match(/\.obstacle \{[^}]*?width: (\d+)px/)?.[1]);
     const border = Number(src.match(/\.obstacle \{[^}]*?border: (\d+)px/)?.[1]);
     const inset = Number(src.match(/\.obstacle::before \{[^}]*?inset: -(\d+)px/)?.[1]);

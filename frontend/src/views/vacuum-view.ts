@@ -9,7 +9,8 @@ import type { HassEntity } from "../ha-types";
 import { icon, mdiHomeImportOutline, mdiStop } from "../icons";
 import type { Variant } from "./sections";
 import { renderLinesSkeleton } from "./skeleton";
-import { mapLayerStyles, ViewBase } from "./view-base";
+import { mapLayerStyles } from "./map-layer-styles";
+import { ViewBase } from "./view-base";
 import { onTabKeys } from "../tab-keys";
 
 @customElement("dc-vacuum-view")
