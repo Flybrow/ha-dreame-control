@@ -3,7 +3,7 @@
 
 import { LitElement, html, nothing } from "lit";
 import { property, query, state } from "lit/decorators.js";
-import { callDreame, type DeviceInfo, errorText, isAdmin, type MapEvent, roomNamesFor, subscribeLocalMap, subscribeMap, subscribeNativeMap, vacuumOf } from "../api";
+import { callDreame, type DeviceInfo, isAdmin, type MapEvent, roomNamesFor, subscribeLocalMap, subscribeMap, subscribeNativeMap, vacuumOf } from "../api";
 import { LocalMapFeed, localFloorOf, zonesOf } from "../map/local-map";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import { deepActiveElement } from "../focus";
@@ -17,8 +17,6 @@ import {
   mdiClose,
   mdiCog,
   mdiCrosshairsGps,
-  mdiEye,
-  mdiEyeOff,
   mdiFloorPlan,
   mdiImageOutline,
   mdiLock,
@@ -32,7 +30,6 @@ import type { DcMapView, MapHoldDetail, MapTapDetail, RoomStates, ShapeTapDetail
 import "../map/map-view";
 import { MapModel, type Obstacle } from "../map/model";
 import { NativeFeed, nativeAllowed, nativeImageFor, sameNative, type NativeImage } from "../map/native-image";
-import { isOpenObstacle, obstacleView, type ObstacleView } from "../map/obstacle-rules";
 import { readPalette, themePaletteKey, type Palette, type SelectedTheme } from "../map/palette";
 import { SmallerPreview } from "../map/smaller-preview";
 import type { Shape } from "../map/shapes";
@@ -40,6 +37,7 @@ import "./clean-section";
 import "./error-banner";
 import "./maintenance-section";
 import { obstacleName } from "./obstacles";
+import { ObstaclePopup } from "./obstacle-popup";
 import { ProgressTracker, type CleaningProgress } from "./progress";
 import { isAvailable, replacesTask } from "./vacuum-actions";
 import { DEFAULT_MAP_STATE, type MapState, type SectionBase } from "./section";
@@ -90,6 +88,13 @@ export abstract class ViewBase extends LitElement {
   @state() protected _section: Section = "clean";
   @state() protected _mapView?: DcMapView;
   @state() protected _obstacle?: Obstacle;
+  /** Fenêtre de l'obstacle ouvert (photo, « Ignorer »). */
+  private readonly _obstaclePopup = new ObstaclePopup(this, {
+    t: (key, vars) => this._t(key, vars),
+    vacuum: () => this._vacuum,
+    current: () => this._obstacle,
+    close: () => (this._obstacle = undefined),
+  });
   @state() protected _locked = false;
   @state() protected _tilted = false;
   /** Carte native : image du moteur de rendu de l'intégration au lieu du dessin de Dreame Control. */
@@ -561,82 +566,6 @@ export abstract class ViewBase extends LitElement {
     return el;
   }
 
-  /** Photo d'un obstacle (servie par la caméra de carte de l'intégration). */
-  private _renderObstacle(o: Obstacle) {
-    const view = obstacleView(o, {
-      preview: this._obstacleFromPreview,
-      aiDetection: !!this.device?.capabilities?.ai_detection,
-      admin: isAdmin(this.hass),
-    });
-    const cams = this.device?.entities.camera ?? {};
-    const camera = cams.map_map ?? Object.entries(cams).find(([k]) => !k.includes("data"))?.[1];
-    const token = camera ? this.hass?.states[camera]?.attributes.access_token : undefined;
-    const src = camera && token && view.photo ? `/api/dreame_control/camera_map_obstacle_proxy/${camera}?token=${token}&index=${o.key}` : undefined;
-    return html`<div class="popup" role="dialog" aria-label=${obstacleName(this.hass, o.type)} @keydown=${this._obstacleKey}>
-      <div class="popup-head">
-        <b>${obstacleName(this.hass, o.type)}</b>
-        <button class="banner-close" aria-label=${this._t("close")} title=${this._t("close")} @click=${this._closeObstacle}>
-          ${icon(mdiClose, 16)}
-        </button>
-      </div>
-      ${src && !this._brokenPhoto
-        ? html`<img src=${src} alt=${obstacleName(this.hass, o.type)} @error=${() => (this._brokenPhoto = true)} />`
-        : html`<div class="chip">${this._t("no_photo")}</div>`}
-      ${this._renderObstacleIgnore(o, view)}
-    </div>`;
-  }
-
-  /** Échap ferme la fenêtre de l'obstacle. */
-  private _obstacleKey = (ev: KeyboardEvent) => {
-    if (ev.key !== "Escape") return;
-    ev.preventDefault();
-    ev.stopPropagation();
-    this._closeObstacle();
-  };
-
-  private _closeObstacle = () => {
-    this._obstacle = undefined;
-  };
-
-  /** Fausse détection : l'obstacle peut être ignoré (ou ne plus l'être) au prochain nettoyage. */
-  private _renderObstacleIgnore(o: Obstacle, view: ObstacleView) {
-    if (view.autoIgnored) return html`<div class="chip">${this._t("obstacle_ignored_auto")}</div>`;
-    if (!view.ignore) return nothing;
-    const ignored = o.ignoreStatus === 1;
-    return html`<button
-      class="obstacle-ignore"
-      ?disabled=${!isAvailable(this._vacuum) || this._obstacleBusy}
-      @click=${() => this._toggleObstacleIgnore(o, !ignored)}
-    >
-      ${icon(ignored ? mdiEye : mdiEyeOff, 16)} ${this._t(ignored ? "obstacle_unignore" : "obstacle_ignore")}
-    </button>
-    ${this._obstacleError ? html`<div class="chip error">${this._obstacleError}</div>` : nothing}`;
-  }
-
-  @state() private _obstacleBusy = false;
-  /** La photo de l'obstacle ouvert n'a pas pu être chargée : message « pas de photo ». */
-  @state() private _brokenPhoto = false;
-  /** L'obstacle ouvert a été touché sur une carte d'aperçu (pas la carte en direct). */
-  private _obstacleFromPreview = false;
-  @state() private _obstacleError?: string;
-
-  private async _toggleObstacleIgnore(o: Obstacle, ignored: boolean): Promise<void> {
-    const vac = this._vacuum;
-    if (!vac || !this.hass) return;
-    this._obstacleBusy = true;
-    this._obstacleError = undefined;
-    try {
-      await callDreame(this.hass, "vacuum_set_obstacle_ignore", vac.entity_id, { x: o.x, y: o.y, obstacle_ignored: ignored });
-      // Fermée seulement si c'est toujours cet obstacle (un autre a pu être ouvert entre-temps).
-      if (isOpenObstacle(this._obstacle, o)) this._obstacle = undefined;
-    } catch (err) {
-      // Erreur affichée seulement dans la fenêtre de cet obstacle (pas dans celle d'un autre).
-      if (isOpenObstacle(this._obstacle, o)) this._obstacleError = errorText(err, this.hass);
-    } finally {
-      this._obstacleBusy = false;
-    }
-  }
-
   private _renderStatus(vac: HassEntity) {
     const a = vac.attributes;
     const battery = a.battery_level ?? a.battery;
@@ -699,10 +628,7 @@ export abstract class ViewBase extends LitElement {
             }}
             @obstacle-tap=${(e: CustomEvent<Obstacle>) => {
               this._obstacle = e.detail;
-              this._obstacleFromPreview = !!mapState.override;
-              this._obstacleError = undefined;
-              // Chaque ouverture redonne sa chance à la photo (une ancienne erreur ne compte plus).
-              this._brokenPhoto = false;
+              this._obstaclePopup.opened(!!mapState.override);
             }}
             @map-hold=${(e: CustomEvent<MapHoldDetail>) => {
               // Carte d'aperçu (récupération, historique) : ses pièces et ses points ne sont pas
@@ -730,7 +656,7 @@ export abstract class ViewBase extends LitElement {
               <dc-temp-map-banner .hass=${this.hass} .device=${this.device}></dc-temp-map-banner>
             </div>`
           : nothing}
-      ${this._obstacle ? this._renderObstacle(this._obstacle) : nothing}
+      ${this._obstacle ? this._obstaclePopup.render(this._obstacle) : nothing}
       ${this._hold ? this._renderHoldMenu(this._hold) : nothing}
       ${withFabs
         ? renderMapTools(
