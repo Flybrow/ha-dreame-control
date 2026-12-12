@@ -4,11 +4,13 @@
 import { render } from "lit";
 import { beforeAll, describe, expect, it } from "vitest";
 import { newSchedule, type SimpleSchedule } from "../../src/views/automations";
+import { renderScheduleSettings, type ScheduleEditorCtx } from "../../src/views/schedule-editor-parts";
 
 interface Internals {
   hass: unknown;
   device: unknown;
-  _renderSettings(d: SimpleSchedule): unknown;
+  /** Contexte que la section prête aux rendus de l'éditeur (ses entités, ses traductions). */
+  _editorCtx(): ScheduleEditorCtx;
 }
 
 const state = (entity_id: string, s: string, attributes: Record<string, unknown> = {}) => ({ entity_id, state: s, attributes, last_changed: "", last_updated: "" });
@@ -30,7 +32,7 @@ const section = (states: Record<string, ReturnType<typeof state>>) => {
 /** Libellés des lignes de réglage rendues. */
 const rows = (el: Internals, d: SimpleSchedule) => {
   const div = document.createElement("div");
-  render(el._renderSettings(d), div);
+  render(renderScheduleSettings(el._editorCtx(), d, false), div);
   return [...div.querySelectorAll(".row")].map((r) => ({
     label: r.querySelector(".row-label")!.textContent!.trim(),
     choices: [...r.querySelectorAll("button")].map((b) => b.textContent!.trim()),

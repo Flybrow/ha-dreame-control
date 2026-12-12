@@ -3,12 +3,12 @@
 // qui suivent le modèle Dreame Control, éditeur HA pour les autres.
 // En dessous, celles enregistrées dans le robot (<dc-robot-schedules>).
 
-import { css, html, nothing } from "lit";
+import { html, nothing } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import { errorText, isAdmin, vacuumEntityOf } from "../api";
 import { icon, mdiClose, mdiDelete, mdiFan, mdiOpenInNew, mdiPencil, mdiPlayCircleOutline, mdiPlus, mdiRepeat } from "../icons";
 import type { MapTapDetail } from "../map/map-view";
-import { zoneKey, zonesOf } from "../map/local-map";
+import { zonesOf } from "../map/local-map";
 import { newShapeId, normalized, rectAround, type Shape } from "../map/shapes";
 import {
   allRoomsPasses,
@@ -39,15 +39,12 @@ import {
 } from "./automations";
 import { DEFAULT_ZONE_SIZE, MAX_ZONES } from "./clean-section";
 import { serverTimeZoneHint, weekdayNames } from "./format";
-import { presenceCandidates, presentNow } from "./presence-rules";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
-import { sectionStyles } from "./styles";
 import { renderChoice, renderDayPicker, renderFoldBody, renderFoldHeader, renderMessage, renderRepeats, renderRoomButtons, renderSwitch } from "./widgets";
-import { SCHEDULE_SELECTS, SCHEDULE_SWITCHES } from "./clean-settings";
-import { entityLabel } from "./entity-controls";
-import type { HassEntity } from "../ha-types";
 import type { StringKey } from "../i18n";
 import "./robot-schedules-block";
+import { renderNamedZonePicker, renderPresenceBasis, renderScheduleSettings, type ScheduleEditorCtx } from "./schedule-editor-parts";
+import { schedulesStyles } from "./schedules-section.styles";
 import { describeAutomation, describeCondition, describeTrigger, type DescribeContext } from "./automation-describe";
 import { buildConditions, buildTriggers, conditionValid, triggerValid } from "./schedule-rules";
 import { renderCondition, renderEntityLists, renderTrigger, type ExtrasContext } from "./schedule-extras";
@@ -277,112 +274,16 @@ export class DcSchedulesSection extends SectionBase {
     this._rooms = EMPTY_SELECTION;
   }
 
-  /** Sur quoi se base « maison vide », ce qui l'empêche maintenant, et le choix des entités. */
-  private _renderPresenceBasis(d: SimpleSchedule) {
-    const hass = this.hass!;
-    const chosen = d.presenceEntities;
-    if (chosen === null) {
-      return html`<div class="presence">
-        <div class="hint">${this.t("presence_custom")}</div>
-        <button class="btn" @click=${() => this._patch({ presenceEntities: [] })}>${this.t("presence_reset")}</button>
-      </div>`;
-    }
-    const present = presentNow(hass, chosen);
-    const candidates = presenceCandidates(hass).filter((c) => !chosen.includes(c.id));
-    const nameOf = (id: string) => String(hass.states[id]?.attributes.friendly_name ?? id);
-    return html`<div class="presence">
-      <div class="hint">${this.t(chosen.length ? "presence_basis_entities" : "presence_basis_zone")}</div>
-      <div class="hint now">${present.length ? this.t("presence_now_present", { names: present.join(", ") }) : this.t("presence_now_empty")}</div>
-      ${chosen.length
-        ? html`<div class="chips">
-            ${chosen.map(
-              (id) => html`<span class="chip">
-                ${nameOf(id)}
-                <button
-                  class="icon-button"
-                  title=${this.t("delete")}
-                  aria-label=${this.t("label_value", { label: this.t("delete"), value: nameOf(id) })}
-                  @click=${() => this._patch({ presenceEntities: chosen.filter((e) => e !== id) })}
-                >
-                  ${icon(mdiClose, 16)}
-                </button>
-              </span>`,
-            )}
-          </div>`
-        : nothing}
-      ${candidates.length
-        ? html`<select
-            aria-label=${this.t("presence_add")}
-            @change=${(e: Event) => {
-              const select = e.target as HTMLSelectElement;
-              if (select.value) this._patch({ presenceEntities: [...chosen, select.value] });
-              select.value = "";
-            }}
-          >
-            <option value="" selected>${this.t(chosen.length ? "presence_add" : "presence_choose")}</option>
-            ${candidates.map((c) => html`<option value=${c.id}>${c.name} (${c.id})</option>`)}
-          </select>`
-        : nothing}
-    </div>`;
-  }
-
-  /**
-   * Réglages du robot que la programmation applique avant de nettoyer : ceux que ce modèle
-   * propose (au moins deux choix). « Ne pas changer » par défaut ; un réglage enregistré
-   * reste visible même si son entité est indisponible maintenant (serpillière retirée…).
-   */
-  private _renderSettings(d: SimpleSchedule) {
-    const keep = this.t("keep_setting");
-    const set = (key: string, value: string | boolean | null) => {
-      const settings = { ...d.settings };
-      if (value === null) delete settings[key];
-      else settings[key] = value;
-      this._patch({ settings });
+  /** Contexte des rendus de l'éditeur (schedule-editor-parts.ts). */
+  private _editorCtx(): ScheduleEditorCtx {
+    return {
+      hass: this.hass!,
+      device: this.device,
+      t: (key, vars) => this.t(key, vars),
+      format: (obj, state) => this.format(obj, state),
+      entity: (platform, key) => this.entity(platform, key),
+      patch: (patch) => this._patch(patch),
     };
-    const rows = [
-      ...SCHEDULE_SELECTS.map((key) => {
-        const sel = this.entity("select", key);
-        const saved = d.settings[key];
-        // Liste de l'entité même indisponible maintenant (CleanGenius actif, serpillière retirée…) :
-        // la programmation peut la régler plus tard ; HA garde les choix possibles.
-        const options = (Array.isArray(sel?.attributes.options) ? (sel!.attributes.options as unknown[]) : []).filter(
-          (o): o is string => typeof o === "string" && o !== "unavailable",
-        );
-        const choices = typeof saved === "string" && !options.includes(saved) ? [...options, saved] : options;
-        if ((!sel && saved === undefined) || (choices.length < 2 && saved === undefined)) return nothing;
-        return renderChoice(
-          nothing,
-          sel ? entityLabel(sel, this.device?.name) : key,
-          [{ value: null as string | null, label: keep }, ...choices.map((o) => ({ value: o as string | null, label: sel ? this.format(sel, o) : o }))],
-          typeof saved === "string" ? saved : null,
-          (value) => set(key, value),
-        );
-      }),
-      ...SCHEDULE_SWITCHES.map((key) => {
-        const sw: HassEntity | undefined = this.entity("switch", key);
-        const saved = d.settings[key];
-        if (!sw && saved === undefined) return nothing;
-        return renderChoice(
-          nothing,
-          sw ? entityLabel(sw, this.device?.name) : key,
-          [
-            { value: null as boolean | null, label: keep },
-            { value: true as boolean | null, label: sw ? this.format(sw, "on") : "on" },
-            { value: false as boolean | null, label: sw ? this.format(sw, "off") : "off" },
-          ],
-          typeof saved === "boolean" ? saved : null,
-          (value) => set(key, value),
-        );
-      }),
-    ].filter((r) => r !== nothing);
-    if (!rows.length) return nothing;
-    // Ouverte d'office si la programmation a des réglages (fixé à l'ouverture : remettre le dernier
-    // à « Ne pas changer » ne la referme pas pendant qu'on s'en sert).
-    return html`<details class="settings" ?open=${this._settingsOpen}>
-      <summary>${this.t("schedule_settings")}</summary>
-      <div class="hint">${this.t("schedule_settings_hint")}</div>
-      ${rows}
-    </details>`;
   }
 
   private _patch(patch: Partial<SimpleSchedule>): void {
@@ -605,29 +506,6 @@ export class DcSchedulesSection extends SectionBase {
     `;
   }
 
-  /**
-   * Choix des zones nommées de l'étage (5 au plus). Un nom gardé par la programmation mais
-   * absent de l'étage (zone renommée ou supprimée) reste affiché, pour pouvoir le retirer :
-   * le serveur refuserait sinon le nettoyage.
-   */
-  private _renderNamedZones(d: SimpleSchedule) {
-    const floor = zonesOf(this.localFloor).map((z) => z.name);
-    const known = new Set(floor.map(zoneKey));
-    const missing = d.namedZones.filter((n) => !known.has(zoneKey(n)));
-    const chosen = new Set(d.namedZones.map(zoneKey));
-    const toggle = (name: string) =>
-      this._patch({ namedZones: chosen.has(zoneKey(name)) ? d.namedZones.filter((n) => zoneKey(n) !== zoneKey(name)) : [...d.namedZones, name] });
-    const full = d.namedZones.length >= MAX_ZONES;
-    return html`<div class="hint">${this.t("select_named_zones")}</div>
-      <div class="actions" role="group" aria-label=${this.t("mode_named_zones")}>
-        ${[...floor, ...missing].map((name) => {
-          const on = chosen.has(zoneKey(name));
-          return html`<button class="btn ${on ? "primary" : "outline"}" aria-pressed=${on ? "true" : "false"} ?disabled=${!on && full} @click=${() => toggle(name)}>${name}</button>`;
-        })}
-      </div>
-      ${missing.map((name) => html`<div class="message">${this.t("named_zone_missing", { zone: name })}</div>`)}`;
-  }
-
   /** Programmation enregistrable (même règle pour « Enregistrer » et « Plus de … » dans HA). */
   private _canSave(d: SimpleSchedule, locked: boolean): boolean {
     return (
@@ -731,7 +609,7 @@ export class DcSchedulesSection extends SectionBase {
       ${d.mode === "zone" && !locked
         ? html`<button class="btn outline" ?disabled=${this._zones.length >= MAX_ZONES} @click=${this._addZone}>${icon(mdiPlus, 18)} ${this.t("add_zone")}</button>`
         : nothing}
-      ${d.mode === "named" && !locked ? this._renderNamedZones(d) : nothing}
+      ${d.mode === "named" && !locked ? renderNamedZonePicker(this._editorCtx(), d, this.localFloor) : nothing}
       ${renderRepeats(icon(mdiRepeat, 18), this.t("passes"), d.repeats, (repeats) => this._patch({ repeats }))}
       ${allRoomsPasses(d) && !locked ? html`<div class="hint">${this.t("passes_all_rooms")}</div>` : nothing}
       ${sel && suctions.length
@@ -743,7 +621,7 @@ export class DcSchedulesSection extends SectionBase {
             (suction) => this._patch({ suction }),
           )
         : nothing}
-      ${this._renderSettings(d)}
+      ${renderScheduleSettings(this._editorCtx(), d, this._settingsOpen)}
       <div class="group">${this.t("conditions_title")}</div>
       ${renderChoice(
         nothing,
@@ -760,7 +638,7 @@ export class DcSchedulesSection extends SectionBase {
           if (patch) this._patch(patch);
         },
       )}
-      ${d.presence !== "any" || d.triggers.some((t) => t.kind === "away") ? this._renderPresenceBasis(d) : nothing}
+      ${d.presence !== "any" || d.triggers.some((t) => t.kind === "away") ? renderPresenceBasis(this._editorCtx(), d) : nothing}
       ${d.presence === "wait"
         ? html`<label class="check">
             ${this.t("wait_up_to")}
@@ -812,111 +690,5 @@ export class DcSchedulesSection extends SectionBase {
           ></dc-robot-schedules>`}`;
   }
 
-  static styles = [
-    sectionStyles,
-    css`
-      .presence {
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-      }
-      .presence .now {
-        font-style: italic;
-      }
-      .chips {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-      }
-      .chip {
-        display: inline-flex;
-        align-items: center;
-        gap: 2px;
-        padding: 2px 2px 2px 10px;
-        border-radius: 16px;
-        font-size: 13px;
-        background: rgba(3, 169, 244, 0.14);
-        background: color-mix(in srgb, var(--primary-color) 14%, transparent);
-      }
-      .presence select {
-        max-width: 100%;
-      }
-      .compare {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-      }
-      .extra {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-        padding: 10px 12px;
-        border-radius: 10px;
-        border: 1px solid var(--divider-color);
-      }
-      .extra.invalid {
-        border-color: var(--warning-color, #ffa600);
-      }
-      .extra-head {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        font-weight: 500;
-      }
-      .extra-body {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-      }
-      .field {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-        font-size: 13px;
-        color: var(--secondary-text-color);
-        min-width: 0;
-        flex: 1;
-      }
-      .field input,
-      .field select {
-        color: var(--primary-text-color);
-      }
-      .inline {
-        display: flex;
-        gap: 8px;
-        align-items: flex-end;
-      }
-      .inline > input {
-        flex: 1;
-        min-width: 0;
-      }
-      .times {
-        align-items: center;
-        flex-wrap: wrap;
-      }
-      .extra-time {
-        display: inline-flex;
-        align-items: center;
-      }
-      .hint.warn {
-        color: var(--warning-color, #ffa600);
-      }
-      details.settings {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-      }
-      details.settings > summary {
-        cursor: pointer;
-        font-weight: 500;
-        padding: 4px 0;
-      }
-      details.settings[open] > summary {
-        margin-bottom: 8px;
-      }
-      details.settings > :not(summary) + :not(summary) {
-        margin-top: 8px;
-      }
-    `,
-  ];
+  static styles = schedulesStyles;
 }
