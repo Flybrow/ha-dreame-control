@@ -289,7 +289,7 @@ export const en = {
   saved_automation: "Saved as a Home Assistant automation.",
   advanced_automation: "Custom automation: edit it in Home Assistant",
   open_in_ha: "Open in the Home Assistant editor",
-  schedules_hint_automations: "Schedules are Home Assistant automations (category and label “Dreame Control”): every automation option, traces, and the automation list.",
+  schedules_hint_automations: "These schedules are stored in Home Assistant and available from the Automations menu, under the “Dreame Control” category and label.",
   presence: "Presence",
   presence_any: "Always",
   presence_skip: "Skip if someone is home",

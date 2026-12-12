@@ -596,7 +596,7 @@ export class DcSchedulesSection extends SectionBase {
           ${isAdmin(this.hass)
             ? html`<button class="btn outline" @click=${() => this._edit()}>${icon(mdiPlus, 18)} ${this.t("new_schedule")}</button>`
             : html`<div class="hint">${this.t("admin_only_schedules")}</div>`}
-          <div class="hint">${this.t("schedules_hint_automations")}</div>`,
+          <div class="hint"><em>${this.t("schedules_hint_automations")}</em></div>`,
       )}
     `;
   }

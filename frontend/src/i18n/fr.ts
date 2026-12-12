@@ -291,7 +291,7 @@ export const fr: Strings = {
   saved_automation: "Enregistrée comme automatisation Home Assistant.",
   advanced_automation: "Automatisation personnalisée : à modifier dans Home Assistant",
   open_in_ha: "Ouvrir dans l'éditeur de Home Assistant",
-  schedules_hint_automations: "Les programmations sont des automatisations Home Assistant (catégorie et étiquette « Dreame Control ») : toutes les options d'automatisation, les traces, et la liste des automatisations.",
+  schedules_hint_automations: "Ces programmations sont stockées dans Home Assistant et accessibles depuis le menu Automatisations, sous la catégorie et l'étiquette « Dreame Control ».",
   presence: "Présence",
   presence_any: "Toujours",
   presence_skip: "Annuler si quelqu'un est là",

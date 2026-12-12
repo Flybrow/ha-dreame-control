@@ -291,7 +291,7 @@ export const nl: Strings = {
   saved_automation: "Opgeslagen als Home Assistant-automatisering.",
   advanced_automation: "Aangepaste automatisering: bewerk deze in Home Assistant",
   open_in_ha: "Openen in de Home Assistant-editor",
-  schedules_hint_automations: "Planningen zijn Home Assistant-automatiseringen (categorie en label “Dreame Control”): alle automatiseringsopties, traces en de lijst met automatiseringen.",
+  schedules_hint_automations: "Deze planningen worden in Home Assistant opgeslagen en zijn bereikbaar via het menu Automatiseringen, onder de categorie en het label “Dreame Control”.",
   presence: "Aanwezigheid",
   presence_any: "Altijd",
   presence_skip: "Overslaan als er iemand thuis is",

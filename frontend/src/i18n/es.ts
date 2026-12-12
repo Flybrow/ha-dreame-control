@@ -291,7 +291,7 @@ export const es: Strings = {
   saved_automation: "Guardada como automatización de Home Assistant.",
   advanced_automation: "Automatización personalizada: edítala en Home Assistant",
   open_in_ha: "Abrir en el editor de Home Assistant",
-  schedules_hint_automations: "Las programaciones son automatizaciones de Home Assistant (categoría y etiqueta “Dreame Control”): todas las opciones de automatización, las trazas y la lista de automatizaciones.",
+  schedules_hint_automations: "Estas programaciones se guardan en Home Assistant y están disponibles en el menú Automatizaciones, con la categoría y la etiqueta “Dreame Control”.",
   presence: "Presencia",
   presence_any: "Siempre",
   presence_skip: "Omitir si hay alguien en casa",

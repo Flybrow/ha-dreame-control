@@ -291,7 +291,7 @@ export const de: Strings = {
   saved_automation: "Als Home Assistant-Automatisierung gespeichert.",
   advanced_automation: "Benutzerdefinierte Automatisierung: in Home Assistant bearbeiten",
   open_in_ha: "Im Home Assistant-Editor öffnen",
-  schedules_hint_automations: "Zeitpläne sind Home Assistant-Automatisierungen (Kategorie und Label „Dreame Control“): alle Automatisierungsoptionen, Traces und die Automatisierungsliste.",
+  schedules_hint_automations: "Diese Zeitpläne sind in Home Assistant gespeichert und über das Menü Automatisierungen erreichbar, unter der Kategorie und dem Label „Dreame Control“.",
   presence: "Anwesenheit",
   presence_any: "Immer",
   presence_skip: "Überspringen, wenn jemand zu Hause ist",

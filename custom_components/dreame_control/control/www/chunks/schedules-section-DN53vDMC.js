@@ -116,7 +116,7 @@ import{s as t,i as e,_ as s,r as i,t as a,U as n,V as o,ag as r,R as l,ah as d,a
       ${w(this.t("ha_schedules"),this._listFailed?void 0:t?.length,this.t("ha_schedules_desc"),e,"dc-ha-schedules",()=>this._listOpen=!e)}
       ${x(e,"dc-ha-schedules",k`${void 0===t?k`<div class="hint center">…</div>`:t.length?k`<div class="list">${t.map(t=>this._renderItem(t))}</div>`:k`<div class="hint center">${this.t("no_schedule")}</div>`}
           ${y(this.hass)?k`<button class="btn outline" @click=${()=>this._edit()}>${I(j,18)} ${this.t("new_schedule")}</button>`:k`<div class="hint">${this.t("admin_only_schedules")}</div>`}
-          <div class="hint">${this.t("schedules_hint_automations")}</div>`)}
+          <div class="hint"><em>${this.t("schedules_hint_automations")}</em></div>`)}
     `}_canSave(t,e){return!this._busy&&(t.timeEnabled?(s=[t.time,...t.extraTimes]).every(jt)&&new Set(s.map(ee)).size===s.length:t.triggers.length>0)&&t.triggers.every(gt)&&t.conditions.every(ft)&&!se(t)&&t.days.length>0&&(e||"rooms"!==t.mode||this._rooms.size>0)&&(e||"zone"!==t.mode||this._zones.length>0)&&(e||!lt(t)||this._allRooms().length>0);var s}_renderMoreInHa(t,e,s){return k`<button class="btn outline" ?disabled=${!this._canSave(e,s)} @click=${()=>this._save(!0)}>
       ${I(bt,18)} ${t}
     </button>`}_renderEditor(t){const e=t.schedule,s=$(this.hass),i=this.entity("select","suction_level"),a=i?.attributes.options??[],n=this._locked(e),o=this._extrasCtx();return k`
