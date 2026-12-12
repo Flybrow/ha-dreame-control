@@ -318,7 +318,7 @@ async def test_dead_target_not_retried_on_every_update(hass, caplog):
     notifier._settings.data["todo_entity"] = None
     hass.states.async_set("sensor.robot_filter", "5", {"friendly_name": "Filtre", "unit_of_measurement": "%"})
     now = 1000.0
-    with patch.object(notifier_module.time, "monotonic", lambda: now):
+    with patch.object(notifier_module, "_monotonic", lambda: now):
         for _ in range(5):
             listeners[0]()
             await hass.async_block_till_done()

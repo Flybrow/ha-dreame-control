@@ -63,6 +63,11 @@ def _is_zero(value: Any) -> bool:
 RETRY_S = 3600
 
 
+def _monotonic() -> float:
+    """Horloge des nouveaux essais (remplaçable dans les tests sans toucher à celle de HA)."""
+    return time.monotonic()
+
+
 class Notifier:
     def __init__(self, hass: HomeAssistant, entry_id: str, settings: Settings) -> None:
         self._hass = hass
@@ -216,7 +221,7 @@ class Notifier:
                 continue
             # Dernier essai sans aucune remise : pas un nouvel essai (et un avertissement dans le
             # journal) à chaque mise à jour du robot, au plus un par heure.
-            if time.monotonic() < self._retry_at.get(key, 0):
+            if _monotonic() < self._retry_at.get(key, 0):
                 continue
             name = state.attributes.get("friendly_name", key)
             t = self._texts()
@@ -249,7 +254,7 @@ class Notifier:
             self._settings.notified.add(key)
             await self._settings.async_save_quietly()
         else:
-            self._retry_at[key] = time.monotonic() + RETRY_S
+            self._retry_at[key] = _monotonic() + RETRY_S
 
     def _notify_calls(self, title: str, message: str, extra: dict[str, Any], kind: str) -> list[tuple[str, str, dict[str, Any]]]:
         """Une étiquette par type (et par consommable) : sur le téléphone, une fin de
