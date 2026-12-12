@@ -248,10 +248,11 @@ no longer need them.
   (`scripts/import_check.py`, which fails if pip could not install that latest
   release), and checks that the generated upstream code
   matches the sync script; it also runs weekly without new commits.
-  Interface test coverage: `npm run coverage` (in `frontend/`) shows it per file;
-  `scripts/check.sh` and CI fail below the floor set in
-  `frontend/vitest.config.mjs` (lines, branches, functions), to be raised when
-  tests are added. A contract test checks that every command and action called by the
+  Test coverage: `npm run coverage` (in `frontend/`) shows the interface's per
+  file, `pytest --cov` the server's (project code only, not the generated
+  upstream code); `scripts/check.sh` and CI fail below the floors set in
+  `frontend/vitest.config.mjs` and `.coveragerc`, to be raised when tests are
+  added. A contract test checks that every command and action called by the
   interface exists on the server, and another that the CI workflow files are
   valid.
 - **Visual comparison** (CI, `visual` job): 13 demo-mode scenes

@@ -217,7 +217,7 @@ async def test_failed_render_is_retried_later_without_any_update(hass):
     step = NativeStream.MIN_INTERVAL
     got = []
     with patch.object(NativeStream, "_build", build), patch(f"{module}.map_camera", return_value=CAMERA), patch(
-        f"{module}.time.monotonic", side_effect=lambda: clock[0]
+        f"{module}._monotonic", side_effect=lambda: clock[0]
     ):
         stop = async_subscribe_native(hass, "e", coordinator, {}, got.append)
         await hass.async_block_till_done()
@@ -277,7 +277,7 @@ async def test_renders_at_most_every_few_seconds_unless_status_changes(hass):
 
     module = "custom_components.dreame_control.control.native_map"
     with patch.object(NativeStream, "_build", build), patch(f"{module}.map_camera", return_value=CAMERA), patch(
-        f"{module}.time.monotonic", side_effect=lambda: clock[0]
+        f"{module}._monotonic", side_effect=lambda: clock[0]
     ):
         stop = async_subscribe_native(hass, "e", coordinator, {}, lambda _p: None)
         await hass.async_block_till_done()
@@ -315,3 +315,153 @@ async def test_newcomer_never_gets_an_older_image_after_a_newer_one(hass):
         stop_a()
         stop_b()
     assert b == ['{"image":"new"}']
+
+
+# --- Caméra de carte, flux sans image, minuterie ---------------------------------------
+
+
+async def test_map_camera_found_by_its_unique_id(hass):
+    """Caméra de la carte en direct retrouvée par son identifiant unique ; composant caméra
+    absent ou entité inconnue : NoMapCamera."""
+    from homeassistant.helpers import entity_registry as er
+
+    from custom_components.dreame_control.const import DOMAIN
+    from custom_components.dreame_control.control.native_map import map_camera
+
+    device = SimpleNamespace(mac="aa:bb")
+    with pytest.raises(NoMapCamera):
+        map_camera(hass, device)
+    er.async_get(hass).async_get_or_create("camera", DOMAIN, "aa:bb_map_map", suggested_object_id="robot_map")
+    with pytest.raises(NoMapCamera):
+        map_camera(hass, device)
+    camera = object()
+    hass.data["camera"] = SimpleNamespace(get_entity=lambda entity_id: camera if entity_id == "camera.robot_map" else None)
+    assert map_camera(hass, device) is camera
+    with pytest.raises(NoMapCamera):
+        map_camera(hass, SimpleNamespace(mac="cc:dd"))
+
+
+async def test_newcomer_forces_a_render_while_nothing_was_sent(hass):
+    """Rien encore envoyé (premier rendu vide) : un nouveau venu provoque un rendu tout de
+    suite, sans attendre le délai minimal."""
+    coordinator, _map_data, _listeners = _coordinator()
+    renders = []
+
+    def build(self, device, data):
+        renders.append(data.frame_id)
+        return None if len(renders) == 1 else '{"image":"ok"}'
+
+    a, b = [], []
+    with patch.object(NativeStream, "_build", build), patch(
+        "custom_components.dreame_control.control.native_map.map_camera", return_value=CAMERA
+    ):
+        stop_a = async_subscribe_native(hass, "e", coordinator, {}, a.append)
+        await hass.async_block_till_done()
+        assert renders == [1] and a == []
+        stop_b = async_subscribe_native(hass, "e", coordinator, {}, b.append)
+        await hass.async_block_till_done()
+        stop_a()
+        stop_b()
+    assert renders == [1, 1]
+    assert a == b == ['{"image":"ok"}']
+
+
+async def test_no_render_without_clients_or_map(hass):
+    """Pas d'abonné ou carte pas encore reçue : aucun rendu ; la carte arrivée, rendu."""
+    coordinator, map_data, listeners = _coordinator()
+    reads = []
+    current = {"map": None}
+
+    def get_map(index):
+        reads.append(index)
+        return current["map"]
+
+    coordinator.device.get_map = get_map
+    renders = []
+
+    def build(self, device, data):
+        renders.append(data.frame_id)
+        return '{"image":"ok"}'
+
+    stream = NativeStream(hass, coordinator, lambda: None, [], lambda _s: None)
+    stream._on_update()
+    assert reads == []
+    got = []
+    with patch.object(NativeStream, "_build", build), patch(
+        "custom_components.dreame_control.control.native_map.map_camera", return_value=CAMERA
+    ):
+        stop = async_subscribe_native(hass, "e", coordinator, {}, got.append)
+        await hass.async_block_till_done()
+        assert renders == [] and reads
+        current["map"] = map_data
+        listeners[0]()
+        await hass.async_block_till_done()
+        stop()
+    assert renders == [1]
+    assert got == ['{"image":"ok"}']
+
+
+async def test_pending_timer_cancelled_on_stop(hass):
+    """Rendu différé en attente puis désabonnement : la minuterie est annulée (aucun rendu
+    pour un flux fermé)."""
+    from datetime import timedelta
+
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    coordinator, map_data, listeners = _coordinator()
+    renders = []
+    clock = [1000.0]
+
+    def build(self, device, data):
+        self._rendered_at = clock[0]
+        renders.append(data.frame_id)
+        return '{"image":"%d"}' % len(renders)
+
+    module = "custom_components.dreame_control.control.native_map"
+    with patch.object(NativeStream, "_build", build), patch(f"{module}.map_camera", return_value=CAMERA), patch(
+        f"{module}._monotonic", side_effect=lambda: clock[0]
+    ):
+        stop = async_subscribe_native(hass, "e", coordinator, {}, lambda _p: None)
+        await hass.async_block_till_done()
+        stream = hass.data[DATA_MAP_STREAMS][("e", "native")]
+        clock[0] += 1
+        map_data.frame_id = 2
+        listeners[0]()
+        assert stream._timer is not None
+        stop()
+        assert stream._timer is None
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=NativeStream.MIN_INTERVAL + 1))
+        await hass.async_block_till_done()
+    assert renders == [1]
+
+
+def test_repeated_render_errors_logged_with_traceback_once(caplog):
+    """Échecs inattendus répétés : une seule trace complète par série d'échecs."""
+    stream = NativeStream.__new__(NativeStream)
+    stream._renderer = None
+    stream._make_renderer = lambda: native_renderer({}, DEVICE, CAMERA)
+    stream._hidden = []
+    stream._failed = False
+    stream._traced = False
+    broken = SimpleNamespace(**{**vars(DEVICE), "get_map_for_render": lambda m: 1 / 0})
+    for frame in (1, 2, 3):
+        assert stream._build(broken, _map((0, 0), frame)) is None
+    errors = [r for r in caplog.records if r.levelname == "ERROR"]
+    assert len(errors) == 1
+    assert "échec de l'image native" in errors[0].getMessage()
+
+
+def test_saved_map_ignores_robot_and_station_status():
+    """Carte enregistrée : le moteur la dessine sans robot ni base (états remis à 0) ; une
+    copie identique n'est donc pas redessinée même si le robot a changé d'état."""
+    device = SimpleNamespace(**{**vars(DEVICE), "status": SimpleNamespace(robot_status=5, station_status=3)})
+    renderer = native_renderer({}, device, CAMERA)
+    saved = _map((0, 0))
+    saved.saved_map = True
+    assert build_native(renderer, device, saved) is not None
+    copy = _map((0, 0))
+    copy.saved_map = True
+    with patch.object(DreameVacuumMapRenderer, "render_map", wraps=renderer.render_map) as render:
+        assert build_native(renderer, device, copy) is None
+    assert render.call_count == 0

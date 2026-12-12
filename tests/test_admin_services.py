@@ -150,3 +150,13 @@ async def test_raw_send_command_needs_an_admin(hass, hass_admin_user):
             with pytest.raises(Unauthorized):
                 await DreameVacuum.async_send_command(entity, "set_properties", [])
             entity._try_command.assert_not_called()
+
+
+async def test_unknown_user_is_refused(hass):
+    """Utilisateur introuvable (supprimé, jeton d'un autre système) : refus, action non lancée."""
+    from homeassistant.exceptions import UnknownUser
+
+    entity = SimpleNamespace(hass=hass, async_delete_map=AsyncMock())
+    with pytest.raises(UnknownUser):
+        await admin_only("async_delete_map")(entity, _call("0123456789abcdef0123456789abcdef"))
+    entity.async_delete_map.assert_not_called()

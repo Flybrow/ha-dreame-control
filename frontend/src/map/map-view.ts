@@ -237,10 +237,11 @@ export class DcMapView extends LitElement {
 
   /** Point (mm) au centre de la vue : position d'une nouvelle forme. */
   centerMm(): [number, number] {
+    if (!this.model) return [0, 0];
     // En 3D, le centre visible correspond à un autre point du plan à plat.
     const c = this._toFlat(this.clientWidth / 2, this.clientHeight / 2);
     const [sx, sy] = this._unproject(c.x, c.y);
-    return this.model ? this.model.toMm(sx, sy) : [0, 0];
+    return this.model.toMm(sx, sy);
   }
 
   private get _stageSize(): [number, number] {

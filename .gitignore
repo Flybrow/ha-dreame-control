@@ -5,3 +5,4 @@ node_modules/
 .dreame_control.sync/
 .dreame_control.old/
 frontend/coverage/
+.coverage

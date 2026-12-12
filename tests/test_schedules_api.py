@@ -155,3 +155,30 @@ def test_agenda_view_needs_a_cleaning():
     assert schedules_api.agenda_view(reminder) is None
     disabled = {"triggers": [{"trigger": "time", "at": "20:00"}], "actions": [{"action": "vacuum.start", "enabled": False}]}
     assert schedules_api.agenda_view(disabled) is None
+
+
+def test_schedule_without_usable_trigger_is_not_detailed():
+    from custom_components.dreame_control.control.schedules_api import is_schedule
+
+    clean = {"alias": "dc:clean", "action": "vacuum.start"}
+    assert not is_schedule({"triggers": [], "actions": [clean]})
+    assert not is_schedule({"triggers": ["10:00"], "actions": [clean]})
+
+
+def test_agenda_view_reads_and_shorthand_conditions():
+    """Bloc « and » abrégé (and: [...]) : ses conditions comptent comme celles du haut."""
+    raw = {
+        "triggers": [{"trigger": "time", "at": "08:00"}],
+        "conditions": [{"and": [{"condition": "time", "weekday": ["sat", "sun"], "after": "07:00"}]}],
+        "actions": [{"action": "vacuum.start"}],
+    }
+    assert schedules_api.agenda_view(raw)["conditions"] == [{"condition": "time", "weekday": ["sat", "sun"], "after": "07:00"}]
+
+
+async def test_automation_without_entity_is_skipped(hass):
+    """Automatisation citée mais absente du composant (en cours de rechargement) : ignorée."""
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=MAC.lower(), title="Robot")
+    entry.add_to_hass(hass)
+    dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id, identifiers={(DOMAIN, MAC)})
+    with patch("homeassistant.components.automation.automations_with_device", return_value=["automation.fantome"]):
+        assert schedules_api.robot_automations(hass, entry.entry_id, MAC) == []

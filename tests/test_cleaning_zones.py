@@ -222,3 +222,81 @@ def test_own_action_declared_and_translated():
         assert set(strings["services"]["vacuum_clean_named_zone"]["fields"]) == {"zone", "repeats"}
         assert {"zone_not_found", "zone_other_floor", "zone_no_vacuum"} <= set(strings["exceptions"])
         assert "{name}" in strings["entity"]["button"]["cleaning_zone"]["name"]
+
+
+# --- Aspirateur absent, robot non chargé, boutons ---------------------------------------
+
+
+async def test_zone_without_vacuum_entity_refused(hass, monkeypatch):
+    """Zone trouvée mais aspirateur de l'appareil retiré du registre : zone_no_vacuum, rien lancé."""
+    device = _device()
+    monkeypatch.setattr(cleaning_zones, "get_coordinator", lambda _hass, _entry: SimpleNamespace(device=device))
+    entry, calls = await _setup(hass, device)
+    er.async_get(hass).async_remove("vacuum.robot")
+    with pytest.raises(ServiceValidationError) as err:
+        await cleaning_zones.async_clean_zones(hass, entry.entry_id, ["Canapé"])
+    assert err.value.translation_key == "zone_no_vacuum"
+    assert calls == []
+
+
+async def test_named_zone_action_on_unloaded_robot(hass):
+    """Aspirateur Dreame Control dont l'appareil n'est pas chargé (robot injoignable au
+    démarrage) : erreur zone_no_vacuum compréhensible, pas une exception interne."""
+    entry, calls = await _setup(hass, _device())
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(DOMAIN, "vacuum_clean_named_zone", {"entity_id": "vacuum.robot", "zone": "Canapé"}, blocking=True)
+    assert err.value.translation_key == "zone_no_vacuum"
+    assert calls == []
+
+
+async def test_target_entities_with_both_home_assistant_signatures(hass):
+    """async_extract_entity_ids avec ou sans `hass` selon la version de HA : appelée correctement."""
+    from unittest.mock import patch
+
+    received = []
+
+    async def without_hass(call):
+        received.append(("call", call))
+        return {"vacuum.robot"}
+
+    async def with_hass(hass, call):  # même nom que le paramètre de HA
+        received.append((hass, call))
+        return {"vacuum.autre"}
+
+    call = SimpleNamespace(data={})
+    with patch.object(cleaning_zones, "async_extract_entity_ids", without_hass):
+        assert await cleaning_zones._target_entities(hass, call) == {"vacuum.robot"}
+    with patch.object(cleaning_zones, "async_extract_entity_ids", with_hass):
+        assert await cleaning_zones._target_entities(hass, call) == {"vacuum.autre"}
+    assert received == [("call", call), (hass, call)]
+
+
+async def test_zone_button_unavailable_while_robot_offline(hass):
+    device = _device()
+    button = zone_buttons.CleaningZoneButton(FakeCoordinator(device), "e", 3, SOFA)
+    assert button.available
+    device.device_connected = False
+    assert not button.available
+    # Étage inconnu : disponible (la vérification se fera au lancement).
+    device.device_connected = True
+    device.status.selected_map = None
+    assert button.available
+
+
+async def test_unreadable_zones_create_no_button(hass, caplog):
+    """Zones illisibles : erreur journalisée, aucun bouton, et la mise en place ne lève pas
+    (les autres entités du robot restent)."""
+    from unittest.mock import patch
+
+    entry = MockConfigEntry(domain=DOMAIN, data={})
+    entry.add_to_hass(hass)
+    added = []
+
+    async def broken():
+        raise OSError("fichier illisible")
+
+    local = local_map.get_local_map(hass, entry.entry_id)
+    with patch.object(local, "async_floors", broken):
+        await zone_buttons.async_setup_zone_buttons(hass, entry, FakeCoordinator(_device()), added.extend)
+    assert added == []
+    assert "boutons des zones de nettoyage non créés" in caplog.text

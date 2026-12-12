@@ -86,3 +86,11 @@ async def test_settings_unknown_device(hass, hass_ws_client):
     await client.send_json({"id": 1, "type": "dreame_control/settings/set", "entry_id": "absent", "settings": {}})
     msg = await client.receive_json()
     assert msg["error"]["code"] == "not_found"
+
+
+async def test_settings_get_unknown_device(hass, hass_ws_client):
+    settings_api.register(hass)
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": "dreame_control/settings/get", "entry_id": "absent"})
+    msg = await client.receive_json()
+    assert msg["error"] == {"code": "not_found", "message": "Unknown device"}

@@ -126,3 +126,36 @@ def test_bundle_chunks_all_shipped_and_import_the_entry_relatively():
         for target in re.findall(r'from"([^"]+)"|import\("([^"]+)"\)', text):
             target = target[0] or target[1]
             assert target == "../dreame-control.js" or target.removeprefix("./") in shipped, (name, target)
+
+
+# --- Cas limites du panneau ----------------------------------------------------------
+
+
+def test_bundle_fingerprint_without_bundle(tmp_path):
+    """Bundle absent (installation incomplète) : empreinte « missing », pas d'erreur au démarrage."""
+    with patch.object(panel, "WWW_DIR", tmp_path):
+        assert panel._bundle_hash() == "missing"
+    (tmp_path / panel.BUNDLE_NAME).write_bytes(b"x")
+    with patch.object(panel, "WWW_DIR", tmp_path):
+        assert re.fullmatch(r"[0-9a-f]{12}", panel._bundle_hash())
+
+
+async def test_show_panel_needs_the_bundle_and_registers_once(hass):
+    """Panneau demandé avant l'inscription du bundle : rien (pas de panneau sans module) ;
+    déjà affiché : pas de seconde inscription. Masqué sans être affiché : rien à retirer."""
+    register = AsyncMock()
+    with patch.object(panel.panel_custom, "async_register_panel", register), patch.object(
+        panel.frontend, "async_remove_panel"
+    ) as remove:
+        await panel.async_show_panel(hass)
+        assert register.await_count == 0
+        assert panel.DATA_PANEL_SHOWN not in hass.data
+        panel.async_hide_panel(hass)
+        remove.assert_not_called()
+        hass.data[panel.DATA_MODULE_URL] = "/dreame_control_static/abc/dreame-control.js"
+        await panel.async_show_panel(hass)
+        await panel.async_show_panel(hass)
+        assert register.await_count == 1
+        assert register.await_args.kwargs["module_url"] == "/dreame_control_static/abc/dreame-control.js"
+        panel.async_hide_panel(hass)
+        remove.assert_called_once_with(hass, panel.PANEL_URL_PATH)

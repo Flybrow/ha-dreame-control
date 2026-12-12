@@ -54,7 +54,8 @@ jobs:
         run: pip install "$(python scripts/import_check.py --hassil)"
       - name: Version de Home Assistant testée
         run: python -c "import homeassistant.const as c; print('Home Assistant', c.__version__)"
-      - run: pytest tests -q
+      # Avec mesure de couverture (échoue sous le plancher de .coveragerc).
+      - run: pytest tests -q --cov --cov-report=term
 
   import:
     # pytest-homeassistant-custom-component suit HA avec retard : ce job charge

@@ -441,3 +441,69 @@ async def test_history_map_without_map_is_not_found(hass, hass_ws_client):
         msg = await client.receive_json()
     assert msg["error"]["code"] == "not_found"
     assert read == [1, 2]
+
+
+# --- Rafraîchissement, carte absente, rendu inutile ---------------------------------
+
+
+async def test_failed_map_refresh_is_quiet(hass, caplog):
+    """Rafraîchissement de la carte raté (robot injoignable) : rien ne remonte, une ligne de débogage."""
+    import logging
+
+    coordinator, _map_data, _listeners = _coordinator()
+
+    def update_map():
+        raise TimeoutError("robot injoignable")
+
+    stream = MapStream(hass, coordinator, 0, 0, lambda _s: None)
+    with caplog.at_level(logging.DEBUG, logger="custom_components.dreame_control"):
+        await stream._update_map(SimpleNamespace(update_map=update_map))
+    assert "carte non rafraîchie : robot injoignable" in caplog.text
+
+
+async def test_no_render_without_clients_or_map_or_change(hass):
+    """Sans abonné : la carte n'est pas lue. Carte pas encore reçue : rien. Même carte :
+    pas de second rendu. Carte disparue pendant le rendu : la suivante, même identique, est rendue."""
+    coordinator, map_data, listeners = _coordinator()
+    answers = []
+    reads = []
+
+    def get_map(index):
+        reads.append(index)
+        return answers.pop(0) if answers else map_data
+
+    coordinator.device.get_map = get_map
+    MapStream(hass, coordinator, 1, 0, lambda _s: None)._on_update()
+    assert reads == []
+
+    calls = []
+
+    def build(self, device, data):
+        calls.append(data.frame_id)
+        return "frame"
+
+    got = []
+    with patch.object(MapStream, "_build", build), patch.object(MapStream, "keepalive", False):
+        answers.append(None)
+        stop = async_subscribe(hass, "e", coordinator, 1, 0, got.append)
+        await hass.async_block_till_done()
+        assert calls == []
+        listeners[0]()
+        await hass.async_block_till_done()
+        assert calls == [1]
+        # Rien de changé : pas de nouveau rendu.
+        listeners[0]()
+        await hass.async_block_till_done()
+        assert calls == [1]
+        # Nouvelle image, mais la carte n'est plus lisible au moment du rendu.
+        map_data.frame_id = 2
+        answers.extend([map_data, None])
+        listeners[0]()
+        await hass.async_block_till_done()
+        assert calls == [1]
+        # Même carte ensuite : rendue (la signature a été oubliée).
+        listeners[0]()
+        await hass.async_block_till_done()
+        stop()
+    assert calls == [1, 2]
+    assert got == ["frame", "frame"]

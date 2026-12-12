@@ -51,7 +51,8 @@ if [ "${CHECK_SYNC:-0}" = "1" ]; then
   fi
 fi
 
-step "Python : tests"
-PYTHONPATH="${CHECK_PYTHONPATH:-}" "${CHECK_PYTHON:-python}" -m pytest tests -q -p no:cacheprovider ${CHECK_PYTEST_ARGS:-}
+step "Python : tests et couverture"
+# Couverture du code propre au projet ; échoue sous le plancher de .coveragerc.
+PYTHONPATH="${CHECK_PYTHONPATH:-}" "${CHECK_PYTHON:-python}" -m pytest tests -q -p no:cacheprovider --cov --cov-report=term ${CHECK_PYTEST_ARGS:-}
 
 printf '\nToutes les vérifications sont passées.\n'

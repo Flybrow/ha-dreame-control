@@ -37,6 +37,11 @@ from .map_stream import MapStream, Send, _Client, async_join_stream
 HIDDEN_BY_INTERFACE = ("robot", "path")
 
 
+def _monotonic() -> float:
+    """Horloge de l'espacement des rendus (remplaçable dans les tests sans toucher à celle de HA)."""
+    return time.monotonic()
+
+
 class NoMapCamera(Exception):
     """Pas de caméra de carte pour cet appareil (désactivée ou carte non prise en charge)."""
 
@@ -158,7 +163,7 @@ class NativeStream(MapStream):
             return
         status = self._device.status
         key = (map_data.map_id, status.robot_status, status.station_status)
-        wait = self._rendered_at + self._interval - time.monotonic()
+        wait = self._rendered_at + self._interval - _monotonic()
         if key == self._key and wait > 0 and not self._force:
             # Rendu récent : le prochain attend la fin du délai (mise à jour gardée pour lui).
             if self._timer is None:
@@ -205,7 +210,7 @@ class NativeStream(MapStream):
         super()._deliver(payload)
 
     def _build(self, device, map_data) -> str | None:
-        self._rendered_at = time.monotonic()
+        self._rendered_at = _monotonic()
         try:
             if self._renderer is None:
                 self._renderer = self._make_renderer()

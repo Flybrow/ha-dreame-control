@@ -267,9 +267,10 @@ si vous n'en avez plus l'usage.
   dernière version), et vérifie que
   le code amont généré correspond au script de synchro ; il tourne aussi chaque
   semaine sans nouveau commit.
-  Couverture des tests de l'interface : `npm run coverage` (dans `frontend/`)
-  l'affiche par fichier ; `scripts/check.sh` et le CI échouent sous le plancher
-  fixé dans `frontend/vitest.config.mjs` (lignes, branches, fonctions), à
+  Couverture des tests : `npm run coverage` (dans `frontend/`) affiche celle de
+  l'interface par fichier, `pytest --cov` celle du serveur (code propre au
+  projet, pas le code amont généré) ; `scripts/check.sh` et le CI échouent sous
+  les planchers fixés dans `frontend/vitest.config.mjs` et `.coveragerc`, à
   relever quand des tests sont ajoutés. Un test de contrat vérifie que
   chaque commande et action appelée par l'interface existe côté serveur, et un
   autre que les fichiers de workflow du CI sont valides.

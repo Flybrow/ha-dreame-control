@@ -126,3 +126,45 @@ async def test_removed_device_drops_loaded_settings_and_maps(hass, hass_storage)
     assert settings_api.get_settings(hass, entry.entry_id) is None
     assert entry.entry_id not in hass.data.get(local_map.DATA_LOCAL_MAPS, {})
     assert f"{DOMAIN}.settings.{entry.entry_id}" not in hass_storage
+
+
+# --- Mise en place unique et phrases Assist ---------------------------------------
+
+
+async def test_setup_control_runs_only_once(hass):
+    """Deuxième appareil chargé : commandes, panneau et action pas réinscrits (HA refuserait
+    une seconde inscription de la même commande WebSocket)."""
+    hass.data[control.DATA_CONTROL] = True
+    with patch.object(control, "async_setup_websocket") as setup_ws, patch.object(control, "async_setup_panel") as setup_panel:
+        await control.async_setup_control(hass)
+    setup_ws.assert_not_called()
+    setup_panel.assert_not_called()
+
+
+async def test_assist_failure_does_not_fail_the_entry(hass, caplog):
+    """Phrases Assist impossibles à préparer : journalisé, l'entrée reste utilisable et les
+    notifications sont quand même prêtes."""
+    entry = _entry(hass)
+    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = SimpleNamespace(
+        device=SimpleNamespace(mac="aa:bb"), async_add_listener=lambda _cb: lambda: None
+    )
+    with patch.object(control, "async_setup_assist", side_effect=RuntimeError("conversation absente")):
+        await control.async_setup_entry_control(hass, entry)
+    assert "phrases Assist non préparées" in caplog.text
+    assert "conversation absente" in caplog.text
+    assert control.DATA_ASSIST not in hass.data
+    assert entry.entry_id in hass.data[control.DATA_NOTIFIERS]
+    control.async_unload_entry_control(hass, entry)
+
+
+async def test_assist_registered_once_for_all_devices(hass):
+    """Phrases déjà inscrites (autre appareil) : pas de seconde inscription."""
+    entry = _entry(hass)
+    already = object()
+    hass.data[control.DATA_ASSIST] = already
+    with patch.object(control, "async_load_settings", side_effect=ValueError("illisible")), patch.object(
+        control, "async_setup_assist"
+    ) as setup_assist:
+        await control.async_setup_entry_control(hass, entry)
+    setup_assist.assert_not_called()
+    assert hass.data[control.DATA_ASSIST] is already

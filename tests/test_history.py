@@ -50,3 +50,8 @@ async def test_history_import_keeps_one_copy_of_a_repeated_version(hass):
     old = {"id": "abc123", "ts": 1_700_000_000, "map_id": 1, "reason": "edit", "data": {"walls": [], "zones": [], "no_mops": []}}
     assert await history.async_import([old, dict(old)]) == 1
     assert [s["id"] for s in await history.async_list()] == ["abc123"]
+
+
+def test_no_restrictions_without_map():
+    """Carte pas encore chargée : zones actuelles inconnues (None), pas une liste vide."""
+    assert current_restrictions(SimpleNamespace(status=SimpleNamespace(current_map=None))) is None

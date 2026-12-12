@@ -340,15 +340,11 @@ async def ws_room_settings(hass, connection, msg) -> None:
     connection.send_result(msg["id"])
 
 
-def _numbers(width: int, floats: tuple[int, ...] = (), nullable: tuple[int, ...] = ()):
+def _numbers(width: int, floats: tuple[int, ...] = ()):
     """Liste de lignes de `width` nombres (comme les schémas des actions amont)."""
 
     def item(index: int):
-        if index in floats:
-            return vol.Coerce(float)
-        if index in nullable:
-            return vol.Any(None, vol.Coerce(int))
-        return vol.Coerce(int)
+        return vol.Coerce(float) if index in floats else vol.Coerce(int)
 
     return vol.All(list, [vol.ExactSequence([item(i) for i in range(width)])])
 

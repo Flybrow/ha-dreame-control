@@ -328,3 +328,79 @@ async def test_dead_target_not_retried_on_every_update(hass, caplog):
         await hass.async_block_till_done()
     assert len(calls) == 2
     notifier.stop()
+
+
+# --- Réglages coupés, valeurs illisibles, entités changées --------------------------
+
+
+async def test_finished_notification_can_be_turned_off(hass):
+    notify = async_mock_service(hass, "notify", "mobile_app_phone")
+    notifier, _ = await _setup(hass)
+    notifier._settings.data["notify_finished"] = False
+    hass.bus.async_fire(EVENT_TASK, {"entity_id": "vacuum.robot", "completed": True, "cleaned_area": 42, "cleaning_time": 30})
+    await hass.async_block_till_done()
+    assert not notify
+    notifier.stop()
+
+
+async def test_finished_duration_read_from_sensor_added_later(hass):
+    """Durée absente de l'événement et pas de capteur : « ? » ; capteur ajouté ensuite (le
+    registre change) : sa valeur est lue."""
+    notify = async_mock_service(hass, "notify", "mobile_app_phone")
+    notifier, _ = await _setup(hass)
+    hass.bus.async_fire(EVENT_TASK, {"entity_id": "vacuum.robot", "completed": True, "cleaned_area": 10})
+    await hass.async_block_till_done()
+    assert notify[-1].data["message"] == "10 m² in ? min."
+    entry_id = notifier._entry_id
+    er.async_get(hass).async_get_or_create(
+        "sensor", DOMAIN, f"{MAC}_cleaning_time", config_entry=hass.config_entries.async_get_entry(entry_id), suggested_object_id="robot_time"
+    )
+    await hass.async_block_till_done()
+    hass.states.async_set("sensor.robot_time", "25")
+    hass.bus.async_fire(EVENT_TASK, {"entity_id": "vacuum.robot", "completed": True, "cleaned_area": 11})
+    await hass.async_block_till_done()
+    assert len(notify) == 2
+    assert notify[-1].data["message"] == "11 m² in 25 min."
+    notifier.stop()
+
+
+async def test_unreadable_consumable_value_is_ignored(hass):
+    notify = async_mock_service(hass, "notify", "mobile_app_phone")
+    todo = async_mock_service(hass, "todo", "add_item")
+    notifier, listeners = await _setup(hass)
+    hass.states.async_set("sensor.robot_filter", "illisible", {"friendly_name": "Filtre", "unit_of_measurement": "%"})
+    listeners[0]()
+    await hass.async_block_till_done()
+    assert not notify and not todo
+    assert "filter_left" not in notifier._settings.notified
+    notifier.stop()
+
+
+async def test_consumable_alerts_off_marks_without_sending(hass, hass_storage):
+    """Alertes et liste « À faire » coupées : rien n'est envoyé, le consommable est noté
+    (et enregistré) pour ne pas réessayer à chaque mise à jour."""
+    notify = async_mock_service(hass, "notify", "mobile_app_phone")
+    notifier, listeners = await _setup(hass)
+    notifier._settings.data.update({"notify_consumable": False, "todo_entity": None})
+    hass.states.async_set("sensor.robot_filter", "5", {"friendly_name": "Filtre", "unit_of_measurement": "%"})
+    listeners[0]()
+    await hass.async_block_till_done()
+    assert not notify
+    assert "filter_left" in notifier._settings.notified
+    assert "filter_left" in hass_storage[f"{DOMAIN}.settings.{notifier._entry_id}"]["data"]["notified"]
+    notifier.stop()
+
+
+async def test_action_ignored_without_vacuum_entity(hass):
+    """Bouton de notification d'un appareil sans entité aspirateur (retirée) : rien n'est lancé."""
+    from custom_components.dreame_control.control.notifier import ACTION_PREFIX, EVENT_ACTION
+
+    start = async_mock_service(hass, "vacuum", "start")
+    entry = MockConfigEntry(domain=DOMAIN, unique_id="aa:bb:cc:dd:ee:09")
+    entry.add_to_hass(hass)
+    notifier = Notifier(hass, entry.entry_id, Settings(hass, entry.entry_id))
+    notifier.start(SimpleNamespace(device=SimpleNamespace(mac="AA:BB:CC:DD:EE:09"), async_add_listener=lambda _cb: lambda: None))
+    hass.bus.async_fire(EVENT_ACTION, {"action": f"{ACTION_PREFIX}_RESUME_{entry.entry_id}"})
+    await hass.async_block_till_done()
+    assert not start
+    notifier.stop()

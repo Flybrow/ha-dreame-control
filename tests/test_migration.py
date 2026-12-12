@@ -293,3 +293,72 @@ async def test_nothing_pending_without_dreame_vacuum(hass, hass_ws_client):
     assert msg["error"]["code"] == "not_found"
     assert reg.async_get("sensor.robot_battery_2") is not None
     assert migration.DATA_RUNNING not in hass.data or new_entry.entry_id not in hass.data[migration.DATA_RUNNING]
+
+
+# --- Robot inconnu, valeurs des personnalisations ---------------------------------
+
+
+async def test_plan_and_run_for_unknown_device(hass, hass_ws_client):
+    """Robot non chargé : not_found pour le plan comme pour la bascule, rien supprimé, et la
+    bascule ne reste pas marquée « en cours »."""
+    old_entry, _new_entry = await _setup(hass)
+    migration.register(hass)
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": "dreame_control/migration/plan", "entry_id": "absent"})
+    msg = await client.receive_json()
+    assert msg["error"] == {"code": "not_found", "message": "Unknown device"}
+    await client.send_json({"id": 2, "type": "dreame_control/migration/run", "entry_id": "absent"})
+    msg = await client.receive_json()
+    assert msg["error"] == {"code": "not_found", "message": "Unknown device"}
+    assert hass.config_entries.async_get_entry(old_entry.entry_id) is not None
+    assert "absent" not in hass.data[migration.DATA_RUNNING]
+
+
+def test_changes_keep_only_set_values_in_registry_types():
+    """Valeurs vides ignorées ; étiquettes en ensemble, masquage et désactivation en énumérations."""
+    changes = migration._changes(
+        {
+            "name": "Batterie",
+            "icon": None,
+            "labels": ["cuisine", "robot"],
+            "hidden_by": "user",
+            "disabled_by": "user",
+            "categories": {},
+            "aliases": [],
+            "options": {"sensor": {"precision": 1}},
+            "enabled": False,
+        }
+    )
+    assert changes == {
+        "name": "Batterie",
+        "labels": {"cuisine", "robot"},
+        "hidden_by": er.RegistryEntryHider.USER,
+        "disabled_by": er.RegistryEntryDisabler.USER,
+    }
+
+
+async def test_customizations_skip_entities_already_gone(hass):
+    """Entité d'origine déjà absente du registre : rien à reprendre pour elle (pas d'erreur)."""
+    old_entry, new_entry = await _setup(hass)
+    plan = {"renames": [{"from": "sensor.robot_battery_2", "to": "sensor.disparue"}], "source_entry_id": old_entry.entry_id}
+    assert migration._customizations(hass, plan) == {"entities": {}, "device": None}
+
+
+async def test_device_labels_taken_over(hass, hass_ws_client):
+    """Étiquettes et pièce de l'appareil Dreame Vacuum reprises sur celui de Dreame Control."""
+    from homeassistant.helpers import device_registry as dr
+
+    old_entry, new_entry = await _setup(hass)
+    devices = dr.async_get(hass)
+    old_device = devices.async_get_or_create(config_entry_id=old_entry.entry_id, identifiers={("dreame_vacuum", MAC)})
+    devices.async_update_device(old_device.id, labels={"etage"}, name_by_user="Aspi")
+    new_device = devices.async_get_or_create(config_entry_id=new_entry.entry_id, identifiers={(DOMAIN, MAC)})
+    migration.register(hass)
+    client = await hass_ws_client(hass)
+    with patch.object(migration, "get_coordinator", return_value=_coordinator()):
+        await client.send_json({"id": 1, "type": "dreame_control/migration/run", "entry_id": new_entry.entry_id})
+        msg = await client.receive_json()
+    assert msg["success"], msg
+    updated = devices.async_get(new_device.id)
+    assert updated.labels == {"etage"}
+    assert updated.name_by_user == "Aspi"

@@ -353,3 +353,25 @@ async def test_reread_failure_writes_nothing(hass, hass_ws_client):
     msg = await _send(hass, hass_ws_client, device, {"type": "dreame_control/robot_schedule/save", "task": _task()})
     assert not msg["success"]
     device.set_property.assert_not_called()
+
+
+def test_empty_items_ignored_and_full_list_refused():
+    """Séparateurs en trop : ignorés. 99 programmations : plus de place, refus explicite."""
+    assert split_tasks("1-1-20:09-1111111-1-0-3-3-0;;") == [["1", "1", "20:09", "1111111", "1", "0", "3", "3", "0"]]
+    full = ";".join(f"{i}-1-20:09-1111111-1-0-3-3-0" for i in range(1, robot_schedules.MAX_ID + 1))
+    with pytest.raises(RobotError) as err:
+        with_task(full, _task())
+    assert err.value.code == "full"
+
+
+async def test_upstream_memory_that_does_not_follow_is_refused(hass, hass_ws_client):
+    """Mémoire amont restée sur la nouvelle valeur après qu'on lui a rendu la base : l'amont
+    n'enverrait rien ; refus explicite plutôt qu'un succès sans écriture."""
+    base = REAL.replace("1-1-20:09", "1-0-20:09")
+    # Dernière liste écrite (récente) : la n°1 désactivée ; mémoire amont : encore activée.
+    robot_schedules._remember(hass, "e1", base)
+    device = _device(raw=REAL)
+    msg = await _send(hass, hass_ws_client, device, {"type": "dreame_control/robot_schedule/toggle", "schedule_id": 1, "enabled": True})
+    assert msg["error"]["code"] == "refused", msg
+    # Seule la base a été rendue à l'amont ; la réactivation n'a jamais été prétendue faite.
+    device.set_property.assert_called_once_with(DreameVacuumProperty.SCHEDULE, base)

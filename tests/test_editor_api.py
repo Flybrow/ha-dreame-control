@@ -966,3 +966,117 @@ async def test_map_actions_refuse_unknown_map(hass, client, op, map_id, code):
         msg = await client.receive_json()
     assert msg["error"]["code"] == code, msg
     assert calls == []
+
+
+# --- Historique des zones, saisies invalides, cas limites ---------------------------
+
+
+async def test_history_list_and_unknown_snapshot(hass, client):
+    """Liste des versions de zones ; version inconnue : not_found ; robot inconnu : not_found."""
+    from custom_components.dreame_control.control.history import get_history
+
+    device, _ = _zones_device(True)
+    await get_history(hass, ENTRY).async_add(3, {"walls": [], "zones": [[1, 2, 3, 4]], "no_mops": []}, "edit")
+    with serving(editor_api, device):
+        await client.send_json({"id": 1, "type": "dreame_control/history/list", "entry_id": ENTRY})
+        msg = await client.receive_json()
+        assert [s["data"]["zones"] for s in msg["result"]] == [[[1, 2, 3, 4]]]
+        await client.send_json({"id": 2, "type": "dreame_control/history/restore", "entry_id": ENTRY, "snapshot_id": "0123abcd"})
+        msg = await client.receive_json()
+        assert msg["error"] == {"code": "not_found", "message": "Unknown snapshot"}
+    await client.send_json({"id": 3, "type": "dreame_control/history/list", "entry_id": "absent"})
+    msg = await client.receive_json()
+    assert msg["error"] == {"code": "not_found", "message": "Unknown device"}
+
+
+def _floor_switch_on_lock(device):
+    """map_change qui change d'étage juste après la prise du verrou (sélection dans l'appli)."""
+    import contextlib
+
+    real = editor_api.map_change
+
+    @contextlib.asynccontextmanager
+    async def switching(hass_, entry_id, dev):
+        async with real(hass_, entry_id, dev):
+            dev.status.current_map = SimpleNamespace(map_id=21, saved_map_id=5, virtual_walls=[], no_go_areas=[], no_mopping_areas=[])
+            yield
+
+    return patch.object(editor_api, "map_change", switching)
+
+
+async def test_history_restore_floor_changed_before_the_lock(hass, client):
+    """Étage changé entre la vérification et la prise du verrou : refus « other_floor »
+    (comme un étage différent dès le départ), rien n'est envoyé. Robot hors ligne : son
+    propre code, pas « other_floor »."""
+    from custom_components.dreame_control.control.history import get_history
+
+    data = {"walls": [], "zones": [[1, 2, 3, 4]], "no_mops": []}
+    await get_history(hass, ENTRY).async_import([{"id": "abc", "ts": 1, "map_id": 3, "floor_key": True, "reason": "edit", "data": data}])
+    device, sent = _zones_device(True)
+    with serving(editor_api, device), _floor_switch_on_lock(device):
+        await client.send_json({"id": 1, "type": "dreame_control/history/restore", "entry_id": ENTRY, "snapshot_id": "abc"})
+        msg = await client.receive_json()
+    assert msg["error"]["code"] == "other_floor", msg
+    assert sent == []
+    device, sent = _zones_device(True)
+    device.device_connected = False
+    with serving(editor_api, device):
+        await client.send_json({"id": 2, "type": "dreame_control/history/restore", "entry_id": ENTRY, "snapshot_id": "abc"})
+        msg = await client.receive_json()
+    assert msg["error"]["code"] == "offline", msg
+    assert sent == []
+
+
+async def test_zones_never_written_without_a_snapshot(hass, client):
+    """Zones actuelles illisibles sous le verrou : refus map_unavailable, aucune écriture
+    (une modification sans version de retour serait irréversible)."""
+    device, sent = _zones_device(True)
+    with serving(editor_api, device), patch.object(editor_api, "current_restrictions", return_value=None):
+        await client.send_json(
+            {"id": 1, "type": "dreame_control/restrictions/save", "entry_id": ENTRY, "map_id": 3, "walls": [], "zones": [[1, 2, 3, 4]], "no_mops": []}
+        )
+        msg = await client.receive_json()
+    assert msg["error"]["code"] == "map_unavailable", msg
+    assert sent == []
+
+
+@pytest.mark.parametrize(
+    ("payload", "missing"),
+    [
+        ({"op": "merge", "segments": [1]}, "segments (2 rooms)"),
+        ({"op": "merge"}, "segments"),
+        ({"op": "split", "segment": 1}, "line"),
+        ({"op": "rename", "segment": 1}, "name"),
+    ],
+)
+async def test_rooms_edit_incomplete_request_refused(hass, client, payload, missing):
+    """Demande incomplète : invalid_format avec ce qui manque, rien n'est envoyé au robot."""
+    device, calls = _device()
+    with serving(editor_api, device):
+        await client.send_json({"id": 1, "type": "dreame_control/rooms/edit", "entry_id": ENTRY, **payload})
+        msg = await client.receive_json()
+    assert msg["error"]["code"] == "invalid_format"
+    assert msg["error"]["message"] == f"Missing or invalid: {missing}"
+    assert calls == []
+
+
+async def test_map_objects_save_with_nothing_to_apply(hass, client):
+    """Rien à enregistrer : réponse immédiate, aucune sauvegarde ni écriture."""
+    device, calls = _device(backup_map=True)
+    with serving(editor_api, device):
+        await client.send_json({"id": 1, "type": "dreame_control/map_objects/save", "entry_id": ENTRY, "map_id": 3})
+        msg = await client.receive_json()
+    assert msg["result"] == {"applied": []}
+    assert calls == []
+
+
+def test_numbers_schema_coerces_and_checks_width():
+    """Nombres convertis (décimaux aux rangs demandés), largeur exacte, pas de valeur vide."""
+    import voluptuous as vol
+
+    schema = editor_api._numbers(3, floats=(1,))
+    assert schema([[1, "2.5", "3"], ["4", 5, 6]]) == [[1, 2.5, 3], [4, 5.0, 6]]
+    with pytest.raises(vol.Invalid):
+        schema([[None, 1, 2]])
+    with pytest.raises(vol.Invalid):
+        schema([[1, 2]])

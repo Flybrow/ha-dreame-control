@@ -395,3 +395,14 @@ async def test_lock_forgotten_after_unload(hass):
         robot_ops.forget_edit_lock(hass, "e")
         async with map_change(hass, "e", device):
             pass
+
+
+async def test_backup_without_map_id_targets_the_selected_floor(fast_sleep):
+    """Sans identifiant de carte : sauvegarde de l'étage sélectionné (et preuve cherchée sur lui)."""
+    device = _Device([(SUCCESS, "backup")])
+    sent = []
+    real = device.backup_map
+    device.backup_map = lambda map_id: sent.append(map_id) or real(map_id)
+    fast_sleep.append(device)
+    assert await backup_map(_HASS, device, None) == "version"
+    assert sent == [1]

@@ -282,3 +282,37 @@ async def test_unreadable_storage_leaves_no_listener(hass):
         await local_map_api.ws_subscribe.__wrapped__(hass, connection, {"id": 8, "type": "dreame_control/local_map/subscribe", "entry_id": entry_id})
     assert connection.subscriptions == {}
     assert not hass.data.get("dispatcher", {}).get(local_map_api.SIGNAL_UPDATED.format(entry_id))
+
+
+# --- Appareil inconnu, suppression d'image ratée --------------------------------------
+
+
+async def test_unknown_device_refused_for_reading_and_zones(hass, hass_ws_client):
+    """Appareil inconnu (ou d'une autre intégration) : not_found, rien d'inscrit ni d'enregistré."""
+    await setup(hass)
+    other = MockConfigEntry(domain="autre", data={})
+    other.add_to_hass(hass)
+    client = await hass_ws_client(hass)
+    for msg_id, entry_id in ((1, "absent"), (2, other.entry_id)):
+        await client.send_json({"id": msg_id, "type": "dreame_control/local_map/subscribe", "entry_id": entry_id})
+        msg = await client.receive_json()
+        assert msg["error"] == {"code": "not_found", "message": "Unknown device"}
+    await client.send_json({"id": 3, **zones("absent", [SOFA])})
+    msg = await client.receive_json()
+    assert msg["error"] == {"code": "not_found", "message": "Unknown device"}
+    assert "absent" not in hass.data.get(local_map_api.DATA_LOCAL_MAPS, {})
+
+
+async def test_failed_image_deletion_does_not_block(hass, caplog):
+    """Image de fond impossible à supprimer : avertissement, l'image est quand même retirée de l'étage."""
+    entry_id, images = await setup(hass, IMG_A)
+
+    async def broken(_image_id):
+        raise OSError("disque plein")
+
+    images.async_delete_item = broken
+    local = local_map_api.get_local_map(hass, entry_id)
+    await local.async_set_background(1, background())
+    await local.async_set_background(1, None)
+    assert await local.async_floors() == {}
+    assert f"image de fond {IMG_A} non supprimée : disque plein" in caplog.text

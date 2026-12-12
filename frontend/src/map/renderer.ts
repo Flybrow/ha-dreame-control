@@ -8,7 +8,6 @@ const colorForType = (
   type: number,
   model: MapModel,
   palette: Palette,
-  selected: ReadonlySet<number>,
   roomColors: Map<number, number>,
 ): string | null => {
   // Carte Wi-Fi : 10 non couvert → 14 excellent ; le code 2 y désigne les murs.
@@ -17,8 +16,8 @@ const colorForType = (
     return wifi[type] ?? null;
   }
   switch (pixelKind(type)) {
+    // Pièces sélectionnées : calque à part (renderSelection).
     case "room": {
-      if (selected.has(type)) return palette.selected;
       const index = roomColors.get(type) ?? type;
       return palette.rooms[index % palette.rooms.length];
     }
@@ -176,8 +175,6 @@ const drawSmoothWith = (
   target.drawImage(big, x0 * s, y0 * s);
 };
 
-const NO_SELECTION: ReadonlySet<number> = new Set();
-
 /**
  * Marge (px) autour de la carte en vue 3D : le relief des murs dépasse vers le
  * haut et l'épaisseur du plancher vers le bas ; sans elle, ils seraient coupés.
@@ -279,14 +276,12 @@ export const renderMap = (canvas: HTMLCanvasElement, model: MapModel, palette: P
 const drawMap = (canvas: HTMLCanvasElement, model: MapModel, palette: Palette, relief: number): void => {
   const ctx = prepare(canvas, model, relief);
   if (!ctx) throw new CanvasUnavailable();
-  const selected = NO_SELECTION;
-
   const roomColors = new Map(model.rooms.map((r) => [r.id, r.colorIndex]));
   // Regroupement par couleur : une passe de lissage par couleur.
   const floors = new Map<string, number[][]>();
   for (const type of layerPasses(model).floors) {
     const runs = model.layers.get(type)!;
-    const color = colorForType(type, model, palette, selected, roomColors);
+    const color = colorForType(type, model, palette, roomColors);
     if (!color) continue;
     if (!floors.has(color)) floors.set(color, []);
     floors.get(color)!.push(runs);

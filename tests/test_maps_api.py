@@ -375,3 +375,124 @@ async def test_delete_succeeds_even_if_local_cleanup_fails(hass, hass_ws_client,
     assert msg["success"], msg
     assert deleted == [3]
     assert "stockage illisible" in caplog.text
+
+
+# --- Liste des cartes, carte Wi-Fi, échecs de la restauration -----------------------
+
+
+async def test_maps_list_over_websocket(hass, hass_ws_client):
+    """Liste des cartes (triées par numéro), version, type et fichier de chaque version ;
+    robot inconnu : not_found."""
+    from datetime import datetime
+
+    from custom_components.dreame_control.dreame.types import RecoveryMapType
+
+    date = datetime.fromtimestamp(1_765_000_000)
+    ground = SimpleNamespace(
+        map_id=3,
+        map_index=2,
+        custom_name="Rez-de-chaussée",
+        recovery_map_list=[
+            SimpleNamespace(date=date, map_type=RecoveryMapType.EDITED, object_name="v1"),
+            SimpleNamespace(date=None, map_type=None, object_name="v2"),
+        ],
+    )
+    upstairs = SimpleNamespace(map_id=5, map_index=1, custom_name=None, recovery_map_list=None)
+    device = SimpleNamespace(
+        status=SimpleNamespace(
+            selected_map=SimpleNamespace(map_id=3),
+            map_data_list={3: ground, 5: upstairs},
+            multi_map=1,
+            map_recovery_status=None,
+            started=True,
+        )
+    )
+    maps_api.register(hass)
+    client = await hass_ws_client(hass)
+    with serving(maps_api, device):
+        await client.send_json({"id": 1, "type": "dreame_control/maps/list", "entry_id": "e"})
+        msg = await client.receive_json()
+    assert msg["result"] == {
+        "maps": [
+            {"map_id": 5, "map_index": 1, "custom_name": None, "selected": False, "recovery": []},
+            {
+                "map_id": 3,
+                "map_index": 2,
+                "custom_name": "Rez-de-chaussée",
+                "selected": True,
+                "recovery": [
+                    {"index": 1, "ts": 1_765_000_000.0, "type": "edited", "name": "v1"},
+                    {"index": 2, "ts": None, "type": "unknown", "name": "v2"},
+                ],
+            },
+        ],
+        "multi_map": True,
+        "can_recover": False,
+        "running": True,
+    }
+    await client.send_json({"id": 2, "type": "dreame_control/maps/list", "entry_id": "absent"})
+    msg = await client.receive_json()
+    assert msg["error"] == {"code": "not_found", "message": "Unknown device"}
+
+
+async def test_wifi_map_over_websocket(hass, hass_ws_client):
+    """Carte Wi-Fi de l'étage sélectionné, au format compact ; sans mesure : not_found."""
+    wifi = SimpleNamespace(index=7)
+    device = SimpleNamespace(status=SimpleNamespace(selected_map=SimpleNamespace(wifi_map_data=wifi)), get_map_for_render=lambda m: m)
+    maps_api.register(hass)
+    client = await hass_ws_client(hass)
+    with serving(maps_api, device), patch.object(maps_api, "build_payload", _fake_payload):
+        await client.send_json({"id": 1, "type": "dreame_control/map/wifi", "entry_id": "e"})
+        msg = await client.receive_json()
+        assert msg["success"], msg
+        assert msg["result"] == {"map": {"version": 7}, "names": {"1": "Séjour"}}
+        device.status.selected_map.wifi_map_data = None
+        await client.send_json({"id": 2, "type": "dreame_control/map/wifi", "entry_id": "e"})
+        msg = await client.receive_json()
+        assert msg["error"] == {"code": "not_found", "message": "No Wi-Fi map"}
+        device.status.selected_map = None
+        await client.send_json({"id": 3, "type": "dreame_control/map/wifi", "entry_id": "e"})
+        msg = await client.receive_json()
+    assert msg["error"]["code"] == "not_found"
+
+
+async def test_restore_unknown_version_number_refused_before_backup(hass):
+    """Numéro au-delà de la liste (sans nom de fichier) : refus not_found, ni sauvegarde ni
+    restauration envoyées."""
+    device, _, restored = _device(["a", "b"])
+    backups = []
+
+    async def backup(_hass, _device, map_id):
+        backups.append(map_id)
+
+    with patch.object(maps_api, "backup_map", backup), pytest.raises(RobotError) as err:
+        await maps_api._restore(hass, device, {"index": 5, "map_id": 3, "skip_backup": False})
+    assert err.value.code == "not_found"
+    assert not backups and not restored
+
+
+async def test_failed_reselect_keeps_the_original_error(hass, caplog):
+    """Restauration refusée sur un autre étage, puis retour à l'étage d'avant impossible :
+    l'erreur d'origine est rendue, l'échec du retour journalisé."""
+    device, _, _ = _device(["a", "b"], backup=False)
+    device.status.selected_map = SimpleNamespace(map_id=5)
+    selected = []
+
+    def select(map_id):
+        selected.append(map_id)
+        if len(selected) > 1:
+            raise RuntimeError("robot injoignable")
+        device.status.selected_map = SimpleNamespace(map_id=map_id)
+        return {"code": 0}
+
+    def refuse(index, map_id):
+        device.set_selected_map(map_id)
+        return {"code": -3}
+
+    device.set_selected_map = select
+    device.restore_map = refuse
+    with pytest.raises(RobotError) as err:
+        await maps_api._restore(hass, device, {"index": 1, "map_id": 3, "skip_backup": False})
+    assert err.value.code == "refused"
+    assert selected == [3, 5]
+    assert "retour à l'étage 5 impossible : robot injoignable" in caplog.text
