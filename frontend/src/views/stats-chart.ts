@@ -99,7 +99,7 @@ export class DcStatsChart extends DcElement {
       .then((res) => {
         // Réponse d'un ancien choix (métrique ou période changée entre-temps) : ignorée.
         if (this._key !== key) return;
-        const data = (res[id] ?? []).map((p) => ({ start: new Date(p.start).getTime(), change: Math.max(0, p.change ?? 0) }));
+        const data = (res?.[id] ?? []).map((p) => ({ start: new Date(p.start).getTime(), change: Math.max(0, p.change ?? 0) }));
         this._points = this._buckets(data);
       })
       .catch((err) => {

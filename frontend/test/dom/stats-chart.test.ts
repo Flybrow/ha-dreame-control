@@ -50,4 +50,10 @@ describe("graphique d'activité", () => {
     expect(asked).toBe(1);
     expect(el.shadowRoot!.textContent).toContain("Pas encore de statistiques");
   });
+
+  it("réponse vide de l'enregistreur (aucune statistique) : « pas encore », pas une erreur", async () => {
+    const el = await mount(async () => null);
+    expect(el.shadowRoot!.querySelector(`[role="alert"]`)).toBeNull();
+    expect(el.shadowRoot!.textContent).toContain("Pas encore de statistiques");
+  });
 });
