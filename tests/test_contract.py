@@ -173,5 +173,5 @@ def test_schedule_settings_are_integration_entities():
 
 def test_room_settings_are_integration_selects():
     _, rooms = select_keys()
-    missing = set(_ui_list("views/editor-section.ts", "ROOM_SELECTS")) - rooms
+    missing = set(_ui_list("views/editor-rooms.ts", "ROOM_SELECTS")) - rooms
     assert not missing, f"réglages de pièce inconnus de l'intégration : {sorted(missing)}"
