@@ -78,4 +78,18 @@ describe("pièces masquées (DOM)", () => {
     const { el } = await setup(false);
     expect(el.shadowRoot!.textContent).not.toContain("Pièces masquées");
   });
+
+  it("autre étage pendant l'attente : la liste envoyée part de la carte du nouvel étage, pas de l'ancien", async () => {
+    const { el, sent } = await setup();
+    button(el, "Afficher Séjour")!.click();
+    await settle(el);
+    // Étage 4 sélectionné et affiché avant que la carte de l'étage 3 reflète l'envoi.
+    el.hass = { ...el.hass!, states: { "vacuum.robot": { entity_id: "vacuum.robot", state: "docked", attributes: { selected_map_id: 4 } } } } as unknown as HomeAssistant;
+    el.model = { floorId: 4, rooms: [room(1, "Chambre"), room(2, "Salle de bain", true)], noGo: [], noMop: [], walls: [], furnitures: [] } as unknown as MapModel;
+    await settle(el);
+    expect(button(el, "Afficher Salle de bain")).toBeDefined();
+    button(el, "Afficher Salle de bain")!.click();
+    await settle(el);
+    expect(sent[sent.length - 1]).toEqual({ type: "dreame_control/rooms/settings", entry_id: "e1", setting: "hidden_segments", segments: [], map_id: 4 });
+  });
 });

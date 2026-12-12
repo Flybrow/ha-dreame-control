@@ -163,7 +163,8 @@ export class RoomsTool implements ReactiveController {
 
   /** Autre étage affiché : rien de ce qui portait sur l'ancien ne doit s'appliquer à celui-ci. */
   floorChanged(): void {
-    this._set({ ...initial(), name: this._s.name });
+    // Tout explicitement (initial() n'a pas les clés facultatives : _set les garderait).
+    this._set({ ...initial(), name: this._s.name, splitLine: undefined, orderPending: undefined, roomPending: undefined });
   }
 
   /** Nouvelle carte : l'ordre envoyé y apparaît, il n'est plus affiché d'avance. */

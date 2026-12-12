@@ -101,6 +101,22 @@ describe("ordre de nettoyage (DOM)", () => {
     expect(el.shadowRoot!.textContent).toContain("1. Chambre → 2. Cuisine → 3. Séjour");
   });
 
+  it("ordre envoyé puis autre étage affiché : ses rangs ne sont pas montrés sur le nouvel étage", async () => {
+    const { el, sent } = await setup();
+    button(el, "Définir l'ordre")!.click();
+    await el.updateComplete;
+    el.onMapTap({ room: 5, mm: [0, 0] } as never);
+    await el.updateComplete;
+    button(el, "Enregistrer")!.click();
+    await settle(el);
+    expect(sent).toHaveLength(1);
+    // Ordre envoyé, affiché en attendant que la carte le reflète.
+    expect(el.mapState().order).toBeDefined();
+    el.model = { ...el.model!, floorId: 4, rooms: [room(1, "Bureau", 0), room(5, "Entrée", 0)] } as unknown as MapModel;
+    await el.updateComplete;
+    expect(el.mapState().order).toBeUndefined();
+  });
+
   it("une touche de plus sur une pièce choisie la retire ; Annuler ne envoie rien", async () => {
     const { el, sent } = await setup();
     button(el, "Définir l'ordre")!.click();
