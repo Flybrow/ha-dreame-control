@@ -182,6 +182,11 @@ export const isDisplayedFloorSelected = (floorId: number | undefined, vacuum?: H
   return Number(selected) === floorId;
 };
 
+/** Choix d'une liste de HA. Refus : Home Assistant l'affiche déjà, pas de rejet non géré en plus. */
+export const selectOption = (hass: HomeAssistant, entityId: string, option: string): void => {
+  hass.callService("select", "select_option", { entity_id: entityId, option }).catch(() => undefined);
+};
+
 export const callVacuum = (hass: HomeAssistant, service: string, entityId: string) =>
   hass.callService("vacuum", service, { entity_id: entityId });
 

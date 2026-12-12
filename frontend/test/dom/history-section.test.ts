@@ -272,4 +272,35 @@ describe("pièces bloquées d'un nettoyage passé", () => {
     // Le second, ouvert mais pas encore chargé : noms de la carte affichée.
     expect(text(el, ".warn-text").join(" ")).toContain("Séjour");
   });
+
+  it("carte d'un nettoyage illisible après un autre ouvert : plus la carte du précédent (aucune ligne ne la désigne)", async () => {
+    vi.useFakeTimers({ now: NOW * 1000, toFake: ["Date"] });
+    const raw = { size: [0, 0, 0, 0, 100, 100, 50, 0, [0, 0, 0, 0], null], data: { "1": [0, 0, 100] }, map_id: 4, segments: [] };
+    const local = {
+      ...hass,
+      states: { "sensor.robot_cleaning_history": { entity_id: "sensor.robot_cleaning_history", state: "", attributes: { a: item(NOW, "40 min", "39 m²", false), b: item(NOW - H, "40 min", "39 m²", false) } } },
+      callWS: async (msg: Record<string, unknown>) => {
+        if (msg.type !== "dreame_control/map/history") return null;
+        if (msg.index === 2) throw { code: "not_found", message: "carte disparue" };
+        return { map: raw, names: {} };
+      },
+    } as unknown as HomeAssistant;
+    const el = document.createElement("dc-history-section") as DcHistorySection;
+    Object.assign(el, { hass: local, device });
+    document.body.append(el);
+    await el.updateComplete;
+    const rows = () => [...el.shadowRoot!.querySelectorAll<HTMLElement>(".item.clickable")];
+    rows()[0].click();
+    await vi.waitFor(async () => {
+      await el.updateComplete;
+      expect(el.mapState().override).toBeDefined();
+    });
+    rows()[1].click();
+    await vi.waitFor(async () => {
+      await el.updateComplete;
+      expect(el.shadowRoot!.textContent).toContain("carte disparue");
+    });
+    expect(el.shadowRoot!.querySelector(".item.clickable.active")).toBeNull();
+    expect(el.mapState().override).toBeUndefined();
+  });
 });

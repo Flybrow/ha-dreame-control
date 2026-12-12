@@ -2,7 +2,7 @@
 
 import { html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
-import { callDreame, callVacuum, errorText, isAdmin } from "../api";
+import { callDreame, callVacuum, errorText, isAdmin, selectOption } from "../api";
 import { icon, mdiDelete, mdiPencil, mdiBroom, mdiBullseye, mdiFan, mdiGamepad, mdiMapMarker, mdiHomeImportOutline, mdiPause, mdiPlay, mdiPlus, mdiRepeat, mdiStop } from "../icons";
 import type { MapTapDetail } from "../map/map-view";
 import { normalized, pointAt, rectAround, type Shape } from "../map/shapes";
@@ -244,7 +244,7 @@ export class DcCleanSection extends SectionBase {
         entityLabel(sel, this.device?.name),
         options.map((o) => ({ value: o, label: this.format(sel, o) })),
         sel.state,
-        (option) => this.hass?.callService("select", "select_option", { entity_id: sel.entity_id, option }),
+        (option) => this.hass && selectOption(this.hass, sel.entity_id, option),
       );
     });
   }
@@ -258,7 +258,7 @@ export class DcCleanSection extends SectionBase {
       this.t("suction"),
       options.map((o) => ({ value: o, label: this.format(sel, o) })),
       sel.state,
-      (option) => this.hass?.callService("select", "select_option", { entity_id: sel.entity_id, option }),
+      (option) => this.hass && selectOption(this.hass, sel.entity_id, option),
     );
   }
 

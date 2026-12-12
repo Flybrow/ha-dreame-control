@@ -50,6 +50,8 @@ export interface RoomsDeps {
   /** Étage sur lequel portent la sélection et les formes affichées. */
   mapId(): number | undefined;
   floorSelected(): boolean;
+  /** Étage affiché = étage sélectionné sur le robot (sans message). */
+  onSelectedFloor(): boolean;
   settingCall(setting: RoomSetting): Promise<boolean>;
   cap(name: string): boolean;
   control(platform: string, key: string, label?: string): TemplateResult | typeof nothing;
@@ -360,7 +362,13 @@ export class RoomsTool implements ReactiveController {
             <button class="btn" @click=${() => this._startAction(undefined)}>${this._deps.t("cancel")}</button>
           </div>`
         : nothing}
-      ${ids.length === 1 && !action ? this._renderRoomSettings(ids[0]) : nothing}
+      ${ids.length === 1 && !action
+        ? // Réglages par pièce : entités room_N du robot, qui suivent l'étage SÉLECTIONNÉ sur le
+          // robot ; sur un autre étage, elles viseraient la pièce de même numéro de celui-ci.
+          this._deps.onSelectedFloor()
+          ? this._renderRoomSettings(ids[0])
+          : html`<div class="hint">${this._deps.t("floor_not_selected")}</div>`
+        : nothing}
       ${!action ? this._renderHiddenRooms() : nothing}
       ${!ids.length ? this._renderRoomOptions() : nothing}
       <div class="hint">${this._deps.t("rooms_safety")}</div>

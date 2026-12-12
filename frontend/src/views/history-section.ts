@@ -314,6 +314,9 @@ export class DcHistorySection extends SectionBase {
       if (this._selected !== entry.timestamp) return;
       this._error = this.t("error_prefix", { error: errorText(err, this.hass) });
       this._selected = undefined;
+      // Carte d'un nettoyage ouvert avant : plus aucune ligne ne la désigne, elle n'est plus montrée.
+      this._override = undefined;
+      this._overrideFor = undefined;
     } finally {
       if (this._selected === entry.timestamp || this._selected === undefined) this._loading = false;
     }

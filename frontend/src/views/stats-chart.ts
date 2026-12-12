@@ -2,7 +2,7 @@
 
 import { LitElement, css, html, nothing, svg } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { isAdmin, type DeviceInfo } from "../api";
+import { errorText, isAdmin, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import { legacyStatIds } from "./stats-rules";
@@ -44,6 +44,8 @@ export class DcStatsChart extends LitElement {
   @state() private _metric: Metric = "total_cleaned_area";
   @state() private _period: Period = "week";
   @state() private _points?: Point[];
+  /** Lecture des statistiques refusée (enregistreur indisponible…) : dit, pas un graphique vide. */
+  @state() private _failed?: string;
   private _key = "";
   /** Identifiants Dreame Vacuum (historique plus long) tant que la bascule n'est pas faite. */
   @state() private _legacy?: Record<string, string>;
@@ -75,13 +77,16 @@ export class DcStatsChart extends LitElement {
   protected willUpdate(): void {
     if (this._legacy === undefined) {
       this._loadLegacy();
-      return;
+      // Non-administrateur : rien à attendre (posé tout de suite), on continue. Sinon : la
+      // réponse du plan relancera le rendu.
+      if (this._legacy === undefined) return;
     }
     const id = this._statId();
     const key = `${id}:${this._period}`;
     if (!this.hass || !id || key === this._key) return;
     this._key = key;
     this._points = undefined;
+    this._failed = undefined;
     const start = new Date();
     if (this._period === "week") start.setDate(start.getDate() - 7 * 12);
     else start.setMonth(start.getMonth() - 12);
@@ -101,7 +106,11 @@ export class DcStatsChart extends LitElement {
         const data = (res[id] ?? []).map((p) => ({ start: new Date(p.start).getTime(), change: Math.max(0, p.change ?? 0) }));
         this._points = this._buckets(data);
       })
-      .catch(() => this._key === key && (this._points = []));
+      .catch((err) => {
+        if (this._key !== key) return;
+        this._points = [];
+        this._failed = errorText(err, this.hass);
+      });
   }
 
   /** 12 périodes consécutives jusqu'à aujourd'hui, vides s'il n'y a pas de données. */
@@ -174,7 +183,9 @@ export class DcStatsChart extends LitElement {
           </button>
         </div>
       </div>
-      ${points === undefined
+      ${this._failed
+        ? html`<div class="hint" role="alert">${this._t("error_prefix", { error: this._failed })}</div>`
+        : points === undefined
         ? html`<div class="hint">…</div>`
         : points.some((p) => p.change > 0)
           ? this._chart(points)

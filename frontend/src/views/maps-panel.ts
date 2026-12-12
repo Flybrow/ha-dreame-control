@@ -38,7 +38,10 @@ export class DcMapsPanel extends LitElement {
   @state() private _preview?: { mapId: number; index: number };
   @state() private _renaming?: number;
   @state() private _name = "";
+  /** Action en cours (utiliser, renommer, supprimer, restaurer, cartographier). */
   @state() private _busy = false;
+  /** Aperçu en cours de chargement : distinct d'une action, qu'il ne doit pas débloquer en finissant. */
+  @state() private _previewing = false;
   @state() private _message?: Message;
   /** Numéro du dernier aperçu demandé : seule sa fin libère les boutons. */
   private _previewSeq = 0;
@@ -64,6 +67,11 @@ export class DcMapsPanel extends LitElement {
     } catch (err) {
       this._message = { text: this._t("error_prefix", { error: errorText(err, this.hass) }), error: true };
     }
+  }
+
+  private _retry(): void {
+    this._message = undefined;
+    void this._reload();
   }
 
   private _vacuum() {
@@ -104,7 +112,7 @@ export class DcMapsPanel extends LitElement {
     }
     this._preview = { mapId: map.map_id, index: rec.index };
     const seq = ++this._previewSeq;
-    this._busy = true;
+    this._previewing = true;
     this._message = undefined;
     try {
       const ev = await fetchRecoveryMap(this.hass!, this.device!.entry_id, map.map_id, rec.index, rec.name);
@@ -125,7 +133,7 @@ export class DcMapsPanel extends LitElement {
       if ((err as { code?: string }).code === "recovery_changed") await this._reload();
     } finally {
       // Aperçu périmé : le suivant charge encore, « Restaurer » reste grisé jusqu'à sa fin.
-      if (seq === this._previewSeq) this._busy = false;
+      if (seq === this._previewSeq) this._previewing = false;
     }
   }
 
@@ -136,7 +144,7 @@ export class DcMapsPanel extends LitElement {
     }
     this._preview = { mapId: -1, index: -1 };
     const seq = ++this._previewSeq;
-    this._busy = true;
+    this._previewing = true;
     try {
       const ev = await this.hass!.callWS<{ map: RawMap; names: Record<string, string> }>({ type: "dreame_control/map/wifi", entry_id: this.device!.entry_id });
       if (this._preview?.index !== -1) return;
@@ -147,7 +155,7 @@ export class DcMapsPanel extends LitElement {
       this._preview = undefined;
       this._message = { text: this._t("error_prefix", { error: errorText(err, this.hass) }), error: true };
     } finally {
-      if (seq === this._previewSeq) this._busy = false;
+      if (seq === this._previewSeq) this._previewing = false;
     }
   }
 
@@ -157,7 +165,7 @@ export class DcMapsPanel extends LitElement {
    */
   private async _deleteMap(map: RobotMap, name: string): Promise<void> {
     // Bouton bloqué pendant la lecture : deux clics rapides ne demandent pas deux fois.
-    if (this._busy) return;
+    if (this._blocked) return;
     this._busy = true;
     let count = 0;
     try {
@@ -222,6 +230,11 @@ export class DcMapsPanel extends LitElement {
     }
   }
 
+  /** Actions bloquées : une autre action en cours, ou un aperçu qui charge (« Restaurer »…). */
+  private get _blocked(): boolean {
+    return this._busy || this._previewing;
+  }
+
   private _renderMap(map: RobotMap, info: MapsInfo) {
     const name = this._mapName(map);
     const running = this._running(info);
@@ -240,15 +253,15 @@ export class DcMapsPanel extends LitElement {
           ${map.selected ? html`<div class="sub">${this._t("map_active")}</div>` : nothing}
         </div>
         ${this._renaming === map.map_id
-          ? html`<button class="btn primary" ?disabled=${this._busy || !this._name.trim()} @click=${() => this._do({ op: "rename", map_id: map.map_id, name: this._name.trim() })}>${this._t("apply")}</button>
+          ? html`<button class="btn primary" ?disabled=${this._blocked || !this._name.trim()} @click=${() => this._do({ op: "rename", map_id: map.map_id, name: this._name.trim() })}>${this._t("apply")}</button>
               <button class="btn" @click=${() => (this._renaming = undefined)}>${this._t("cancel")}</button>`
           : html`
               ${info.multi_map && !map.selected
-                ? html`<button class="btn" ?disabled=${this._busy} @click=${() => this._do({ op: "select", map_id: map.map_id })}>${this._t("use_map")}</button>`
+                ? html`<button class="btn" ?disabled=${this._blocked} @click=${() => this._do({ op: "select", map_id: map.map_id })}>${this._t("use_map")}</button>`
                 : nothing}
               <button class="btn" @click=${() => ((this._renaming = map.map_id), (this._name = name))}>${this._t("rename")}</button>
               ${info.maps.length > 1
-                ? html`<button class="btn danger" ?disabled=${this._busy} @click=${() => this._deleteMap(map, name)}>${this._t("delete")}</button>`
+                ? html`<button class="btn danger" ?disabled=${this._blocked} @click=${() => this._deleteMap(map, name)}>${this._t("delete")}</button>`
                 : nothing}
             `}
       </div>
@@ -266,7 +279,7 @@ export class DcMapsPanel extends LitElement {
                   ${active
                     ? html`<button
                         class="btn primary"
-                        ?disabled=${this._busy || running}
+                        ?disabled=${this._blocked || running}
                         @click=${(e: Event) => {
                           e.stopPropagation();
                           this._do(
@@ -288,24 +301,29 @@ export class DcMapsPanel extends LitElement {
 
   render() {
     const info = this._info;
-    if (!info) return html`<div class="hint center">…</div>`;
+    // Liste illisible (robot injoignable…) : l'erreur et de quoi réessayer, pas « … » sans fin.
+    if (!info)
+      return this._message?.error
+        ? html`${renderMessage(this._message)}
+            <button class="btn" @click=${() => this._retry()}>${this._t("reload")}</button>`
+        : html`<div class="hint center">…</div>`;
     const running = this._running(info);
     return html`
       <div class="list">${info.maps.map((m) => this._renderMap(m, info))}</div>
       ${running ? html`<div class="hint">${this._t("maps_running")}</div>` : nothing}
       ${this.device?.capabilities?.wifi_map
-        ? html`<button class="btn ${this._preview?.index === -1 ? "primary" : ""}" ?disabled=${this._busy} @click=${this._wifi}>${this._t("wifi_map")}</button>
+        ? html`<button class="btn ${this._preview?.index === -1 ? "primary" : ""}" ?disabled=${this._blocked} @click=${this._wifi}>${this._t("wifi_map")}</button>
             ${this._preview?.index === -1 ? html`<div class="hint">${this._t("wifi_legend")}</div>` : nothing}`
         : nothing}
       <button
         class="btn outline"
-        ?disabled=${this._busy || running}
+        ?disabled=${this._blocked || running}
         @click=${() => this._do({ op: "fast_mapping" }, this._t("fast_mapping_confirm"), this._t("fast_mapping_started"))}
       >
         ${this._t("fast_mapping")}
       </button>
       ${this.device?.entities.button?.start_mapping
-        ? html`<button class="btn outline" ?disabled=${this._busy || running} @click=${this._fullMapping}>${this._t("full_mapping")}</button>`
+        ? html`<button class="btn outline" ?disabled=${this._blocked || running} @click=${this._fullMapping}>${this._t("full_mapping")}</button>`
         : nothing}
       ${renderMessage(this._message)}
     `;

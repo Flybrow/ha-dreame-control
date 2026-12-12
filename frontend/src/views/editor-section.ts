@@ -80,6 +80,7 @@ export class DcEditorSection extends SectionBase {
     message: (message) => (this._message = message),
     mapId: () => this._mapId,
     floorSelected: () => this._floorSelected(),
+    onSelectedFloor: () => isDisplayedFloorSelected(this.model?.floorId, this.vacuum),
     settingCall: (setting) => this._settingCall(setting),
     cap: (name) => this._cap(name),
     control: (platform, key, label) => this._control(platform, key, label),

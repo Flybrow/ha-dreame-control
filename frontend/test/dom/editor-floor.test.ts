@@ -86,3 +86,27 @@ describe("éditeur : étage fixé au début de la modification", () => {
     expect(saves[1].skip_backup).toBe(true);
   });
 });
+
+describe("réglages par pièce et étage affiché", () => {
+  it("autre étage que celui du robot : pas de réglages de pièce (ils viseraient la pièce du même numéro de l'étage du robot)", async () => {
+    const { el } = await setup();
+    el.hass = {
+      ...el.hass!,
+      states: {
+        "vacuum.robot": { entity_id: "vacuum.robot", state: "docked", attributes: { selected_map_id: 3 } },
+        "select.robot_room_1_suction_level": { entity_id: "select.robot_room_1_suction_level", state: "standard", attributes: { options: ["quiet", "standard"], friendly_name: "Aspiration" } },
+      },
+    } as unknown as HomeAssistant;
+    el.device = { ...el.device!, entities: { ...el.device!.entities, select: { room_1_suction_level: "select.robot_room_1_suction_level" } } } as DeviceInfo;
+    el.onMapTap({ room: 1, mm: [0, 0] } as never);
+    await settle(el);
+    // Étage du robot : réglage proposé.
+    expect(el.shadowRoot!.textContent).toContain("Aspiration");
+    el.model = model(4);
+    await settle(el);
+    el.onMapTap({ room: 1, mm: [0, 0] } as never);
+    await settle(el);
+    expect(el.shadowRoot!.textContent).not.toContain("Aspiration");
+    expect(el.shadowRoot!.textContent).toContain("L'étage affiché n'est pas celui sélectionné sur le robot");
+  });
+});
