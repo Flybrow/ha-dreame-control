@@ -10,11 +10,6 @@
 
 import type { MapModel } from "./model";
 
-export interface CalibrationPoint {
-  vacuum: { x: number; y: number };
-  map: { x: number; y: number };
-}
-
 /** Transformation affine 2D : x' = a·x + c·y + e ; y' = b·x + d·y + f (ordre de CSS matrix()). */
 export type Affine = [number, number, number, number, number, number];
 

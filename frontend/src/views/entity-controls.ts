@@ -3,7 +3,7 @@
 
 import { html, nothing } from "lit";
 import type { HassEntity, HomeAssistant } from "../ha-types";
-import { renderSwitch } from "./widgets";
+import { renderSegmented, renderSwitch } from "./widgets";
 
 /** Libellé d'une entité sans le nom de l'appareil en préfixe. */
 /**
@@ -61,14 +61,12 @@ export const renderEntityControl = (
       if (options.length <= MAX_SEGMENTS) {
         return html`<div class="row">
           <span class="row-label">${label}</span>
-          <div class="segmented" role="group" aria-label=${label}>
-            ${options.map(
-              (o) =>
-                html`<button class=${obj.state === o ? "on" : ""} aria-pressed=${obj.state === o ? "true" : "false"} @click=${() => quiet(pick(o))}>
-                  ${format(hass, obj, o)}
-                </button>`,
-            )}
-          </div>
+          ${renderSegmented(
+            options.map((o) => ({ value: o, label: format(hass, obj, o) })),
+            obj.state,
+            (o) => quiet(pick(o)),
+            label,
+          )}
         </div>`;
       }
       return html`<div class="item">

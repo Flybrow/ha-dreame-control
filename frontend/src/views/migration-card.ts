@@ -4,7 +4,7 @@
 
 import { LitElement, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { DEVICES_CHANGED, DOMAIN, errorText, isAdmin, type DeviceInfo } from "../api";
+import { DEVICES_CHANGED, DOMAIN, entityRegistry, errorText, isAdmin, migrationPlan, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import { listAllAutomations, listRobotAutomations, notifySchedulesChanged, type RobotAutomation } from "./automations";
@@ -30,6 +30,7 @@ import {
 } from "./migration-rules";
 import { sectionStyles } from "./styles";
 import { type Message, renderMessage } from "./widgets";
+import { fire } from "../events";
 
 interface Plan {
   available: boolean;
@@ -52,7 +53,7 @@ const storage = (): Storage | undefined => {
 const existingEntityIds = async (hass: HomeAssistant): Promise<Set<string>> => {
   const ids = new Set(Object.keys(hass.states));
   try {
-    for (const e of await hass.callWS<RegistryEntity[]>({ type: "config/entity_registry/list" })) ids.add(e.entity_id);
+    for (const e of await entityRegistry<RegistryEntity>(hass)) ids.add(e.entity_id);
   } catch {
     // Registre illisible : les états seuls.
   }
@@ -93,14 +94,14 @@ export class DcMigrationCard extends LitElement {
         // Pas de liste vide à la place : la bascule ne doit pas croire qu'il n'y a rien à corriger.
         .catch((err) => (this._automationsError = errorText(err, this.hass)));
       hass
-        .callWS<Plan>({ type: `${DOMAIN}/migration/plan`, entry_id: device.entry_id })
+      migrationPlan<Plan>(hass, device.entry_id)
         .then((plan) => (this._plan = plan))
         .catch(() => (this._plan = { available: false }))
         .then(async () => {
           if (!this._plan?.available) return this._loadRepair(automations);
           // Appareil et entités de Dreame Vacuum (supprimés par la bascule) : références à signaler.
           try {
-            this._source = sourceRefsOf(await hass.callWS<RegistryEntity[]>({ type: "config/entity_registry/list" }), device.device_ids ?? []);
+            this._source = sourceRefsOf(await entityRegistry<RegistryEntity>(hass), device.device_ids ?? []);
           } catch {
             this._source = "unknown";
           }
@@ -218,7 +219,7 @@ export class DcMigrationCard extends LitElement {
       this._message = { text, error: fix.problem || !!this._automationsError };
       this._plan = { available: false };
       // Entités renommées : la page recharge la liste des robots.
-      this.dispatchEvent(new CustomEvent(DEVICES_CHANGED, { bubbles: true, composed: true }));
+      fire(this, DEVICES_CHANGED);
     } catch (err) {
       this._message = { text: this._t("error_prefix", { error: errorText(err, this.hass) }), error: true };
     } finally {

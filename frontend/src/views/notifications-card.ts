@@ -3,7 +3,7 @@
 
 import { LitElement, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { DOMAIN, errorText, forgetWearThreshold, type DeviceInfo } from "../api";
+import { errorText, forgetWearThreshold, getSettings, setSettings, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import { sectionStyles } from "./styles";
@@ -43,7 +43,7 @@ export class DcNotificationsCard extends LitElement {
 
   private async _load(): Promise<void> {
     if (!this.hass || !this.device) return;
-    this._data = await this.hass.callWS<Payload>({ type: `${DOMAIN}/settings/get`, entry_id: this.device.entry_id });
+    this._data = await getSettings<Payload>(this.hass, this.device.entry_id);
   }
 
   private async _set(patch: Partial<NotifySettings>): Promise<void> {
@@ -52,7 +52,7 @@ export class DcNotificationsCard extends LitElement {
     const settings = { ...previous.settings, ...patch };
     this._data = { ...previous, settings };
     try {
-      const saved = await this.hass.callWS<NotifySettings>({ type: `${DOMAIN}/settings/set`, entry_id: this.device.entry_id, settings });
+      const saved = await setSettings(this.hass, this.device.entry_id, settings);
       forgetWearThreshold(this.device.entry_id);
       // Valeurs réellement enregistrées par le serveur.
       if (saved && this._data) this._data = { ...this._data, settings: { ...this._data.settings, ...saved } };

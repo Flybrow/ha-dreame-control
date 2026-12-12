@@ -26,6 +26,7 @@ import type { Shape } from "../map/shapes";
 import { ImageTooLarge, UnreadableImage, prepareImage } from "./background-image";
 import { sectionStyles } from "./styles";
 import { type Message, renderMessage } from "./widgets";
+import { fire } from "../events";
 
 /** L'étage affiché a changé pendant l'envoi de l'image : elle n'est pas posée sur l'autre. */
 class FloorChanged extends Error {}
@@ -93,7 +94,7 @@ export class DcBackgroundEditor extends LitElement {
     if (draft === this._draft) return;
     this._draft = draft;
     // L'éditeur de carte redemande ce qu'il faut afficher.
-    this.dispatchEvent(new CustomEvent("background-change", { bubbles: true, composed: true }));
+    fire(this, "background-change");
   }
 
   private async _save(background: Background | null): Promise<boolean> {

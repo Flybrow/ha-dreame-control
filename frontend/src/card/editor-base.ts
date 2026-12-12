@@ -6,6 +6,7 @@ import { property, state } from "lit/decorators.js";
 import type { HomeAssistant } from "../ha-types";
 import { languageGate, localize, type StringKey } from "../i18n";
 import { EditorDevices } from "./editor-devices";
+import { fire } from "../events";
 
 /** Champs communs aux cartes : robot choisi et menu de choix du robot. */
 export interface RobotCardConfig {
@@ -77,7 +78,7 @@ export abstract class CardEditorBase<C extends RobotCardConfig> extends LitEleme
     if (!config.entry_id) delete config.entry_id;
     if (config.selector !== false) delete config.selector;
     this.clean(config);
-    this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
+    fire(this, "config-changed", { config });
   }
 
   render() {

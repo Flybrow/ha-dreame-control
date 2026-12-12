@@ -13,6 +13,7 @@ import type { MapModel } from "../map/model";
 import type { Shape } from "../map/shapes";
 import { EMPTY_FLOOR, type Background, type LocalFloor } from "../map/local-map";
 import type { Message } from "./widgets";
+import { fire } from "../events";
 
 export interface MapState {
   shapes: Shape[];
@@ -119,6 +120,6 @@ export abstract class SectionBase extends LitElement {
   protected updated(): void {
     const prev = this._lastState;
     if (this.stableMapState() === prev) return;
-    this.dispatchEvent(new CustomEvent("map-state-changed", { bubbles: true, composed: true }));
+    fire(this, "map-state-changed");
   }
 }

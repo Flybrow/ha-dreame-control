@@ -49,3 +49,40 @@ async def test_failed_save_leaves_settings_unchanged(hass, hass_ws_client):
     msg = await client.receive_json()
     assert not msg["success"]
     assert settings.data["consumable_threshold"] == 10
+
+
+async def test_invalid_settings_refused_and_storage_unchanged(hass, hass_ws_client, hass_storage):
+    """Réglages invalides (seuil hors plage, type faux, clé inconnue) : invalid_format,
+    rien de modifié ni en mémoire ni sur le disque."""
+    from custom_components.dreame_control.const import DOMAIN
+
+    settings_api.register(hass)
+    settings = await settings_api.async_load_settings(hass, "entry")
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": "dreame_control/settings/set", "entry_id": "entry", "settings": {"consumable_threshold": 12}})
+    assert (await client.receive_json())["success"]
+    key = f"{DOMAIN}.settings.entry"
+    saved = hass_storage[key]["data"]
+    before = dict(settings.data)
+    invalid = (
+        {"consumable_threshold": 99},
+        {"consumable_threshold": 20, "notify_error": "oui"},
+        {"notify_targets": "mobile_app_phone"},
+        {"inconnu": True},
+    )
+    for msg_id, changes in enumerate(invalid, 2):
+        await client.send_json({"id": msg_id, "type": "dreame_control/settings/set", "entry_id": "entry", "settings": changes})
+        msg = await client.receive_json()
+        assert msg["error"]["code"] == "invalid_format", changes
+    assert settings.data == before
+    # Aucune écriture : le même contenu enregistré, pas une copie réécrite.
+    assert hass_storage[key]["data"] is saved
+    assert saved["settings"]["consumable_threshold"] == 12
+
+
+async def test_settings_unknown_device(hass, hass_ws_client):
+    settings_api.register(hass)
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": "dreame_control/settings/set", "entry_id": "absent", "settings": {}})
+    msg = await client.receive_json()
+    assert msg["error"]["code"] == "not_found"

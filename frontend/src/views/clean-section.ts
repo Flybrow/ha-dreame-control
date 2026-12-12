@@ -13,7 +13,7 @@ import { zonesAfterObjectTap } from "./zone-rules";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
 import { canResume, isAvailable, replacesTask, vacuumActions } from "./vacuum-actions";
 import { sectionStyles } from "./styles";
-import { renderChoice, renderError, renderRepeats, renderRoomButtons } from "./widgets";
+import { renderChoice, renderError, renderRepeats, renderRoomButtons, renderSegmented } from "./widgets";
 import { entityLabel, isUsable } from "./entity-controls";
 import { QUICK_SELECTS } from "./clean-settings";
 import "./remote-control";
@@ -356,12 +356,12 @@ export class DcCleanSection extends SectionBase {
     return html`
       <div class="block">
       <h3 class="block-title">${icon(mdiBroom, 18)} ${this.t("block_clean")}</h3>
-      <div class="segmented">
-        ${modes.map(
-          ([m, label]) =>
-            html`<button class=${this._mode === m ? "on" : ""} aria-pressed=${this._mode === m ? "true" : "false"} @click=${() => this._setMode(m)}>${label}</button>`,
-        )}
-      </div>
+      ${renderSegmented(
+        modes.map(([value, label]) => ({ value, label })),
+        this._mode,
+        (m) => this._setMode(m),
+        this.t("what"),
+      )}
       ${this._mode === "rooms" && !count ? html`<div class="hint center">${this.t("select_rooms")}</div>` : nothing}
       ${this._mode === "rooms" ? this._renderRoomList() : nothing}
       ${this._mode === "zone"

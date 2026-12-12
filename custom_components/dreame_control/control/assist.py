@@ -195,27 +195,9 @@ def _device_rooms(device) -> list[dict]:
     ]
 
 
-def _selected_rooms(attributes) -> dict[str, tuple[int, str]]:
-    """Pièces de la carte sélectionnée d'après les attributs de l'aspirateur, par nom
-    normalisé : (id, nom affiché). Règle des noms ambigus partagée avec la lecture par
-    l'appareil ; utilisée pour les attributs (et dans les tests).
-
-    Attribut « rooms » : {nom de carte traduit: [pièces]} ; « selected_map » : nom de
-    la carte sélectionnée. Sans carte sélectionnée connue : une seule carte acceptée.
-    """
-    maps = attributes.get("rooms") or {}
-    selected = attributes.get("selected_map")
-    if selected in maps:
-        rooms = maps[selected]
-    elif len(maps) == 1:
-        rooms = next(iter(maps.values()))
-    else:
-        return {}
-    return _rooms_by_name(rooms)
-
-
 def _rooms_by_name(rooms) -> dict[str, tuple[int, str]]:
-    """Pièces par nom normalisé : (id, nom affiché) ; noms ambigus exclus."""
+    """Pièces par nom normalisé : (id, nom affiché) ; noms ambigus exclus (« Chambre » deux
+    fois, « Phòng bà » et « Phòng ba ») : on ne devine pas laquelle nettoyer."""
     by_name: dict[str, tuple[int, str]] = {}
     ambiguous: set[str] = set()
     for room in rooms or []:

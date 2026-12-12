@@ -18,7 +18,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from ..const import LOGGER
 from .assist import ROOM_REPEATS, ROOM_VERBS, _parse_rooms, name_alternatives, rooms_text, sentences_compile
-from .cleaning_zones import async_clean_zones, find_zone
+from .cleaning_zones import async_clean_zones, find_zone, iter_zones
 from .devices import loaded_coordinators
 from .local_map import SIGNAL_ANY_UPDATED, get_local_map
 from .ws_util import error_text
@@ -71,7 +71,7 @@ async def _device_floors(hass: HomeAssistant) -> dict[str, dict[str, dict[str, A
 
 
 async def known_zone_names(hass: HomeAssistant) -> set[str]:
-    return {z["name"] for floors in (await _device_floors(hass)).values() for c in floors.values() for z in c.get("zones") or []}
+    return {z["name"] for floors in (await _device_floors(hass)).values() for _floor, z in iter_zones(floors)}
 
 
 async def zones_reply(hass: HomeAssistant, sentence: str, answers: dict[str, str], context: Context | None = None) -> str:

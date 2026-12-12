@@ -43,7 +43,7 @@ import "./maps-panel";
 import { formatDateTime } from "./format";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
 import { RoomsTool } from "./editor-rooms";
-import { renderFoldBody, renderFoldHeader, renderMessage } from "./widgets";
+import { renderFoldBody, renderFoldHeader, renderMessage, renderSegmented } from "./widgets";
 import type { StringKey } from "../i18n";
 import { sectionStyles } from "./styles";
 import { FURNITURE_TYPES } from "../map/furniture-types";
@@ -600,12 +600,12 @@ export class DcEditorSection extends SectionBase {
         ${renderFoldBody(
           open === group,
           `dc-edit-${group}`,
-          html`<div class="segmented">
-              ${own.map(
-                ([t, label]) =>
-                  html`<button class=${this._tool === t ? "on" : ""} aria-pressed=${this._tool === t ? "true" : "false"} @click=${() => this._setTool(t)}>${label}</button>`,
-              )}
-            </div>
+          html`${renderSegmented(
+              own.map(([value, label]) => ({ value, label })),
+              this._tool,
+              (t) => this._setTool(t),
+              this.t(title),
+            )}
             ${
               // Outil de cette section, même repliée (son état reste) ; passer à l'autre section
               // change d'outil : seule sa rangée de boutons s'enroule alors.

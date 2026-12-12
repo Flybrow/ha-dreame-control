@@ -2,6 +2,7 @@
 
 import { css } from "lit";
 import type { Section } from "./sections";
+import { fire } from "../events";
 
 export const cardStyles = css`
   :host {
@@ -61,4 +62,4 @@ export const cardStyles = css`
 
 
 export const openSection = (el: HTMLElement, section: Section) =>
-  el.dispatchEvent(new CustomEvent("open-section", { detail: section, bubbles: true, composed: true }));
+  fire(el, "open-section", section);

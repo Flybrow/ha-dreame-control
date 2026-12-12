@@ -263,7 +263,7 @@ export class DcHistorySection extends SectionBase {
       ${blocked.length ? html`<div class="sub warn-text">${this.t("hist_blocked", { rooms: blocked.join(", ") })}</div>` : nothing}
       ${e.reason ? html`<div class="sub warn-text">${this.t("hist_reason", { reason: e.reason })}</div>` : nothing}
       ${errors.map(
-        (err) => html`<div class="sub warn-text">${this.t("hist_error", { error: err.title })}</div>
+        (err) => html`<div class="sub warn-text">${this.t("error_prefix", { error: err.title })}</div>
           ${open && err.description ? html`<div class="sub explain">${err.description}</div>` : nothing}`,
       )}`;
   }

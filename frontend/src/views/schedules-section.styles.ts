@@ -32,11 +32,6 @@ export const schedulesStyles = [
     .presence select {
       max-width: 100%;
     }
-    .compare {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
     .extra {
       display: flex;
       flex-direction: column;

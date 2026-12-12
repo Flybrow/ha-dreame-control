@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from custom_components.dreame_control.control.assist import _norm, _parse_rooms, _selected_rooms
+from custom_components.dreame_control.control.assist import _norm, _parse_rooms, _rooms_by_name
 
 
 def test_norm_removes_accents_and_case():
@@ -23,17 +23,6 @@ def test_rooms_en():
 
 def test_norm_collapses_spaces():
     assert _norm("  Salle   de  bain ") == "salle de bain"
-
-
-def test_selected_rooms_only():
-    rooms = {
-        "Rez-de-chaussée": [{"id": 1, "name": "Cuisine"}],
-        "Étage": [{"id": 5, "name": "Chambre"}],
-    }
-    assert _selected_rooms({"rooms": rooms, "selected_map": "Étage"}) == {"chambre": (5, "Chambre")}
-    # Carte sélectionnée inconnue : une seule carte acceptée, sinon rien.
-    assert _selected_rooms({"rooms": rooms}) == {}
-    assert _selected_rooms({"rooms": {"Maison": rooms["Étage"]}}) == {"chambre": (5, "Chambre")}
 
 
 def test_norm_keeps_non_latin_letters():
@@ -191,7 +180,7 @@ def test_room_names_with_combining_marks_and_hyphens():
     for text in ("nettoie ห้องนอน", "nettoie गृह", "aspire le séjour", "nettoie la chambre d'amis", "nettoie chambre-d'amis"):
         assert matches(text), text
     # La comparaison finale (même chemin qu'à l'exécution) retrouve la pièce reconnue.
-    by_name = _selected_rooms({"rooms": {"M": [{"id": i, "name": n} for i, n in enumerate(sorted(names))]}, "selected_map": "M"})
+    by_name = _rooms_by_name([{"id": i, "name": n} for i, n in enumerate(sorted(names))])
     for text, expected in (
         ("aspire le séjour", "Séjour"),
         ("nettoie la chambre d'amis", "Chambre-d'amis"),
@@ -206,9 +195,7 @@ def test_room_names_with_combining_marks_and_hyphens():
 def test_rooms_with_same_normalized_name_are_not_guessed():
     # « Phòng bà » et « Phòng ba » ont la même forme normalisée : l'une des deux était
     # nettoyée au hasard (la dernière) ; maintenant aucune, les autres restent reconnues.
-    by_name = _selected_rooms(
-        {"rooms": {"M": [{"id": 1, "name": "Phòng bà"}, {"id": 2, "name": "Phòng ba"}, {"id": 3, "name": "Cuisine"}]}, "selected_map": "M"}
-    )
+    by_name = _rooms_by_name([{"id": 1, "name": "Phòng bà"}, {"id": 2, "name": "Phòng ba"}, {"id": 3, "name": "Cuisine"}])
     assert "phong ba" not in by_name
     assert by_name["cuisine"] == (3, "Cuisine")
 
@@ -230,9 +217,7 @@ def test_no_room_sentence_without_known_rooms():
 def test_room_list_without_readable_separator():
     from custom_components.dreame_control.control.assist import _match_rooms, _parse_rooms, rooms_text
 
-    by_name = _selected_rooms(
-        {"rooms": {"M": [{"id": 1, "name": "Cuisine"}, {"id": 3, "name": "Le salon"}]}, "selected_map": "M"}
-    )
+    by_name = _rooms_by_name([{"id": 1, "name": "Cuisine"}, {"id": 3, "name": "Le salon"}])
     for text, expected in (
         # Virgule perdue par la normalisation : découpage selon les noms connus.
         ("nettoie la cuisine, le salon deux fois", ([(1, "Cuisine"), (3, "Le salon")], 2)),

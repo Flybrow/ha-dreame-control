@@ -173,3 +173,126 @@ async def test_error_notified_once_and_not_at_startup(hass):
     await hass.async_block_till_done()
     assert len(notify) == 1
     notifier.stop()
+
+
+# --- Actions de la notification d'erreur ------------------------------------------
+
+
+async def test_error_actions_resume_and_dock_the_robot(hass):
+    """Boutons « Reprendre » et « Base » de la notification d'erreur : commande envoyée à
+    l'aspirateur de CET appareil ; une action d'une autre entrée ou étrangère est ignorée."""
+    from custom_components.dreame_control.control.notifier import ACTION_PREFIX, EVENT_ACTION
+
+    start = async_mock_service(hass, "vacuum", "start")
+    dock = async_mock_service(hass, "vacuum", "return_to_base")
+    notifier, _ = await _setup(hass)
+    entry_id = notifier._entry_id
+    hass.bus.async_fire(EVENT_ACTION, {"action": f"{ACTION_PREFIX}_RESUME_{entry_id}"})
+    await hass.async_block_till_done()
+    assert [c.data["entity_id"] for c in start] == ["vacuum.robot"]
+    assert not dock
+    hass.bus.async_fire(EVENT_ACTION, {"action": f"{ACTION_PREFIX}_DOCK_{entry_id}"})
+    await hass.async_block_till_done()
+    assert [c.data["entity_id"] for c in dock] == ["vacuum.robot"]
+    # Autre appareil, autre intégration, action vide : rien.
+    hass.bus.async_fire(EVENT_ACTION, {"action": f"{ACTION_PREFIX}_RESUME_01AUTREENTREE"})
+    hass.bus.async_fire(EVENT_ACTION, {"action": f"OTHER_RESUME_{entry_id}"})
+    hass.bus.async_fire(EVENT_ACTION, {})
+    await hass.async_block_till_done()
+    assert len(start) == 1 and len(dock) == 1
+    # Arrêté (appareil déchargé) : plus aucune action prise en compte.
+    notifier.stop()
+    hass.bus.async_fire(EVENT_ACTION, {"action": f"{ACTION_PREFIX}_DOCK_{entry_id}"})
+    await hass.async_block_till_done()
+    assert len(dock) == 1
+
+
+async def test_error_notification_carries_actions_of_this_entry(hass):
+    """La notification d'erreur porte les actions attendues par _on_action (même format)."""
+    from custom_components.dreame_control.control.notifier import ACTION_PREFIX
+
+    notify = async_mock_service(hass, "notify", "mobile_app_phone")
+    notifier, listeners = await _setup(hass)
+    hass.states.async_set("sensor.robot_error", "no_error")
+    listeners[0]()
+    hass.states.async_set("sensor.robot_error", "bin_full", {"description": "Bac plein"})
+    listeners[0]()
+    await hass.async_block_till_done()
+    assert len(notify) == 1
+    assert notify[0].data["message"] == "Bac plein"
+    actions = [a["action"] for a in notify[0].data["data"]["actions"]]
+    assert actions == [f"{ACTION_PREFIX}_RESUME_{notifier._entry_id}", f"{ACTION_PREFIX}_DOCK_{notifier._entry_id}"]
+    notifier.stop()
+
+
+# --- Consommables : réarmement et échecs d'envoi ------------------------------------
+
+
+async def test_consumable_rearmed_after_replacement(hass, hass_storage):
+    """Sous le seuil : une alerte ; remis à neuf (au-dessus) : oubli enregistré ; de
+    nouveau usé : nouvelle alerte."""
+    notify = async_mock_service(hass, "notify", "mobile_app_phone")
+    todo = async_mock_service(hass, "todo", "add_item")
+    notifier, listeners = await _setup(hass)
+    key = f"{DOMAIN}.settings.{notifier._entry_id}"
+    attrs = {"friendly_name": "Filtre", "unit_of_measurement": "%"}
+    hass.states.async_set("sensor.robot_filter", "8", attrs)
+    listeners[0]()
+    await hass.async_block_till_done()
+    assert len(notify) == 1 and len(todo) == 1
+    assert "8" in notify[0].data["title"]
+    assert hass_storage[key]["data"]["notified"] == ["filter_left"]
+    # Pièce remplacée : 100 %, plus d'alerte en cours, oubli enregistré.
+    hass.states.async_set("sensor.robot_filter", "100", attrs)
+    listeners[0]()
+    await hass.async_block_till_done()
+    assert "filter_left" not in notifier._settings.notified
+    assert hass_storage[key]["data"]["notified"] == []
+    assert len(notify) == 1
+    # Pile au seuil (10 % par défaut) : de nouveau usée, nouvelle alerte.
+    hass.states.async_set("sensor.robot_filter", "10", attrs)
+    listeners[0]()
+    await hass.async_block_till_done()
+    assert len(notify) == 2 and len(todo) == 2
+    assert hass_storage[key]["data"]["notified"] == ["filter_left"]
+    notifier.stop()
+
+
+async def test_failing_notify_service_breaks_nothing(hass, caplog):
+    """Service notify qui lève : rien ne remonte (mise à jour du robot intacte), échec
+    journalisé ; la liste « À faire » reçoit quand même l'élément, consommable prévenu."""
+    from homeassistant.exceptions import HomeAssistantError
+
+    async def broken(_call):
+        raise HomeAssistantError("téléphone injoignable")
+
+    hass.services.async_register("notify", "mobile_app_phone", broken)
+    todo = async_mock_service(hass, "todo", "add_item")
+    notifier, listeners = await _setup(hass)
+    hass.states.async_set("sensor.robot_filter", "5", {"friendly_name": "Filtre", "unit_of_measurement": "%"})
+    listeners[0]()
+    await hass.async_block_till_done()
+    assert "téléphone injoignable" in caplog.text
+    assert len(todo) == 1
+    assert "filter_left" in notifier._settings.notified
+    # Fin de nettoyage et erreur : même service en panne, toujours rien qui remonte.
+    hass.bus.async_fire(EVENT_TASK, {"entity_id": "vacuum.robot", "completed": True, "cleaned_area": 5, "cleaning_time": 6})
+    await hass.async_block_till_done()
+    notifier.stop()
+
+
+async def test_consumable_not_marked_when_only_target_raises(hass):
+    """Seule cible (téléphone) en panne et pas de liste « À faire » : pas « prévenu »."""
+
+    async def broken(_call):
+        raise RuntimeError("panne")
+
+    hass.services.async_register("notify", "mobile_app_phone", broken)
+    notifier, listeners = await _setup(hass)
+    notifier._settings.data["todo_entity"] = None
+    hass.states.async_set("sensor.robot_filter", "5", {"friendly_name": "Filtre", "unit_of_measurement": "%"})
+    listeners[0]()
+    await hass.async_block_till_done()
+    assert "filter_left" not in notifier._settings.notified
+    assert not notifier._sending
+    notifier.stop()

@@ -3,7 +3,7 @@
 
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { callVacuum, DOMAIN, vacuumEntityOf, type DeviceInfo } from "../api";
+import { callVacuum, errorDetails, vacuumEntityOf, type DeviceInfo } from "../api";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import { icon, mdiAlertCircle, mdiChevronDown, mdiChevronUp } from "../icons";
@@ -55,7 +55,7 @@ export class DcErrorBanner extends LitElement {
       // Réponse ignorée si l'erreur ou le robot ont changé entre-temps.
       const current = () => this._loadedCode === code && this.device?.entry_id === entry;
       this.hass
-        .callWS<ErrorInfo>({ type: `${DOMAIN}/error`, entry_id: entry })
+      errorDetails<ErrorInfo>(this.hass, entry)
         .then((info) => current() && (this._info = info))
         .catch(() => current() && (this._info = undefined));
     }

@@ -242,3 +242,54 @@ async def test_device_customization_failure_is_reported_not_raised(hass):
         done, failed = migration._apply(hass, new_entry.entry_id, pending)
     assert done == []
     assert failed == [{"entity": "D10 Plus", "error": "refusé"}]
+
+
+async def test_pending_switch_resumed_without_dreame_vacuum(hass, hass_ws_client, hass_storage):
+    """Dreame Vacuum déjà supprimé (HA arrêté au milieu de la bascule) : le plan enregistré
+    est proposé en reprise puis appliqué ; terminé, il est effacé."""
+    new_entry = MockConfigEntry(domain=DOMAIN, unique_id=MAC.lower(), title="DreameBot D10 Plus")
+    new_entry.add_to_hass(hass)
+    reg = er.async_get(hass)
+    reg.async_get_or_create("sensor", DOMAIN, f"{MAC}_battery_level", config_entry=new_entry, suggested_object_id="robot_battery_2")
+    pending = {
+        "source_title": "Dreame D10 Plus",
+        "renames": [{"key": "sensor.battery_level", "from": "sensor.robot_battery_2", "to": "sensor.robot_battery"}],
+        "custom": {"entities": {"sensor.robot_battery": {"name": "Batterie aspi", "icon": "mdi:battery"}}, "device": None},
+    }
+    await migration._store(hass, new_entry.entry_id).async_save(pending)
+    migration.register(hass)
+    client = await hass_ws_client(hass)
+    with patch.object(migration, "get_coordinator", return_value=_coordinator()):
+        await client.send_json({"id": 1, "type": "dreame_control/migration/plan", "entry_id": new_entry.entry_id})
+        plan = (await client.receive_json())["result"]
+        assert plan["available"] and plan["resume"]
+        assert plan["source_title"] == "Dreame D10 Plus"
+        assert plan["renames"] == pending["renames"]
+        await client.send_json({"id": 2, "type": "dreame_control/migration/run", "entry_id": new_entry.entry_id})
+        msg = await client.receive_json()
+    assert msg["success"], msg
+    assert msg["result"] == {"renamed": 1, "failed": []}
+    battery = reg.async_get("sensor.robot_battery")
+    assert battery.platform == DOMAIN
+    assert battery.name == "Batterie aspi"
+    assert f"{DOMAIN}.migration.{new_entry.entry_id}" not in hass_storage
+
+
+async def test_nothing_pending_without_dreame_vacuum(hass, hass_ws_client):
+    """Ni Dreame Vacuum ni bascule en attente : plan indisponible, lancement refusé
+    (not_found) sans rien renommer."""
+    new_entry = MockConfigEntry(domain=DOMAIN, unique_id=MAC.lower(), title="DreameBot D10 Plus")
+    new_entry.add_to_hass(hass)
+    reg = er.async_get(hass)
+    reg.async_get_or_create("sensor", DOMAIN, f"{MAC}_battery_level", config_entry=new_entry, suggested_object_id="robot_battery_2")
+    migration.register(hass)
+    client = await hass_ws_client(hass)
+    with patch.object(migration, "get_coordinator", return_value=_coordinator()):
+        await client.send_json({"id": 1, "type": "dreame_control/migration/plan", "entry_id": new_entry.entry_id})
+        plan = (await client.receive_json())["result"]
+        assert plan == {"available": False}
+        await client.send_json({"id": 2, "type": "dreame_control/migration/run", "entry_id": new_entry.entry_id})
+        msg = await client.receive_json()
+    assert msg["error"]["code"] == "not_found"
+    assert reg.async_get("sensor.robot_battery_2") is not None
+    assert migration.DATA_RUNNING not in hass.data or new_entry.entry_id not in hass.data[migration.DATA_RUNNING]

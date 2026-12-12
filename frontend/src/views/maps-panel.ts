@@ -4,15 +4,16 @@
 
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { type DeviceInfo, errorText, fetchRecoveryMap, listMaps, type MapAction, mapAction, type MapsInfo, type RecoveryInfo, type RobotMap, roomNamesFor, vacuumOf } from "../api";
+import { type DeviceInfo, errorText, fetchRecoveryMap, fetchWifiMap, listMaps, type MapAction, mapAction, type MapsInfo, type RecoveryInfo, type RobotMap, roomNamesFor, vacuumOf } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
-import { MapModel, type RawMap } from "../map/model";
+import { MapModel } from "../map/model";
 import { listRobotAutomations, schedulesOnFloor } from "./automations";
 import { formatDateTime } from "./format";
 import { robotTasks } from "./robot-schedules";
 import { sectionStyles } from "./styles";
 import { type Message, renderMessage } from "./widgets";
+import { fire } from "../events";
 
 /** Libellé du type de version de récupération (« backup » : sauvegarde faite par le robot à la demande). */
 const RECOVERY_LABELS: Record<string, StringKey> = {
@@ -96,7 +97,7 @@ export class DcMapsPanel extends LitElement {
   }
 
   private _emitPreview(detail: PreviewDetail | undefined): void {
-    this.dispatchEvent(new CustomEvent("preview", { detail, bubbles: true, composed: true }));
+    fire(this, "preview", detail);
   }
 
   /** Appelé par l'éditeur quand l'utilisateur ferme l'aperçu. */
@@ -146,7 +147,7 @@ export class DcMapsPanel extends LitElement {
     const seq = ++this._previewSeq;
     this._previewing = true;
     try {
-      const ev = await this.hass!.callWS<{ map: RawMap; names: Record<string, string> }>({ type: "dreame_control/map/wifi", entry_id: this.device!.entry_id });
+      const ev = await fetchWifiMap(this.hass!, this.device!.entry_id);
       if (this._preview?.index !== -1) return;
       this._emitPreview({ model: new MapModel(ev.map, ev.names, false, true), label: this._t("wifi_map") });
     } catch (err) {

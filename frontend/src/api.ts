@@ -319,6 +319,27 @@ const ERROR_KEYS: Record<string, StringKey> = {
 /** Utilisateur administrateur (actions de modification réservées par le serveur). */
 export const isAdmin = (hass?: HomeAssistant) => hass?.user?.is_admin !== false;
 
+/** Réglages Dreame Control de l'appareil (notifications, seuil d'usure…), avec leurs valeurs par défaut. */
+export const getSettings = <T = { settings: Record<string, unknown> }>(hass: HomeAssistant, entryId: string) =>
+  hass.callWS<T>({ type: `${DOMAIN}/settings/get`, entry_id: entryId });
+
+/** Enregistre des réglages ; renvoie les valeurs réellement enregistrées par le serveur. */
+export const setSettings = <T>(hass: HomeAssistant, entryId: string, settings: T) =>
+  hass.callWS<T>({ type: `${DOMAIN}/settings/set`, entry_id: entryId, settings });
+
+/** Plan de bascule depuis Dreame Vacuum (réservé aux administrateurs). */
+export const migrationPlan = <T = { available: boolean; renames?: Array<{ key: string; to: string }> }>(hass: HomeAssistant, entryId: string) =>
+  hass.callWS<T>({ type: `${DOMAIN}/migration/plan`, entry_id: entryId });
+
+/** Détail de l'erreur en cours du robot (explication, photo). */
+export const errorDetails = <T>(hass: HomeAssistant, entryId: string) => hass.callWS<T>({ type: `${DOMAIN}/error`, entry_id: entryId });
+
+/** Carte de couverture Wi-Fi. */
+export const fetchWifiMap = (hass: HomeAssistant, entryId: string) => hass.callWS<MapEvent>({ type: `${DOMAIN}/map/wifi`, entry_id: entryId });
+
+/** Registre des entités de HA (désactivées comprises). */
+export const entityRegistry = <T>(hass: HomeAssistant) => hass.callWS<T[]>({ type: "config/entity_registry/list" });
+
 /** Seuil d'usure réglé par l'utilisateur (réglages Dreame Control), lu une fois par appareil. */
 const thresholdCache = new Map<string, Promise<number | undefined>>();
 
@@ -327,8 +348,7 @@ export const wearThreshold = (hass: HomeAssistant, entryId: string): Promise<num
   if (!isAdmin(hass)) return Promise.resolve(undefined);
   let cached = thresholdCache.get(entryId);
   if (!cached) {
-    cached = hass
-      .callWS<{ settings: { consumable_threshold?: number } }>({ type: `${DOMAIN}/settings/get`, entry_id: entryId })
+    cached = getSettings<{ settings: { consumable_threshold?: number } }>(hass, entryId)
       .then((r) => r.settings.consumable_threshold)
       .catch(() => {
         // Erreur passagère : pas mise en cache (sinon le seuil par défaut resterait figé).

@@ -40,16 +40,20 @@ export const renderChoice = <T,>(
 ) => html`
   <div class="row">
     <span class="row-label">${iconTpl} ${label}</span>
-    <div class="segmented" role="group" aria-label=${label}>
-      ${options.map(
-        (o) =>
-          html`<button class=${o.value === current ? "on" : ""} aria-pressed=${o.value === current ? "true" : "false"} @click=${() => onPick(o.value)}>
-            ${o.label}
-          </button>`,
-      )}
-    </div>
+    ${renderSegmented(options, current, onPick, label)}
   </div>
 `;
+
+/** Boutons à choix unique (un seul « on »), groupe nommé pour les lecteurs d'écran. */
+export const renderSegmented = <T>(options: ChoiceOption<T>[], current: T, onPick: (value: T) => unknown, label?: string) =>
+  html`<div class="segmented" role="group" aria-label=${label ?? nothing}>
+    ${options.map(
+      (o) =>
+        html`<button class=${o.value === current ? "on" : ""} aria-pressed=${o.value === current ? "true" : "false"} @click=${() => onPick(o.value)}>
+          ${o.label}
+        </button>`,
+    )}
+  </div>`;
 
 export const renderRepeats = (iconTpl: unknown, label: string, current: number, onPick: (n: number) => unknown) =>
   renderChoice(

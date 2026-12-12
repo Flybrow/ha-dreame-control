@@ -12,6 +12,7 @@ from __future__ import annotations
 import inspect
 import math
 import secrets
+from collections.abc import Iterator
 from typing import Any
 
 import voluptuous as vol
@@ -71,6 +72,13 @@ def _unique_ids(zones: list[dict[str, Any]]) -> list[dict[str, Any]]:
 ZONES = vol.All([ZONE], vol.Length(max=MAX_ZONES), _unique_ids)
 
 
+def iter_zones(floors: dict[str, dict[str, Any]]) -> Iterator[tuple[int, dict[str, Any]]]:
+    """(étage, zone) de toutes les zones de l'appareil."""
+    for floor, content in floors.items():
+        for zone in content.get("zones") or []:
+            yield int(floor), zone
+
+
 class DuplicateName(Exception):
     """Deux zones du même appareil portent le même nom."""
 
@@ -83,7 +91,7 @@ def check_names(floors: dict[str, dict[str, Any]], floor: int, zones: list[dict[
     """Noms uniques sur tout l'appareil (autres étages compris) ; sinon DuplicateName.
     Identifiants aussi (un bouton par identifiant) ; sinon vol.Invalid."""
     seen: set[str] = set()
-    others = [z for key, content in floors.items() if key != str(floor) for z in content.get("zones") or []]
+    others = [z for f, z in iter_zones(floors) if f != floor]
     if {z["id"] for z in others} & {z["id"] for z in zones}:
         raise vol.Invalid("zone id used on another floor")
     for zone in [*others, *zones]:
@@ -102,7 +110,7 @@ def from_legacy(floors: dict[str, dict[str, Any]], language: str) -> bool:
     numéroté s'il se répète). Modifie `floors` ; True s'il y avait quelque chose à reprendre."""
     lang = language.split("-")[0] if language.split("-")[0] in LEGACY_NAMES else "en"
     changed = False
-    used = {norm(z["name"]) for content in floors.values() for z in content.get("zones") or []}
+    used = {norm(z["name"]) for _floor, z in iter_zones(floors)}
     for key in sorted(floors):
         content = floors[key]
         legacy = content.pop("furnitures", None)
@@ -162,11 +170,7 @@ def zone_rect(zone: dict[str, Any]) -> list[int]:
 def find_zone(floors: dict[str, dict[str, Any]], name: str) -> tuple[int, dict[str, Any]] | None:
     """(étage, zone) de ce nom (sans accents ni majuscules), sur n'importe quel étage."""
     key = norm(name)
-    for floor, content in floors.items():
-        for zone in content.get("zones") or []:
-            if norm(zone["name"]) == key:
-                return int(floor), zone
-    return None
+    return next(((floor, zone) for floor, zone in iter_zones(floors) if norm(zone["name"]) == key), None)
 
 
 def _error(key: str, **placeholders: str) -> ServiceValidationError:

@@ -1,6 +1,6 @@
 // Programmations : accès à Home Assistant (liste, lecture, enregistrement, rangement).
 
-import { DOMAIN, isAdmin, type DeviceInfo } from "../api";
+import { DOMAIN, entityRegistry, isAdmin, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { isSafeId, LABEL_NAME, type RobotAutomation, type SimpleSchedule } from "./automation-model";
 import { parseConfig, parseEditable } from "./automation-parse";
@@ -156,7 +156,7 @@ const waitForEntry = async (hass: HomeAssistant, id: string, current?: () => Hom
     const entityId = Object.keys(states).find((e) => e.startsWith("automation.") && states[e].attributes.id === id);
     if (entityId) return hass.callWS<RegistryEntry>({ type: "config/entity_registry/get", entity_id: entityId });
     if (i === 10 || i === 19) {
-      const entries = await hass.callWS<RegistryEntry[]>({ type: "config/entity_registry/list" });
+      const entries = await entityRegistry<RegistryEntry>(hass);
       const found = entries.find((e) => e.platform === "automation" && e.unique_id === id);
       if (found) return found;
     }

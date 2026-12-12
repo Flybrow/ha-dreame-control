@@ -223,3 +223,155 @@ async def test_deleted_map_forgets_its_background_and_zones(hass, hass_ws_client
     assert msg["success"], msg
     assert set(await local.async_floors()) == {"4"}
     assert images.deleted == ["a" * 32]
+
+
+# --- Aperçu d'une version de récupération ------------------------------------------
+
+
+def _preview_device(versions):
+    """Appareil dont recovery_map note la version lue ; aucune carte pour le n° 99."""
+    device, map_data, _ = _device(versions, backup=False)
+    read = []
+
+    def recovery_map(map_id, index):
+        read.append((map_id, index))
+        return None if index == 99 else SimpleNamespace(index=index)
+
+    device.recovery_map = recovery_map
+    device.get_map_for_render = lambda m: m
+    return device, map_data, read
+
+
+def _fake_payload(_device, map_data, _icon_set, *_args):
+    return '{"map":{"version":%d},"names":{"1":"Séjour"}}' % map_data.index
+
+
+async def test_recovery_preview_resolved_by_name(hass, hass_ws_client):
+    """Liste relue entre l'affichage et le clic : l'aperçu montre la version vue (« b »),
+    retrouvée par son fichier, pas celle qui a pris son numéro."""
+    device, map_data, read = _preview_device(["a", "b"])
+    maps_api.register(hass)
+    client = await hass_ws_client(hass)
+    with serving(maps_api, device), patch.object(maps_api, "build_payload", _fake_payload):
+        map_data.recovery_map_list.insert(0, SimpleNamespace(object_name="new"))
+        await client.send_json(
+            {"id": 1, "type": "dreame_control/map/recovery", "entry_id": "e", "map_id": 3, "index": 2, "name": "b"}
+        )
+        msg = await client.receive_json()
+    assert msg["success"], msg
+    assert read == [(3, 3)]
+    assert msg["result"] == {"map": {"version": 3}, "names": {"1": "Séjour"}}
+
+
+async def test_recovery_preview_errors(hass, hass_ws_client):
+    """Version disparue : code de la RobotError, rien lu ; pas de carte : not_found."""
+    device, _map_data, read = _preview_device(["a", "b"])
+    maps_api.register(hass)
+    client = await hass_ws_client(hass)
+    with serving(maps_api, device), patch.object(maps_api, "build_payload", _fake_payload):
+        await client.send_json(
+            {"id": 1, "type": "dreame_control/map/recovery", "entry_id": "e", "map_id": 3, "index": 1, "name": "gone"}
+        )
+        msg = await client.receive_json()
+        assert msg["error"]["code"] == "recovery_changed"
+        assert not read
+        # Sans nom : le numéro est pris tel quel ; le robot n'a rien pour lui.
+        await client.send_json({"id": 2, "type": "dreame_control/map/recovery", "entry_id": "e", "map_id": 3, "index": 99})
+        msg = await client.receive_json()
+    assert msg["error"]["code"] == "not_found"
+    assert read == [(3, 99)]
+
+
+async def test_recovery_preview_unknown_device(hass, hass_ws_client):
+    maps_api.register(hass)
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": "dreame_control/map/recovery", "entry_id": "absent", "map_id": 3, "index": 1})
+    msg = await client.receive_json()
+    assert msg["error"]["code"] == "not_found"
+
+
+# --- Erreurs inattendues : réponse « failed » et verrou libéré ------------------------
+
+
+def _connected_device():
+    device, _map_data, _ = _device(["a"], backup=False)
+    device.device_connected = True
+    device.status.started = False
+    device.status.has_temporary_map = True
+    return device
+
+
+async def test_unexpected_error_in_map_action_releases_lock(hass, hass_ws_client, caplog):
+    """Exception quelconque pendant une action de carte : « failed » avec le message,
+    journalisée avec sa pile ; le verrou est rendu (l'action suivante passe, pas « busy »)."""
+    device = _connected_device()
+    calls = []
+
+    def select(map_id):
+        calls.append(map_id)
+        if len(calls) == 1:
+            raise KeyError("segments")
+        return {"code": 0}
+
+    device.set_selected_map = select
+    maps_api.register(hass)
+    client = await hass_ws_client(hass)
+    with serving(maps_api, device):
+        await client.send_json({"id": 1, "type": "dreame_control/maps/action", "entry_id": "e", "op": "select", "map_id": 3})
+        msg = await client.receive_json()
+        assert msg["error"]["code"] == "failed"
+        assert "segments" in msg["error"]["message"]
+        await client.send_json({"id": 2, "type": "dreame_control/maps/action", "entry_id": "e", "op": "select", "map_id": 3})
+        msg = await client.receive_json()
+    assert msg["success"], msg
+    assert calls == [3, 3]
+    assert "action de carte select en échec" in caplog.text
+    assert "Traceback" in caplog.text
+
+
+async def test_unexpected_error_in_temporary_map_releases_lock(hass, hass_ws_client):
+    """Même chose pour garder / abandonner la nouvelle carte."""
+    device = _connected_device()
+    calls = []
+
+    def keep():
+        calls.append("keep")
+        if len(calls) == 1:
+            raise TypeError()
+        return {"code": 0}
+
+    device.save_temporary_map = keep
+    device.discard_temporary_map = lambda: {"code": 0}
+    maps_api.register(hass)
+    client = await hass_ws_client(hass)
+    with serving(maps_api, device):
+        await client.send_json({"id": 1, "type": "dreame_control/map/temporary", "entry_id": "e", "op": "keep"})
+        msg = await client.receive_json()
+        assert msg["error"]["code"] == "failed"
+        # Exception sans message : son type est rendu, pas une chaîne vide.
+        assert msg["error"]["message"] == "TypeError"
+        await client.send_json({"id": 2, "type": "dreame_control/map/temporary", "entry_id": "e", "op": "keep"})
+        msg = await client.receive_json()
+    assert msg["success"], msg
+    assert calls == ["keep", "keep"]
+
+
+async def test_delete_succeeds_even_if_local_cleanup_fails(hass, hass_ws_client, caplog):
+    """Carte supprimée sur le robot : un échec du ménage local (image de fond, zones) est
+    journalisé mais ne transforme pas la suppression réussie en erreur."""
+    device = _connected_device()
+    deleted = []
+    device.delete_map = lambda map_id: deleted.append(map_id) or {"code": 0}
+
+    class Broken:
+        async def async_clear_floor(self, _map_id):
+            raise OSError("stockage illisible")
+
+    maps_api.register(hass)
+    client = await hass_ws_client(hass)
+    with serving(maps_api, device), patch.object(maps_api, "get_local_map", return_value=Broken()):
+        await client.send_json({"id": 1, "type": "dreame_control/maps/action", "entry_id": "e", "op": "delete", "map_id": 3})
+        msg = await client.receive_json()
+    assert msg["success"], msg
+    assert deleted == [3]
+    assert "stockage illisible" in caplog.text

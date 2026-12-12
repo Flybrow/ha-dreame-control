@@ -45,6 +45,7 @@ import { SECTIONS, type Section } from "./sections";
 import "./temp-map-banner";
 import { MapToolsMenu, renderMapTools } from "./map-tools";
 import { renderLinesSkeleton, renderMapSkeleton } from "./skeleton";
+import { openSection } from "./overview-shared";
 
 /**
  * Onglets chargés à leur première ouverture (rarement utilisés : pas dans le bundle de
@@ -298,7 +299,7 @@ export abstract class ViewBase extends LitElement {
   /** Ouvre un onglet puis agit sur sa section (une fois affichée). */
   private async _withSection(section: Section, action: (el: SectionBase) => void): Promise<void> {
     if (!this._goSection(section)) return;
-    this.dispatchEvent(new CustomEvent("open-section", { detail: section, bubbles: true, composed: true }));
+    openSection(this, section);
     // Onglet chargé à la demande : attendre qu'il soit là (sinon l'action serait perdue).
     const tag = SECTIONS.find((s) => s.id === section)?.tag;
     if (tag && !(await this._loadSection(tag))) return;

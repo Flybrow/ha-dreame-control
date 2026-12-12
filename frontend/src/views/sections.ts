@@ -12,5 +12,5 @@ export const SECTIONS: Array<{ id: Section; label: StringKey; icon: string; tag:
   { id: "schedules", label: "section_schedules", icon: mdiCalendarClock, tag: "dc-schedules-section" },
   { id: "settings", label: "section_settings", icon: mdiCog, tag: "dc-settings-section" },
   { id: "maintenance", label: "section_maintenance", icon: mdiWrench, tag: "dc-maintenance-section" },
-  { id: "history", label: "section_history", icon: mdiHistoryTab, tag: "dc-history-section" },
+  { id: "history", label: "history", icon: mdiHistoryTab, tag: "dc-history-section" },
 ];

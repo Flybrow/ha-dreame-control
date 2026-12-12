@@ -11,13 +11,11 @@ import { rescaleView } from "./view-transform";
 import {
   afterRenderFailure,
   currentCanvasBudget,
-  isCleaningPath,
   MapModel,
   noteRenderSuccess,
   reduceCanvasBudget,
   renderFailureAction,
   SELECTION_RETRY_MS,
-  type Polygon,
   type Pose,
 } from "./model";
 import type { Palette } from "./palette";
@@ -27,10 +25,12 @@ import { dragsMap } from "./gestures";
 import { displayRotation } from "./screen-vector";
 import { robotIcon, chargerIcon, routerIcon } from "./markers";
 import { moveHandle, translate, type Shape } from "./shapes";
-import { NO_ZONES, backgroundBox, backgroundUrl, type Background, type CleaningZone } from "./local-map";
+import { NO_ZONES, type Background, type CleaningZone } from "./local-map";
 import { mapViewStyles } from "./map-view.styles";
+import { mapPoint, renderBackground, renderBox, renderPathBody, renderPathTail, renderStaticOverlay, type MapPoint } from "./overlay-render";
 import { distance, midpoint, zoomAt } from "./pinch";
 import { renderShapeLayer, type DragMode } from "./shape-layer";
+import { fire } from "../events";
 
 export interface MapTapDetail {
   room: number;
@@ -79,20 +79,6 @@ const TOP_RESERVED = 48;
 const MIN_ZOOM = 0.6;
 const MAX_ZOOM = 14;
 
-/** Nombre de paliers d'opacité du trajet (du plus ancien au plus récent). */
-const PATH_FADE_STEPS = 6;
-
-/** Chemin SVG lissé : courbes passant par les milieux des segments (coins arrondis). */
-const smoothPath = (p: number[][]): string => {
-  if (p.length < 3) return `M${p.map((q) => q.join(",")).join(" L")}`;
-  let d = `M${p[0][0]},${p[0][1]}`;
-  for (let i = 1; i < p.length - 1; i++) {
-    d += ` Q${p[i][0]},${p[i][1]} ${(p[i][0] + p[i + 1][0]) / 2},${(p[i][1] + p[i + 1][1]) / 2}`;
-  }
-  const end = p[p.length - 1];
-  return `${d} L${end[0]},${end[1]}`;
-};
-
 /** Inclinaison de la vue 3D (degrés) et réduction pour garder la carte entière à l'écran. */
 const TILT = 42;
 /** Durée du passage 2D ↔ 3D (transition CSS de `.world`). */
@@ -107,8 +93,6 @@ const LABEL_HALF_HEIGHT = 14;
 
 /** Délai avant de retenter un rendu refusé (canvas refusé par le navigateur). */
 const RENDER_RETRY_MS = 1000;
-/** Largeur nettoyée de part et d'autre du trajet (mm, brosse + aspiration). */
-const CLEAN_WIDTH_MM = 240;
 
 @customElement("dc-map-view")
 export class DcMapView extends LitElement {
@@ -501,7 +485,7 @@ export class DcMapView extends LitElement {
     if (!this.model) return;
     const [sx, sy] = this._unproject(flat.x, flat.y);
     const detail: MapHoldDetail = { room: this.model.roomAt(sx, sy), mm: this.model.toMm(sx, sy), ...screen };
-    this.dispatchEvent(new CustomEvent("map-hold", { detail, bubbles: true, composed: true }));
+    fire(this, "map-hold", detail);
   }
 
   /** Clic droit (souris) : même menu que l'appui long ; le menu du navigateur est évité. */
@@ -534,7 +518,7 @@ export class DcMapView extends LitElement {
     if (!start || !this.model || Date.now() - start.t > TAP_MAX_MS) return;
     const [sx, sy] = this._unproject(start.x, start.y);
     const detail: MapTapDetail = { room: this.model.roomAt(sx, sy), mm: this.model.toMm(sx, sy) };
-    this.dispatchEvent(new CustomEvent("map-tap", { detail, bubbles: true, composed: true }));
+    fire(this, "map-tap", detail);
   }
 
   /**
@@ -653,15 +637,15 @@ export class DcMapView extends LitElement {
       // Appui long : le menu de la carte s'en charge, ce n'est pas un toucher de la forme.
       if (Date.now() - drag.t > TAP_MAX_MS) return;
       const detail: ShapeTapDetail = { shape: drag.original, mm: drag.start };
-      this.dispatchEvent(new CustomEvent("shape-tap", { detail, bubbles: true, composed: true }));
+      fire(this, "shape-tap", detail);
       return;
     }
-    this.dispatchEvent(new CustomEvent("shape-change", { detail: drag.current, bubbles: true, composed: true }));
+    fire(this, "shape-change", drag.current);
   }
 
   private _deleteShape(ev: Event, shape: Shape): void {
     ev.stopPropagation();
-    this.dispatchEvent(new CustomEvent("shape-delete", { detail: shape, bubbles: true, composed: true }));
+    fire(this, "shape-delete", shape);
   }
 
   private _renderShapes() {
@@ -902,7 +886,7 @@ export class DcMapView extends LitElement {
         this._renderGaveUp = this.model;
         return;
       }
-      if (decision === "rebuild") this.dispatchEvent(new CustomEvent("map-too-large", { bubbles: true, composed: true }));
+      if (decision === "rebuild") fire(this, "map-too-large");
       this._retryTimer = window.setTimeout(() => {
         this._retryTimer = undefined;
         this.requestUpdate();
@@ -913,169 +897,34 @@ export class DcMapView extends LitElement {
     }
   }
 
-  private _polygon(points: Polygon): string {
-    const model = this.model!;
-    return points
-      .map(([x, y]) => {
-        const [sx, sy] = model.toScreen(x, y);
-        return `${sx - model.bounds.x},${sy - model.bounds.y}`;
-      })
-      .join(" ");
-  }
-
   private _overlay() {
     const model = this.model!;
     const pal = this.palette!;
     const { bounds: b } = model;
-    const pt = (x: number, y: number) => {
-      const [sx, sy] = model.toScreen(x, y);
-      return `${sx - b.x},${sy - b.y}`;
-    };
+    const pt = mapPoint(model);
     // Carte native : zones, murs et tapis sont sur l'image ; le trajet n'y est pas (il
     // suit le robot animé), sauf s'il est masqué dans les options de l'intégration.
     const native = this._nativeActive;
     return svg`
       <svg class="overlay" viewBox="0 0 ${b.w} ${b.h}" preserveAspectRatio="none">
-        ${this.background ? this._renderBackground(this.background) : nothing}
+        ${this.background ? renderBackground(model, this.background) : nothing}
         ${native?.hidePath ? nothing : this._renderPath(pt, pal.path)}
-        ${native ? nothing : guard([model, this.hideRestrictions], () => this._staticOverlay(pt))}
-        ${this.hideRestrictions ? nothing : guard([model, this.cleaningZones], () => this.cleaningZones.map((z) => this._furniture(pt, z, "cleaning-zone")))}
+        ${native ? nothing : guard([model, this.hideRestrictions], () => renderStaticOverlay(model, pt, this.hideRestrictions))}
+        ${this.hideRestrictions ? nothing : guard([model, this.cleaningZones], () => this.cleaningZones.map((z) => renderBox(model, pt, z, "cleaning-zone")))}
       </svg>`;
-  }
-
-  /** Meuble du robot ou zone de nettoyage nommée : rectangle tourné autour de son centre. */
-  private _furniture(pt: (x: number, y: number) => string, f: { x: number; y: number; width: number; height: number; angle: number }, kind = "furniture") {
-    const grid = this.model!.grid;
-    const [cx, cy] = pt(f.x, f.y).split(",").map(Number);
-    const w = f.width / grid;
-    const h = f.height / grid;
-    return svg`<rect class=${kind} x=${cx - w / 2} y=${cy - h / 2} width=${w} height=${h} rx="0.6"
-      transform="rotate(${-f.angle} ${cx} ${cy})" />`;
-  }
-
-  /** Image de fond : rectangle de l'image tourné autour de son centre, sans déformation. */
-  private _renderBackground(bg: Background) {
-    const box = backgroundBox(this.model!, bg);
-    return svg`<image class="background" href=${backgroundUrl(bg)} x=${box.x} y=${box.y} width=${box.w} height=${box.h}
-      preserveAspectRatio="none" opacity=${bg.opacity} transform="rotate(${box.rotate} ${box.cx} ${box.cy})" />`;
-  }
-
-  /** Zones, murs, meubles… : recalculés seulement quand la carte change (pas pendant un zoom). */
-  private _staticOverlay(pt: (x: number, y: number) => string) {
-    const model = this.model!;
-    return svg`
-        ${(model.carpets ?? []).map((p, i) => {
-          // Tapis masqué par le robot : non dessiné (comme le rendu amont).
-          if (model.carpetHidden[i]) return nothing;
-          if (!model.carpetEllipses[i]) return svg`<polygon points=${this._polygon(p)} class="carpet" />`;
-          // Tapis rond : ellipse inscrite dans son rectangle.
-          const pts = p.map(([x, y]) => pt(x, y).split(",").map(Number));
-          const xs = pts.map((q) => q[0]);
-          const ys = pts.map((q) => q[1]);
-          const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-          return svg`<ellipse cx=${(x0 + x1) / 2} cy=${(y0 + y1) / 2} rx=${(x1 - x0) / 2} ry=${(y1 - y0) / 2} class="carpet" />`;
-        })}
-        ${model.ramps.map((p) => svg`<polygon points=${this._polygon(p)} class="ramp" />`)}
-        ${model.furnitures.map((f) => this._furniture(pt, f))}
-        ${this.hideRestrictions ? nothing : model.noGo.map((p) => svg`<polygon points=${this._polygon(p)} class="no-go" />`)}
-        ${this.hideRestrictions ? nothing : model.noMop.map((p, i) => (model.noMopHidden[i] ? nothing : svg`<polygon points=${this._polygon(p)} class="no-mop" />`))}
-        ${model.activeAreas.map((p) => svg`<polygon points=${this._polygon(p)} class="active" />`)}
-        ${[
-          ...(this.hideRestrictions ? [] : (model.virtualThresholds ?? []).map((l) => [l, "threshold"] as const)),
-          ...model.passableThresholds.map((l) => [l, "threshold passable"] as const),
-          ...model.impassableThresholds.map((l) => [l, "threshold impassable"] as const),
-        ].map(([[x0, y0, x1, y1], cls]) => {
-          const [a, c] = [pt(x0, y0).split(","), pt(x1, y1).split(",")];
-          return svg`<line x1=${a[0]} y1=${a[1]} x2=${c[0]} y2=${c[1]} class=${cls} />`;
-        })}
-        ${(this.hideRestrictions ? [] : model.walls).map(([x0, y0, x1, y1]) => {
-          const [a, c] = [pt(x0, y0).split(","), pt(x1, y1).split(",")];
-          return svg`<line x1=${a[0]} y1=${a[1]} x2=${c[0]} y2=${c[1]} class="wall" />`;
-        })}`;
   }
 
   /**
    * Tracé du robot : courbes lissées, plus marqué vers la fin (le plus récent),
    * et surface nettoyée en clair dessous. Pendant l'animation, il s'arrête au robot affiché.
    */
-  private _renderPath(pt: (x: number, y: number) => string, color: string) {
+  private _renderPath(pt: MapPoint, color: string) {
     const pal = this.palette!;
     // Tracé recalculé seulement si la carte, la partie affichée ou les couleurs changent (pas au zoom).
-    const body = guard([this.model, this._pathShown, color, pal.cleaned, pal.cleanedOpacity], () => this._pathBody(pt, color));
-    return svg`${body}${this._pathTail(pt, color)}`;
-  }
-
-  /** Points du tracé déjà affichés (s'arrête au robot affiché pendant l'animation). */
-  private _pathLines(pt: (x: number, y: number) => string): Array<{ cleaning: boolean; pts: number[][] }> {
     const model = this.model!;
-    let budget = this._pathShown;
-    const lines: Array<{ cleaning: boolean; pts: number[][] }> = [];
-    for (const line of model.path) {
-      const pts: number[][] = [];
-      for (let i = 0; i + 1 < line.points.length && budget > 0; i += 2, budget--) {
-        pts.push(pt(line.points[i], line.points[i + 1]).split(",").map(Number));
-      }
-      if (pts.length) lines.push({ cleaning: isCleaningPath(line.type), pts });
-    }
-    return lines;
-  }
-
-  /** Dernier point affiché du tracé (mm), sans reconstruire les lignes. */
-  private _lastPathPoint(): [number, number] | undefined {
-    let budget = this._pathShown;
-    let last: [number, number] | undefined;
-    for (const line of this.model!.path) {
-      const count = Math.min(Math.floor(line.points.length / 2), budget);
-      if (count > 0) last = [line.points[(count - 1) * 2], line.points[(count - 1) * 2 + 1]];
-      budget -= count;
-      if (budget <= 0) break;
-    }
-    return last;
-  }
-
-  /** Segment qui relie la fin du tracé au robot pendant son animation. */
-  private _pathTail(pt: (x: number, y: number) => string, color: string) {
-    const pose = this._pose;
-    if (!this._anim || !pose) return nothing;
-    const end = this._lastPathPoint();
-    if (!end) return nothing;
-    const [x1, y1] = pt(end[0], end[1]).split(",");
-    const [x2, y2] = pt(pose.x, pose.y).split(",");
-    return svg`<line class="tail" x1=${x1} y1=${y1} x2=${x2} y2=${y2} stroke=${color}
-      stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linecap="round" />`;
-  }
-
-  private _pathBody(pt: (x: number, y: number) => string, color: string) {
-    const model = this.model!;
-    const pal = this.palette!;
-    const lines = this._pathLines(pt);
-    const total = lines.reduce((n, l) => n + l.pts.length, 0);
-
-    // Surface nettoyée : traits larges opaques dans un groupe translucide (pas de cumul aux croisements).
-    const width = CLEAN_WIDTH_MM / model.grid;
-    const cleaned = svg`<g opacity=${pal.cleanedOpacity}>
-      ${lines
-        .filter((l) => l.cleaning && l.pts.length > 1)
-        .map((l) => svg`<path d=${smoothPath(l.pts)} fill="none" stroke=${pal.cleaned} stroke-width=${width}
-          stroke-linejoin="round" stroke-linecap="round" />`)}
-    </g>`;
-
-    // Trajet : morceaux de plus en plus opaques du début à la fin.
-    let index = 0;
-    const chunk = Math.max(8, Math.ceil(total / PATH_FADE_STEPS));
-    const strokes = lines.flatMap((l) => {
-      const out = [];
-      for (let i = 0; i < l.pts.length - 1; i += chunk) {
-        const part = l.pts.slice(i, i + chunk + 1);
-        const opacity = 0.3 + 0.7 * Math.min(1, (index + i + part.length) / Math.max(1, total));
-        out.push(svg`<path d=${smoothPath(part)} fill="none" stroke=${color} stroke-opacity=${opacity.toFixed(2)}
-          stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"
-          stroke-dasharray=${l.cleaning ? "none" : "4 3"} />`);
-      }
-      index += l.pts.length;
-      return out;
-    });
-    return svg`${cleaned}${strokes}`;
+    const body = guard([model, this._pathShown, color, pal.cleaned, pal.cleanedOpacity], () => renderPathBody(model, pal, pt, color, this._pathShown));
+    const tail = this._anim && this._pose ? renderPathTail(model, pt, color, this._pose, this._pathShown) : nothing;
+    return svg`${body}${tail}`;
   }
 
   /**
@@ -1160,7 +1009,7 @@ export class DcMapView extends LitElement {
         aria-label=${this.obstacleName?.(o.type) ?? this.obstacleLabel}
         style="transform:translate(${x}px, ${y}px) translate(-50%, -50%)"
         @pointerdown=${(e: Event) => e.stopPropagation()}
-        @click=${() => this.dispatchEvent(new CustomEvent("obstacle-tap", { detail: o, bubbles: true, composed: true }))}
+        @click=${() => fire(this, "obstacle-tap", o)}
       ></button>`;
     });
     return html`${obstacles}${router}${charger}${targets}${robot}`;

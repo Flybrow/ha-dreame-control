@@ -2,11 +2,12 @@
 
 import { LitElement, css, html, nothing, svg } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { errorText, isAdmin, type DeviceInfo } from "../api";
+import { errorText, isAdmin, migrationPlan, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import { localize, type StringKey } from "../i18n";
 import { legacyStatIds } from "./stats-rules";
 import { langOf } from "./format";
+import { renderSegmented } from "./widgets";
 
 type Metric = "total_cleaned_area" | "total_cleaning_time" | "cleaning_count";
 type Period = "week" | "month";
@@ -64,8 +65,7 @@ export class DcStatsChart extends LitElement {
       this._legacy = {};
       return;
     }
-    this.hass
-      .callWS<{ available: boolean; renames?: Array<{ key: string; to: string }> }>({ type: "dreame_control/migration/plan", entry_id: this.device.entry_id })
+    migrationPlan(this.hass, this.device.entry_id)
       .then((plan) => (this._legacy = legacyStatIds(plan.renames)))
       .catch(() => (this._legacy = {}));
   }
@@ -166,22 +166,20 @@ export class DcStatsChart extends LitElement {
     return html`
       <div class="row-label group">${this._t("activity")}</div>
       <div class="controls">
-        <div class="segmented">
-          ${METRICS.map(
-            (m) =>
-              html`<button class=${this._metric === m.key ? "on" : ""} aria-pressed=${this._metric === m.key ? "true" : "false"} @click=${() => (this._metric = m.key)}>
-                ${this._t(m.label)}
-              </button>`,
-          )}
-        </div>
-        <div class="segmented">
-          <button class=${this._period === "week" ? "on" : ""} aria-pressed=${this._period === "week" ? "true" : "false"} @click=${() => (this._period = "week")}>
-            ${this._t("per_week")}
-          </button>
-          <button class=${this._period === "month" ? "on" : ""} aria-pressed=${this._period === "month" ? "true" : "false"} @click=${() => (this._period = "month")}>
-            ${this._t("per_month")}
-          </button>
-        </div>
+        ${renderSegmented(
+          METRICS.map((m) => ({ value: m.key, label: this._t(m.label) })),
+          this._metric,
+          (key) => (this._metric = key),
+          this._t("activity"),
+        )}
+        ${renderSegmented(
+          [
+            { value: "week" as const, label: this._t("per_week") },
+            { value: "month" as const, label: this._t("per_month") },
+          ],
+          this._period,
+          (period) => (this._period = period),
+        )}
       </div>
       ${this._failed
         ? html`<div class="hint" role="alert">${this._t("error_prefix", { error: this._failed })}</div>`

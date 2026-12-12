@@ -19,7 +19,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from ..const import DOMAIN, LOGGER
-from .cleaning_zones import async_clean_zones
+from .cleaning_zones import async_clean_zones, iter_zones
 from .devices import selected_floor
 from .local_map import SIGNAL_UPDATED, get_local_map
 
@@ -27,7 +27,7 @@ UNIQUE_PART = "_cleaning_zone_"
 
 
 def _zones(floors: dict[str, dict[str, Any]]) -> dict[str, tuple[int, dict[str, Any]]]:
-    return {z["id"]: (int(floor), z) for floor, content in floors.items() for z in content.get("zones") or []}
+    return {z["id"]: (floor, z) for floor, z in iter_zones(floors)}
 
 
 class CleaningZoneButton(CoordinatorEntity, ButtonEntity):

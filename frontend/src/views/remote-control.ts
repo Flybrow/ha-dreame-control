@@ -123,12 +123,18 @@ export class DcRemote extends LitElement {
     pad.setPointerCapture(ev.pointerId);
     const rect = pad.getBoundingClientRect();
     this._origin = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-    this._move(ev);
+    // Position du doigt dès le contact : le premier ordre (et les suivants, doigt immobile)
+    // part dans cette direction, pas à l'arrêt.
+    this._place(ev);
     this._start();
   }
 
   private _move(ev: PointerEvent): void {
-    if (!this._active) return;
+    if (this._active) this._place(ev);
+  }
+
+  /** Bouton central sous le doigt, dans la limite du cercle. */
+  private _place(ev: PointerEvent): void {
     let x = ev.clientX - this._origin.x;
     let y = ev.clientY - this._origin.y;
     const dist = Math.hypot(x, y);

@@ -113,8 +113,6 @@ export const rotateBackground = (bg: Background, delta: number): Background => (
 /** Agrandit (facteur > 1) ou réduit l'image autour de son centre. */
 export const zoomBackground = (bg: Background, factor: number): Background => ({ ...bg, scale: round(bg.scale * factor, 3) });
 
-export const moveBackground = (bg: Background, dx: number, dy: number): Background => ({ ...bg, x: Math.round(bg.x + dx), y: Math.round(bg.y + dy) });
-
 /** Même placement (pour savoir s'il reste des réglages à enregistrer). */
 export const samePlacement = (a: Background | undefined, b: Background | undefined): boolean =>
   JSON.stringify(a ?? null) === JSON.stringify(b ?? null);

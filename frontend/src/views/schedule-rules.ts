@@ -39,9 +39,6 @@ const disabled = (x: Disabled) => (x.off ? { enabled: false } : {});
 const offOf = (raw: Record<string, any>): Disabled | undefined =>
   raw.enabled === undefined || raw.enabled === true ? {} : raw.enabled === false ? { off: true } : undefined;
 
-export const TRIGGER_KINDS = ["time", "away", "state"] as const;
-export const CONDITION_KINDS = ["state", "numeric", "time", "workday", "calendar"] as const;
-
 const ENTITY_ID = /^[a-z_]+\.[a-z0-9_]+$/;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 

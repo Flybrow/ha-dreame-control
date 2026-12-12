@@ -56,3 +56,73 @@ async def test_half_started_notifier_is_stopped_at_unload(hass):
     control.async_unload_entry_control(hass, entry)
     # Ses écoutes déjà posées sont retirées au déchargement.
     assert stopped == [True]
+
+
+# --- Suppression d'un appareil ------------------------------------------------------
+
+
+def _stored_keys(entry_id):
+    """Fichiers .storage propres à un appareil."""
+    return [f"{DOMAIN}.{kind}.{entry_id}" for kind in ("settings", "history", "migration", "local_map")]
+
+
+async def test_removed_device_forgets_its_storage_and_hides_panel(hass, hass_storage):
+    """Dernier appareil supprimé : réglages, historique, bascule et ajouts de carte effacés ;
+    panneau latéral retiré et phrases Assist désinscrites."""
+    from custom_components.dreame_control.control import panel
+
+    entry = _entry(hass)
+    for key in _stored_keys(entry.entry_id):
+        hass_storage[key] = {"version": 1, "minor_version": 1, "key": key, "data": {}}
+    hass.data[panel.DATA_PANEL_SHOWN] = True
+    unregistered = []
+    hass.data[control.DATA_ASSIST] = lambda: unregistered.append(True)
+    with patch.object(panel.frontend, "async_remove_panel") as remove_panel:
+        # Appelée par HA alors que l'entrée figure encore dans la liste : elle ne compte pas.
+        await control.async_remove_entry_control(hass, entry)
+    for key in _stored_keys(entry.entry_id):
+        assert key not in hass_storage, key
+    remove_panel.assert_called_once_with(hass, panel.PANEL_URL_PATH)
+    assert unregistered == [True]
+    assert control.DATA_ASSIST not in hass.data
+    assert panel.DATA_PANEL_SHOWN not in hass.data
+
+
+async def test_removed_device_keeps_panel_while_another_remains(hass, hass_storage):
+    """Un autre appareil reste : panneau et Assist gardés ; ses fichiers à lui intacts."""
+    from custom_components.dreame_control.control import panel
+
+    entry = _entry(hass)
+    other = MockConfigEntry(domain=DOMAIN, title="L10s")
+    other.add_to_hass(hass)
+    for key in _stored_keys(entry.entry_id) + _stored_keys(other.entry_id):
+        hass_storage[key] = {"version": 1, "minor_version": 1, "key": key, "data": {}}
+    hass.data[panel.DATA_PANEL_SHOWN] = True
+    unregistered = []
+    hass.data[control.DATA_ASSIST] = lambda: unregistered.append(True)
+    with patch.object(panel.frontend, "async_remove_panel") as remove_panel:
+        await control.async_remove_entry_control(hass, entry)
+    for key in _stored_keys(entry.entry_id):
+        assert key not in hass_storage, key
+    for key in _stored_keys(other.entry_id):
+        assert key in hass_storage, key
+    remove_panel.assert_not_called()
+    assert not unregistered
+    assert hass.data[panel.DATA_PANEL_SHOWN] is True
+
+
+async def test_removed_device_drops_loaded_settings_and_maps(hass, hass_storage):
+    """Réglages et ajouts de carte déjà chargés en mémoire : oubliés aussi (un appareil
+    recréé avec le même identifiant ne retrouverait pas les anciens)."""
+    from custom_components.dreame_control.control import local_map, settings as settings_api
+
+    entry = _entry(hass)
+    settings = await settings_api.async_load_settings(hass, entry.entry_id)
+    settings.data["consumable_threshold"] = 30
+    await settings.async_save()
+    local_map.get_local_map(hass, entry.entry_id)
+    with patch.object(control, "async_hide_panel"):
+        await control.async_remove_entry_control(hass, entry)
+    assert settings_api.get_settings(hass, entry.entry_id) is None
+    assert entry.entry_id not in hass.data.get(local_map.DATA_LOCAL_MAPS, {})
+    assert f"{DOMAIN}.settings.{entry.entry_id}" not in hass_storage

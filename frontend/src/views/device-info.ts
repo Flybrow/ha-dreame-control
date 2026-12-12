@@ -57,7 +57,7 @@ export const renderDeviceInfo = (device: DeviceInfo, vacuum: HassEntity | undefi
   const rows = deviceInfoRows(device, vacuum);
   if (!rows.length) return nothing;
   return html`<div class="block">
-    <h3 class="block-title">${t("device_info_title")}</h3>
+    <h3 class="block-title">${t("device")}</h3>
     <div class="list">
       ${rows.map(
         (r) => html`<div class="item">
