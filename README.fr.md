@@ -258,7 +258,7 @@ si vous n'en avez plus l'usage.
   échoue en cas de dépendance circulaire entre modules.
 - **Vérifications** : `scripts/check.sh` lance les vérifications locales
   (types, tests de l'interface avec Vitest — dont des tests de composants dans
-  un DOM, `frontend/test/dom/` —, bundle à jour, analyse statique ruff, tests
+  un DOM, `frontend/test/dom/` — et leur couverture, bundle à jour, analyse statique ruff, tests
   pytest ; `CHECK_SYNC=1` ajoute le contrôle du code amont généré).
   Le CI fait de même, plus hassfest et la validation HACS, avec les tests Python sur la version minimale annoncée
   (2026.10) et sur la plus récente que l'outil de test de Home Assistant
@@ -266,7 +266,11 @@ si vous n'en avez plus l'usage.
   version publiée de Home Assistant (`scripts/import_check.py`, qui échoue si pip n'a pas pu installer cette
   dernière version), et vérifie que
   le code amont généré correspond au script de synchro ; il tourne aussi chaque
-  semaine sans nouveau commit. Un test de contrat vérifie que
+  semaine sans nouveau commit.
+  Couverture des tests de l'interface : `npm run coverage` (dans `frontend/`)
+  l'affiche par fichier ; `scripts/check.sh` et le CI échouent sous le plancher
+  fixé dans `frontend/vitest.config.mjs` (lignes, branches, fonctions), à
+  relever quand des tests sont ajoutés. Un test de contrat vérifie que
   chaque commande et action appelée par l'interface existe côté serveur, et un
   autre que les fichiers de workflow du CI sont valides.
 - **Comparaison visuelle** (CI, job `visual`) : 13 scènes du mode démo

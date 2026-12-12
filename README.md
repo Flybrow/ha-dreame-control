@@ -238,8 +238,8 @@ no longer need them.
   demand (`chunks/`, languages and less used tabs). The build fails on a
   circular dependency between modules.
 - **Checks**: `scripts/check.sh` runs the local checks (types, interface tests
-  with Vitest — including component tests in a DOM, `frontend/test/dom/` —,
-  bundle up to date, ruff static analysis, pytest; `CHECK_SYNC=1`
+  with Vitest — including component tests in a DOM, `frontend/test/dom/` — and
+  their coverage, bundle up to date, ruff static analysis, pytest; `CHECK_SYNC=1`
   adds the generated upstream code check). CI does the same, plus hassfest and
   HACS validation,
   with the Python tests on the announced minimum version (2026.10) and on the
@@ -247,7 +247,11 @@ no longer need them.
   the integration with the **latest** Home Assistant release
   (`scripts/import_check.py`, which fails if pip could not install that latest
   release), and checks that the generated upstream code
-  matches the sync script; it also runs weekly without new commits. A contract test checks that every command and action called by the
+  matches the sync script; it also runs weekly without new commits.
+  Interface test coverage: `npm run coverage` (in `frontend/`) shows it per file;
+  `scripts/check.sh` and CI fail below the floor set in
+  `frontend/vitest.config.mjs` (lines, branches, functions), to be raised when
+  tests are added. A contract test checks that every command and action called by the
   interface exists on the server, and another that the CI workflow files are
   valid.
 - **Visual comparison** (CI, `visual` job): 13 demo-mode scenes
