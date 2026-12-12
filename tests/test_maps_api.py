@@ -325,7 +325,7 @@ async def test_unexpected_error_in_map_action_releases_lock(hass, hass_ws_client
         msg = await client.receive_json()
     assert msg["success"], msg
     assert calls == [3, 3]
-    assert "action de carte select en échec" in caplog.text
+    assert "dreame_control/maps/action a échoué" in caplog.text
     assert "Traceback" in caplog.text
 
 

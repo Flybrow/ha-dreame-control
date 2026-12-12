@@ -1,34 +1,30 @@
 // <dc-temp-map-banner> : après une cartographie, le robot attend une décision
 // sur la nouvelle carte (temporaire) : la garder ou revenir à l'ancienne.
 
-import { LitElement, css, html, nothing } from "lit";
+import { css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { decideTemporaryMap, type DeviceInfo, errorText, isAdmin, vacuumOf } from "../api";
-import type { HomeAssistant } from "../ha-types";
-import { localize, type StringKey } from "../i18n";
+import { type StringKey } from "../i18n";
 import { icon, mdiMapMarkerPath } from "../icons";
+import { DcElement } from "./dc-element";
 
 @customElement("dc-temp-map-banner")
-export class DcTempMapBanner extends LitElement {
-  @property({ attribute: false }) hass?: HomeAssistant;
+export class DcTempMapBanner extends DcElement {
   @property({ attribute: false }) device?: DeviceInfo;
 
   @state() private _busy = false;
   @state() private _error?: string;
 
-  private _t(key: StringKey, vars?: Record<string, string | number>) {
-    return localize(this.hass, key, vars);
-  }
 
   /** Par le serveur : robot joignable, une décision à la fois, réponse du robot vérifiée. */
   private async _decide(op: "keep" | "discard", confirmKey: StringKey) {
-    if (!this.device || !this.hass || !confirm(this._t(confirmKey))) return;
+    if (!this.device || !this.hass || !confirm(this.t(confirmKey))) return;
     this._busy = true;
     this._error = undefined;
     try {
       await decideTemporaryMap(this.hass, this.device.entry_id, op);
     } catch (err) {
-      this._error = this._t("error_prefix", { error: errorText(err, this.hass) });
+      this._error = this.t("error_prefix", { error: errorText(err, this.hass) });
     } finally {
       this._busy = false;
     }
@@ -39,19 +35,19 @@ export class DcTempMapBanner extends LitElement {
     if (!vac?.attributes.has_temporary_map) return nothing;
     return html`
       <div class="banner">
-        <div class="head">${icon(mdiMapMarkerPath, 20)} <b>${this._t("temp_map_title")}</b></div>
-        <p>${this._t("temp_map_text")}</p>
+        <div class="head">${icon(mdiMapMarkerPath, 20)} <b>${this.t("temp_map_title")}</b></div>
+        <p>${this.t("temp_map_text")}</p>
         ${this._error ? html`<p class="error">${this._error}</p>` : nothing}
         ${!isAdmin(this.hass)
           ? // Remplacer la carte est définitif : décision réservée aux administrateurs, comme
             // toute modification de carte.
-            html`<p class="hint">${this._t("temp_map_admin_only")}</p>`
+            html`<p class="hint">${this.t("temp_map_admin_only")}</p>`
           : html`<div class="actions">
           <button class="btn primary" ?disabled=${this._busy} @click=${() => this._decide("keep", "temp_map_keep_confirm")}>
-            ${this._t("temp_map_keep")}
+            ${this.t("temp_map_keep")}
           </button>
           <button class="btn" ?disabled=${this._busy} @click=${() => this._decide("discard", "temp_map_discard_confirm")}>
-            ${this._t("temp_map_discard")}
+            ${this.t("temp_map_discard")}
           </button>
         </div>`}
       </div>

@@ -34,11 +34,11 @@ export class DcVacuumView extends ViewBase {
     const a = vacuumActions(vac);
     return html`<div class="compact">
       <button class="cbtn main" ?disabled=${!a.main.enabled} @click=${() => this._call(a.main.service, vac)}>
-        ${icon(a.main.icon)} ${this._t(a.main.label)}
+        ${icon(a.main.icon)} ${this.t(a.main.label)}
       </button>
-      <button class="cbtn" title=${this._t("stop")} aria-label=${this._t("stop")} ?disabled=${!a.stop.enabled} @click=${() => this._call("stop", vac)}>${icon(mdiStop)}</button>
+      <button class="cbtn" title=${this.t("stop")} aria-label=${this.t("stop")} ?disabled=${!a.stop.enabled} @click=${() => this._call("stop", vac)}>${icon(mdiStop)}</button>
       ${a.dock.visible
-        ? html`<button class="cbtn" title=${this._t("dock")} aria-label=${this._t("dock")} ?disabled=${!a.dock.enabled} @click=${() => this._call("return_to_base", vac)}>
+        ? html`<button class="cbtn" title=${this.t("dock")} aria-label=${this.t("dock")} ?disabled=${!a.dock.enabled} @click=${() => this._call("return_to_base", vac)}>
             ${icon(mdiHomeImportOutline)}
           </button>`
         : nothing}
@@ -60,7 +60,7 @@ export class DcVacuumView extends ViewBase {
                 class=${on ? "on" : ""}
                 @click=${() => this._goSection(s.id)}
               >
-                ${icon(s.icon, 18)}<span>${this._t(s.label)}</span>
+                ${icon(s.icon, 18)}<span>${this.t(s.label)}</span>
               </button>`;
             })}
           </nav>`
@@ -71,7 +71,7 @@ export class DcVacuumView extends ViewBase {
 
   render() {
     // Sans appareil : la liste n'est pas encore arrivée (le cas « aucun robot » est traité par la carte).
-    if (!this.device) return renderLinesSkeleton(this._t("loading"));
+    if (!this.device) return renderLinesSkeleton(this.t("loading"));
     const vac = this._vacuum;
     const model = this._mapState.override?.model ?? this._model;
     // Carte tournée d'un quart de tour : largeur et hauteur échangées.

@@ -26,7 +26,7 @@ from homeassistant.helpers.storage import Store
 
 from ..const import DOMAIN, LOGGER
 from .cleaning_zones import ZONES, DuplicateName, check_names, from_legacy
-from .ws_util import error_text, log_failure, send_unknown_device
+from .ws_util import send_unknown_device, ws_guard
 
 STORAGE_VERSION = 1
 DATA_LOCAL_MAPS = f"{DOMAIN}_local_maps"
@@ -225,16 +225,6 @@ async def ws_subscribe(hass, connection, msg) -> None:
     connection.send_message(websocket_api.event_message(msg["id"], {"floors": dict(floors)}))
 
 
-async def _async_save(connection, msg, action) -> None:
-    try:
-        await action()
-    except Exception as err:  # noqa: BLE001 - écriture impossible : rien n'a changé
-        log_failure("ajout de carte non enregistré", err)
-        connection.send_error(msg["id"], "failed", error_text(err))
-        return
-    connection.send_result(msg["id"])
-
-
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "dreame_control/local_map/background",
@@ -246,21 +236,18 @@ async def _async_save(connection, msg, action) -> None:
 )
 @websocket_api.require_admin
 @websocket_api.async_response
+@ws_guard
 async def ws_background(hass, connection, msg) -> None:
     if not _known_entry(hass, connection, msg):
         return
     background = msg["background"]
     if background is not None:
-        try:
-            background = BACKGROUND(background)
-        except vol.Invalid as err:
-            connection.send_error(msg["id"], "invalid_format", str(err))
-            return
+        background = BACKGROUND(background)
         if not image_exists(hass, background["image_id"]):
             connection.send_error(msg["id"], "not_found", "Unknown image")
             return
-    local = get_local_map(hass, msg["entry_id"])
-    await _async_save(connection, msg, lambda: local.async_set_background(msg["floor"], background))
+    await get_local_map(hass, msg["entry_id"]).async_set_background(msg["floor"], background)
+    connection.send_result(msg["id"])
 
 
 @websocket_api.websocket_command(
@@ -273,25 +260,14 @@ async def ws_background(hass, connection, msg) -> None:
 )
 @websocket_api.require_admin
 @websocket_api.async_response
+@ws_guard
 async def ws_zones(hass, connection, msg) -> None:
     if not _known_entry(hass, connection, msg):
         return
+    zones = ZONES(msg["zones"])
     try:
-        zones = ZONES(msg["zones"])
-    except vol.Invalid as err:
-        connection.send_error(msg["id"], "invalid_format", str(err))
-        return
-    local = get_local_map(hass, msg["entry_id"])
-    try:
-        await local.async_set_zones(msg["floor"], zones)
+        await get_local_map(hass, msg["entry_id"]).async_set_zones(msg["floor"], zones)
     except DuplicateName as err:
         connection.send_error(msg["id"], "duplicate_name", err.name)
-        return
-    except vol.Invalid as err:
-        connection.send_error(msg["id"], "invalid_format", str(err))
-        return
-    except Exception as err:  # noqa: BLE001 - écriture impossible : rien n'a changé
-        log_failure("zones de nettoyage non enregistrées", err)
-        connection.send_error(msg["id"], "failed", error_text(err))
         return
     connection.send_result(msg["id"])

@@ -3,11 +3,10 @@
 // à faire glisser (position) ou à tirer par un coin (taille), plus rotation et opacité.
 // L'éditeur de carte transmet le cadre et ses déplacements (voir mapPart / onFrameChange).
 
-import { LitElement, css, html } from "lit";
+import { css, html } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
-import { deleteImage, errorText, setBackground, uploadImage, type DeviceInfo } from "../api";
-import type { HomeAssistant } from "../ha-types";
-import { localize, type StringKey } from "../i18n";
+import { deleteImage, type DeviceInfo, errorCode, errorText, setBackground, uploadImage } from "../api";
+import { type StringKey } from "../i18n";
 import { icon, mdiContentSave, mdiDelete, mdiFitToPageOutline, mdiImagePlus, mdiMinus, mdiPencil, mdiPlus, mdiRotateLeft, mdiRotateRight, mdiUndo } from "../icons";
 import {
   EMPTY_FLOOR,
@@ -27,6 +26,7 @@ import { ImageTooLarge, UnreadableImage, prepareImage } from "./background-image
 import { sectionStyles } from "./styles";
 import { type Message, renderMessage } from "./widgets";
 import { fire } from "../events";
+import { DcElement } from "./dc-element";
 
 /** L'étage affiché a changé pendant l'envoi de l'image : elle n'est pas posée sur l'autre. */
 class FloorChanged extends Error {}
@@ -36,8 +36,7 @@ const ZOOM_STEP = 1.02;
 const NO_SHAPES: Shape[] = [];
 
 @customElement("dc-background-editor")
-export class DcBackgroundEditor extends LitElement {
-  @property({ attribute: false }) hass?: HomeAssistant;
+export class DcBackgroundEditor extends DcElement {
   @property({ attribute: false }) device?: DeviceInfo;
   @property({ attribute: false }) model?: MapModel;
   @property({ attribute: false }) floor: LocalFloor = EMPTY_FLOOR;
@@ -53,9 +52,6 @@ export class DcBackgroundEditor extends LitElement {
   /** Cadre affiché, même objet tant que le placement ne change pas (pas de redessin). */
   private _frame: { of?: Background; shapes: Shape[] } = { shapes: NO_SHAPES };
 
-  private t(key: StringKey, vars?: Record<string, string | number>): string {
-    return localize(this.hass, key, vars);
-  }
 
   private get _saved(): Background | undefined {
     return this.floor.background;
@@ -105,7 +101,7 @@ export class DcBackgroundEditor extends LitElement {
       await setBackground(this.hass, this.device.entry_id, this._floorId, background);
       return true;
     } catch (err) {
-      this._message = { text: this.t("error_prefix", { error: errorText(err, this.hass) }), error: true };
+      this._message = this._failure(err);
       return false;
     } finally {
       this._busy = false;
@@ -144,7 +140,7 @@ export class DcBackgroundEditor extends LitElement {
           ? this.t("edit_map_changed")
           : err instanceof UnreadableImage
             ? this.t("bg_unreadable")
-            : err instanceof ImageTooLarge || (err as { code?: string }).code === "image_too_large"
+            : err instanceof ImageTooLarge || errorCode(err) === "image_too_large"
               ? this.t("bg_too_large")
               : this.t("error_prefix", { error: errorText(err, hass) });
       this._message = { text, error: true };

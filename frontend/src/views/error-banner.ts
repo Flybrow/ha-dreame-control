@@ -1,13 +1,13 @@
 // <dc-error-banner> : erreur ou avertissement en cours, avec l'explication
 // traduite par l'intégration, l'illustration de la solution et les actions utiles.
 
-import { LitElement, css, html, nothing } from "lit";
+import { css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { callVacuum, errorDetails, vacuumEntityOf, type DeviceInfo } from "../api";
-import type { HassEntity, HomeAssistant } from "../ha-types";
-import { localize, type StringKey } from "../i18n";
+import type { HassEntity } from "../ha-types";
 import { icon, mdiAlertCircle, mdiChevronDown, mdiChevronUp } from "../icons";
 import { canResume } from "./vacuum-actions";
+import { DcElement } from "./dc-element";
 
 interface ErrorInfo {
   code: number;
@@ -16,17 +16,13 @@ interface ErrorInfo {
 }
 
 @customElement("dc-error-banner")
-export class DcErrorBanner extends LitElement {
-  @property({ attribute: false }) hass?: HomeAssistant;
+export class DcErrorBanner extends DcElement {
   @property({ attribute: false }) device?: DeviceInfo;
 
   @state() private _open = false;
   @state() private _info?: ErrorInfo;
   private _loadedCode?: number;
 
-  private _t(key: StringKey) {
-    return localize(this.hass, key);
-  }
 
   private _entity(platform: string, key: string): HassEntity | undefined {
     const id = this.device?.entities[platform]?.[key];
@@ -81,20 +77,20 @@ export class DcErrorBanner extends LitElement {
         <button class="head" aria-expanded=${this._open ? "true" : "false"} @click=${() => (this._open = !this._open)}>
           ${icon(mdiAlertCircle, 20)}
           <span class="title">${title}</span>
-          <span class="more">${this._t("how_to_fix")} ${icon(this._open ? mdiChevronUp : mdiChevronDown, 18)}</span>
+          <span class="more">${this.t("how_to_fix")} ${icon(this._open ? mdiChevronUp : mdiChevronDown, 18)}</span>
         </button>
         ${this._open
           ? html`<div class="body">
               ${description ? html`<p>${description}</p>` : nothing}
               ${this._info?.image ? html`<img src="data:image/png;base64,${this._info.image}" alt="" />` : nothing}
               <div class="actions">
-                ${resumable ? html`<button class="btn primary" @click=${() => call("start")}>${this._t("resume")}</button>` : nothing}
+                ${resumable ? html`<button class="btn primary" @click=${() => call("start")}>${this.t("resume")}</button>` : nothing}
                 ${vacuum && hass.states[vacuum]?.state !== "docked"
-                  ? html`<button class="btn" @click=${() => call("return_to_base")}>${this._t("dock")}</button>`
+                  ? html`<button class="btn" @click=${() => call("return_to_base")}>${this.t("dock")}</button>`
                   : nothing}
                 ${clear && clear.state !== "unavailable"
                   ? html`<button class="btn" @click=${() => hass.callService("button", "press", { entity_id: clear.entity_id }).catch(() => undefined)}>
-                      ${this._t("clear_warning")}
+                      ${this.t("clear_warning")}
                     </button>`
                   : nothing}
               </div>

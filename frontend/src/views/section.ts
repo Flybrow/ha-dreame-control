@@ -3,17 +3,16 @@
 // La vue principale possède la carte ; chaque section décrit ce que la carte
 // doit afficher (formes, pièces sélectionnées) et reçoit les gestes de l'utilisateur.
 
-import { LitElement } from "lit";
 import { property, state } from "lit/decorators.js";
-import { type DeviceInfo, entityOf, errorText, vacuumOf } from "../api";
-import type { HassEntity, HomeAssistant } from "../ha-types";
-import { localize, type StringKey } from "../i18n";
+import { type DeviceInfo, entityOf, vacuumOf } from "../api";
+import type { HassEntity } from "../ha-types";
 import type { DcMapView, MapTapDetail } from "../map/map-view";
 import type { MapModel } from "../map/model";
 import type { Shape } from "../map/shapes";
 import { EMPTY_FLOOR, type Background, type LocalFloor } from "../map/local-map";
 import type { Message } from "./widgets";
 import { fire } from "../events";
+import { DcElement } from "./dc-element";
 
 export interface MapState {
   shapes: Shape[];
@@ -34,8 +33,7 @@ export const DEFAULT_MAP_STATE: MapState = { shapes: [], selected: EMPTY_SELECTI
 /** Mêmes formes (les sections recréent parfois le tableau à chaque rendu). */
 const sameShapes = (a: Shape[], b: Shape[]) => a === b || (a.length === b.length && a.every((s, i) => s === b[i]));
 
-export abstract class SectionBase extends LitElement {
-  @property({ attribute: false }) hass?: HomeAssistant;
+export abstract class SectionBase extends DcElement {
   @property({ attribute: false }) device?: DeviceInfo;
   @property({ attribute: false }) model?: MapModel;
   @property({ attribute: false }) mapView?: DcMapView;
@@ -61,16 +59,13 @@ export abstract class SectionBase extends LitElement {
       if (success) this._message = { text: success };
       return true;
     } catch (err) {
-      this._message = { text: this.t("error_prefix", { error: errorText(err, this.hass) }), error: true };
+      this._message = this._failure(err);
       return false;
     } finally {
       this._busy = false;
     }
   }
 
-  protected t(key: StringKey, vars?: Record<string, string | number>): string {
-    return localize(this.hass, key, vars);
-  }
 
   protected get vacuum(): HassEntity | undefined {
     return vacuumOf(this.hass, this.device);

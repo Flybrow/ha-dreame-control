@@ -60,11 +60,11 @@ export class DcConsoleView extends ViewBase {
 
   private _mapTitle(): string {
     const map = this._vacuum?.attributes.selected_map;
-    return map ? `${this._t("live_map")} · ${map}` : this._t("live_map");
+    return map ? `${this.t("live_map")} · ${map}` : this.t("live_map");
   }
 
   render() {
-    if (!this.device) return renderLinesSkeleton(this._t("loading"));
+    if (!this.device) return renderLinesSkeleton(this.t("loading"));
     const vac = this._vacuum;
     const current = this._currentSection;
     const withMap = !NO_MAP.includes(current);
@@ -82,7 +82,7 @@ export class DcConsoleView extends ViewBase {
               class=${on ? "on" : ""}
               @click=${() => this._open(s.id)}
             >
-              ${icon(s.icon, 18)}<span>${this._t(s.label)}</span>
+              ${icon(s.icon, 18)}<span>${this.t(s.label)}</span>
             </button>`;
           })}
         </nav>
@@ -98,7 +98,7 @@ export class DcConsoleView extends ViewBase {
             : nothing}
           <div class="side">
             ${control ? html`<dc-status-card .hass=${this.hass} .device=${this.device} .progress=${this._progress}></dc-status-card>` : nothing}
-            ${vac ? this._renderSection() : renderLinesSkeleton(this._t("loading"))}
+            ${vac ? this._renderSection() : renderLinesSkeleton(this.t("loading"))}
             ${control
               ? html`<dc-agenda-card .hass=${this.hass} .device=${this.device}></dc-agenda-card>
                   <dc-care-card .hass=${this.hass} .device=${this.device}></dc-care-card>`

@@ -25,11 +25,11 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
 from ..const import CONF_ICON_SET, LOGGER
-from .devices import DeviceNotFound, get_coordinator
+from .devices import get_coordinator
 from .local_map import get_local_map
 from .map_stream import build_payload
 from .robot_ops import NAME, RUNNING_TEXT, RobotError, backup_map, check_response, map_change, send_acknowledged
-from .ws_util import error_text, log_failure, send_unknown_device
+from .ws_util import ws_guard
 
 # Actions dont le robot renvoie une réponse à vérifier (les autres partent en
 # envoi asynchrone côté amont, ou ne répondent pas toujours).
@@ -47,12 +47,9 @@ def register(hass: HomeAssistant) -> None:
         websocket_api.async_register_command(hass, handler)
 
 
-def _device(hass: HomeAssistant, connection, msg):
-    try:
-        return get_coordinator(hass, msg["entry_id"]).device
-    except DeviceNotFound:
-        send_unknown_device(connection, msg["id"])
-        return None
+def _device(hass: HomeAssistant, msg):
+    """Appareil de la commande ; inconnu : DeviceNotFound (rendu par ws_guard)."""
+    return get_coordinator(hass, msg["entry_id"]).device
 
 
 def _describe_maps(device) -> dict[str, Any]:
@@ -91,9 +88,10 @@ def _describe_maps(device) -> dict[str, Any]:
 
 @websocket_api.websocket_command({vol.Required("type"): "dreame_control/maps/list", vol.Required("entry_id"): str})
 @websocket_api.async_response
+@ws_guard
 async def ws_maps_list(hass, connection, msg) -> None:
-    if device := _device(hass, connection, msg):
-        connection.send_result(msg["id"], await hass.async_add_executor_job(_describe_maps, device))
+    device = _device(hass, msg)
+    connection.send_result(msg["id"], await hass.async_add_executor_job(_describe_maps, device))
 
 
 @websocket_api.websocket_command(
@@ -107,19 +105,14 @@ async def ws_maps_list(hass, connection, msg) -> None:
     }
 )
 @websocket_api.async_response
+@ws_guard
 async def ws_recovery_map(hass, connection, msg) -> None:
     """Aperçu d'une version de récupération (format compact de carte)."""
-    device = _device(hass, connection, msg)
-    if device is None:
-        return
+    device = _device(hass, msg)
     entry = hass.config_entries.async_get_entry(msg["entry_id"])
     icon_set = entry.options.get(CONF_ICON_SET, 0) if entry else 0
 
-    try:
-        index = resolve_version(device, msg["map_id"], msg["index"], msg.get("name"))
-    except RobotError as err:
-        connection.send_error(msg["id"], err.code, str(err))
-        return
+    index = resolve_version(device, msg["map_id"], msg["index"], msg.get("name"))
 
     def build() -> str | None:
         map_data = device.recovery_map(msg["map_id"], index)
@@ -148,10 +141,9 @@ async def ws_recovery_map(hass, connection, msg) -> None:
 )
 @websocket_api.require_admin
 @websocket_api.async_response
+@ws_guard
 async def ws_maps_action(hass, connection, msg) -> None:
-    device = _device(hass, connection, msg)
-    if device is None:
-        return
+    device = _device(hass, msg)
     op = msg["op"]
     missing = [k for k in REQUIRED.get(op, ()) if k not in msg]
     if missing:
@@ -169,27 +161,19 @@ async def ws_maps_action(hass, connection, msg) -> None:
         "select": lambda: device.set_selected_map(msg["map_id"]),
         "fast_mapping": lambda: device.start_fast_mapping(),
     }
-    try:
-        async with map_change(hass, msg["entry_id"], device):
-            result = None
-            if op == "restore":
-                response = await _restore(hass, device, msg)
-            elif op == "rename":
-                # Envoi asynchrone côté amont : confirmé seulement par l'accusé de réception.
-                response = None
-                confirmed = await send_acknowledged(hass, device.rename_map, msg["map_id"], msg["name"])
-                result = {"confirmed": confirmed}
-            else:
-                response = await hass.async_add_executor_job(calls[op])
-            if op in CHECKED_ACTIONS:
-                check_response(response, CHECKED_ACTIONS[op])
-    except RobotError as err:
-        connection.send_error(msg["id"], err.code, str(err))
-        return
-    except Exception as err:  # noqa: BLE001 - message transmis à l'interface
-        log_failure(f"action de carte {op} en échec", err)
-        connection.send_error(msg["id"], "failed", error_text(err))
-        return
+    async with map_change(hass, msg["entry_id"], device):
+        result = None
+        if op == "restore":
+            response = await _restore(hass, device, msg)
+        elif op == "rename":
+            # Envoi asynchrone côté amont : confirmé seulement par l'accusé de réception.
+            response = None
+            confirmed = await send_acknowledged(hass, device.rename_map, msg["map_id"], msg["name"])
+            result = {"confirmed": confirmed}
+        else:
+            response = await hass.async_add_executor_job(calls[op])
+        if op in CHECKED_ACTIONS:
+            check_response(response, CHECKED_ACTIONS[op])
     if op == "delete":
         await _async_forget_local_floor(hass, msg["entry_id"], msg["map_id"])
     connection.send_result(msg["id"], result)
@@ -212,6 +196,7 @@ async def _async_forget_local_floor(hass: HomeAssistant, entry_id: str, map_id: 
 )
 @websocket_api.require_admin
 @websocket_api.async_response
+@ws_guard
 async def ws_temporary_map(hass, connection, msg) -> None:
     """Nouvelle carte après une cartographie : la garder ou revenir à l'ancienne.
 
@@ -219,23 +204,13 @@ async def ws_temporary_map(hass, connection, msg) -> None:
     avant « garder » : comme pour la cartographie rapide, les versions de récupération sont
     rattachées à la carte remplacée et disparaîtraient avec elle.
     """
-    device = _device(hass, connection, msg)
-    if device is None:
-        return
+    device = _device(hass, msg)
     method = device.save_temporary_map if msg["op"] == "keep" else device.discard_temporary_map
-    try:
-        async with map_change(hass, msg["entry_id"], device):
-            if not device.status.has_temporary_map:
-                # L'amont ne ferait rien et ne répondrait rien : refus explicite.
-                raise RobotError("not_found", "No new map is waiting for a decision")
-            check_response(await hass.async_add_executor_job(method), f"{msg['op']} new map")
-    except RobotError as err:
-        connection.send_error(msg["id"], err.code, str(err))
-        return
-    except Exception as err:  # noqa: BLE001 - message transmis à l'interface
-        log_failure("décision sur la nouvelle carte en échec", err)
-        connection.send_error(msg["id"], "failed", error_text(err))
-        return
+    async with map_change(hass, msg["entry_id"], device):
+        if not device.status.has_temporary_map:
+            # L'amont ne ferait rien et ne répondrait rien : refus explicite.
+            raise RobotError("not_found", "No new map is waiting for a decision")
+        check_response(await hass.async_add_executor_job(method), f"{msg['op']} new map")
     connection.send_result(msg["id"])
 
 
@@ -316,11 +291,10 @@ async def _restore_on(hass: HomeAssistant, device, msg: dict[str, Any], map_id):
 
 @websocket_api.websocket_command({vol.Required("type"): "dreame_control/map/wifi", vol.Required("entry_id"): str})
 @websocket_api.async_response
+@ws_guard
 async def ws_wifi_map(hass, connection, msg) -> None:
     """Couverture Wi-Fi mesurée par le robot sur la carte active (modèles compatibles)."""
-    device = _device(hass, connection, msg)
-    if device is None:
-        return
+    device = _device(hass, msg)
     entry = hass.config_entries.async_get_entry(msg["entry_id"])
     icon_set = entry.options.get(CONF_ICON_SET, 0) if entry else 0
 

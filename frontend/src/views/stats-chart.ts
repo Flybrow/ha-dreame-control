@@ -1,13 +1,13 @@
 // <dc-stats-chart> : activité par semaine ou par mois (statistiques longue durée de HA).
 
-import { LitElement, css, html, nothing, svg } from "lit";
+import { css, html, nothing, svg } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { errorText, isAdmin, migrationPlan, type DeviceInfo } from "../api";
-import type { HomeAssistant } from "../ha-types";
-import { localize, type StringKey } from "../i18n";
+import { type StringKey } from "../i18n";
 import { legacyStatIds } from "./stats-rules";
 import { langOf } from "./format";
 import { renderSegmented } from "./widgets";
+import { DcElement } from "./dc-element";
 
 type Metric = "total_cleaned_area" | "total_cleaning_time" | "cleaning_count";
 type Period = "week" | "month";
@@ -24,7 +24,7 @@ const METRICS: Array<{ key: Metric; label: StringKey; unit: string; scale: numbe
 ];
 
 @customElement("dc-stats-chart")
-export class DcStatsChart extends LitElement {
+export class DcStatsChart extends DcElement {
   /**
    * Unité affichée : celle du capteur pour les surfaces (m² ou ft² selon l'utilisateur,
    * statistiques enregistrées dans cette unité) ; heures traduites pour les durées
@@ -35,11 +35,10 @@ export class DcStatsChart extends LitElement {
       const id = this.device?.entities.sensor?.total_cleaned_area;
       return (id && this.hass?.states[id]?.attributes.unit_of_measurement) || metric.unit;
     }
-    if (metric.key === "total_cleaning_time") return this._t("unit_hours");
+    if (metric.key === "total_cleaning_time") return this.t("unit_hours");
     return metric.unit;
   }
 
-  @property({ attribute: false }) hass?: HomeAssistant;
   @property({ attribute: false }) device?: DeviceInfo;
 
   @state() private _metric: Metric = "total_cleaned_area";
@@ -70,9 +69,6 @@ export class DcStatsChart extends LitElement {
       .catch(() => (this._legacy = {}));
   }
 
-  private _t(key: StringKey, vars?: Record<string, string | number>) {
-    return localize(this.hass, key, vars);
-  }
 
   protected willUpdate(): void {
     if (this._legacy === undefined) {
@@ -148,12 +144,12 @@ export class DcStatsChart extends LitElement {
     const bw = w / Math.max(points.length, 1);
     const fmt = (v: number) => (metric.key === "total_cleaning_time" ? v.toFixed(1) : String(Math.round(v)));
     return html`
-      <div class="total">${fmt(total)} ${unit} · ${this._t(this._period === "week" ? "last_12_weeks" : "last_12_months")}</div>
-      <svg viewBox="0 0 ${w} ${h + 18}" class="chart" role="img" aria-label="${this._t(metric.label)} · ${fmt(total)} ${unit}">
+      <div class="total">${fmt(total)} ${unit} · ${this.t(this._period === "week" ? "last_12_weeks" : "last_12_months")}</div>
+      <svg viewBox="0 0 ${w} ${h + 18}" class="chart" role="img" aria-label="${this.t(metric.label)} · ${fmt(total)} ${unit}">
         ${values.map((v, i) => {
           const bh = (v / max) * h;
           return svg`<g>
-            <rect x=${i * bw + 3} y=${h - bh} width=${bw - 6} height=${Math.max(bh, 1)} rx="3" class="bar"><title>${this._t("label_value", { label: this._label(points[i].start), value: `${fmt(v)} ${unit}` })}</title></rect>
+            <rect x=${i * bw + 3} y=${h - bh} width=${bw - 6} height=${Math.max(bh, 1)} rx="3" class="bar"><title>${this.t("label_value", { label: this._label(points[i].start), value: `${fmt(v)} ${unit}` })}</title></rect>
             ${i % 2 === 0 || points.length <= 6 ? svg`<text x=${i * bw + bw / 2} y=${h + 13} class="axis">${this._label(points[i].start)}</text>` : nothing}
           </g>`;
         })}
@@ -164,30 +160,30 @@ export class DcStatsChart extends LitElement {
   render() {
     const points = this._points;
     return html`
-      <div class="row-label group">${this._t("activity")}</div>
+      <div class="row-label group">${this.t("activity")}</div>
       <div class="controls">
         ${renderSegmented(
-          METRICS.map((m) => ({ value: m.key, label: this._t(m.label) })),
+          METRICS.map((m) => ({ value: m.key, label: this.t(m.label) })),
           this._metric,
           (key) => (this._metric = key),
-          this._t("activity"),
+          this.t("activity"),
         )}
         ${renderSegmented(
           [
-            { value: "week" as const, label: this._t("per_week") },
-            { value: "month" as const, label: this._t("per_month") },
+            { value: "week" as const, label: this.t("per_week") },
+            { value: "month" as const, label: this.t("per_month") },
           ],
           this._period,
           (period) => (this._period = period),
         )}
       </div>
       ${this._failed
-        ? html`<div class="hint" role="alert">${this._t("error_prefix", { error: this._failed })}</div>`
+        ? html`<div class="hint" role="alert">${this.t("error_prefix", { error: this._failed })}</div>`
         : points === undefined
         ? html`<div class="hint">…</div>`
         : points.some((p) => p.change > 0)
           ? this._chart(points)
-          : html`<div class="hint">${this._t("no_stats")}</div>`}
+          : html`<div class="hint">${this.t("no_stats")}</div>`}
     `;
   }
 

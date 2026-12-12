@@ -11,7 +11,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 
 from ..const import DOMAIN, LOGGER
-from .ws_util import error_text, log_failure, send_unknown_device
+from .ws_util import send_unknown_device, ws_guard
 
 STORAGE_VERSION = 1
 
@@ -101,26 +101,22 @@ def ws_settings_get(hass, connection, msg) -> None:
 )
 @websocket_api.require_admin
 @websocket_api.async_response
+@ws_guard
 async def ws_settings_set(hass, connection, msg) -> None:
     settings = get_settings(hass, msg["entry_id"])
     if settings is None:
         send_unknown_device(connection, msg["id"])
         return
-    try:
-        changes = SCHEMA(msg["settings"])
-    except vol.Invalid as err:
-        connection.send_error(msg["id"], "invalid_format", str(err))
-        return
+    changes = SCHEMA(msg["settings"])
     previous = settings.data
     settings.data = {**previous, **changes}
     try:
         await settings.async_save()
-    except Exception as err:  # noqa: BLE001 - écriture impossible : rien n'a changé
-        # Ne couvre que les erreurs qui sortent du Store de HA (dossier impossible à créer,
-        # OSError de os.makedirs). Disque plein ou fichier non inscriptible (WriteError) sont
-        # interceptés et seulement journalisés par HA : ils ne sont pas détectables ici.
+    except Exception:
+        # Écriture impossible : rien ne change (ws_guard rend l'erreur). Ne couvre que les
+        # erreurs qui sortent du Store de HA (dossier impossible à créer, OSError de
+        # os.makedirs). Disque plein ou fichier non inscriptible (WriteError) sont interceptés
+        # et seulement journalisés par HA : ils ne sont pas détectables ici.
         settings.data = previous
-        log_failure("réglages non enregistrés", err)
-        connection.send_error(msg["id"], "failed", error_text(err))
-        return
+        raise
     connection.send_result(msg["id"], settings.data)

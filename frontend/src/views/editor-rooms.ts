@@ -3,7 +3,7 @@
 // arbre : même DOM, mêmes styles) ; la section lui délègue la carte quand l'outil est ouvert.
 
 import { html, nothing, type ReactiveController, type ReactiveControllerHost, type TemplateResult } from "lit";
-import { editRooms, errorText, type DeviceInfo, type RoomEdit, type RoomSetting } from "../api";
+import { type DeviceInfo, editRooms, errorCode, errorText, type RoomEdit, type RoomSetting } from "../api";
 import type { HomeAssistant } from "../ha-types";
 import type { StringKey } from "../i18n";
 import type { MapTapDetail } from "../map/map-view";
@@ -259,7 +259,7 @@ export class RoomsTool implements ReactiveController {
         res = await editRooms(this._host.hass!, this._host.device!.entry_id, edit!, false, mapId);
       } catch (err) {
         // Sauvegarde du robot impossible : l'utilisateur décide de continuer ou non.
-        if ((err as { code?: string }).code !== "backup_failed" || !confirm(this._deps.t("backup_failed_confirm", { error: errorText(err) }))) throw err;
+        if (errorCode(err) !== "backup_failed" || !confirm(this._deps.t("backup_failed_confirm", { error: errorText(err) }))) throw err;
         res = await editRooms(this._host.hass!, this._host.device!.entry_id, edit!, true, mapId);
       }
       // Nom : envoi asynchrone, confirmé seulement par l'accusé de réception du robot.

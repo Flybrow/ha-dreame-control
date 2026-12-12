@@ -1,13 +1,13 @@
 // <dc-notifications-card> : notifications téléphone, liste « À faire » et
 // rappel des commandes vocales Assist.
 
-import { LitElement, html, nothing } from "lit";
+import { html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { errorText, forgetWearThreshold, getSettings, setSettings, type DeviceInfo } from "../api";
-import type { HomeAssistant } from "../ha-types";
-import { localize, type StringKey } from "../i18n";
+import { type StringKey } from "../i18n";
 import { sectionStyles } from "./styles";
 import { renderError, renderSwitch } from "./widgets";
+import { DcElement } from "./dc-element";
 
 interface NotifySettings {
   notify_targets: string[];
@@ -25,16 +25,12 @@ interface Payload {
 }
 
 @customElement("dc-notifications-card")
-export class DcNotificationsCard extends LitElement {
-  @property({ attribute: false }) hass?: HomeAssistant;
+export class DcNotificationsCard extends DcElement {
   @property({ attribute: false }) device?: DeviceInfo;
 
   @state() private _data?: Payload;
   @state() private _error?: string;
 
-  private _t(key: StringKey, vars?: Record<string, string | number>) {
-    return localize(this.hass, key, vars);
-  }
 
   connectedCallback(): void {
     super.connectedCallback();
@@ -84,11 +80,11 @@ export class DcNotificationsCard extends LitElement {
     if (!d) return renderError(this._error);
     const s = d.settings;
     const toggle = (key: "notify_finished" | "notify_error" | "notify_consumable", label: StringKey) =>
-      html`<div class="item"><div class="grow title">${this._t(label)}</div>${renderSwitch(s[key], () => this._set({ [key]: !s[key] }), this._t(label))}</div>`;
+      html`<div class="item"><div class="grow title">${this.t(label)}</div>${renderSwitch(s[key], () => this._set({ [key]: !s[key] }), this.t(label))}</div>`;
     return html`
-      <h3 class="block-title">${this._t("notifications_title")}</h3>
+      <h3 class="block-title">${this.t("notifications_title")}</h3>
       ${d.notify_services.length
-        ? html`<div class="hint">${this._t("notify_targets")}</div>
+        ? html`<div class="hint">${this.t("notify_targets")}</div>
             <div class="list">
               ${d.notify_services.map(
                 (n) => html`<div class="item">
@@ -97,7 +93,7 @@ export class DcNotificationsCard extends LitElement {
                 </div>`,
               )}
             </div>`
-        : html`<div class="hint">${this._t("notify_none")}</div>`}
+        : html`<div class="hint">${this.t("notify_none")}</div>`}
       ${s.notify_targets.length
         ? html`<div class="list">
             ${toggle("notify_finished", "notify_finished")} ${toggle("notify_error", "notify_error")}
@@ -105,20 +101,20 @@ export class DcNotificationsCard extends LitElement {
           </div>`
         : nothing}
       <div class="item">
-        <div class="grow title">${this._t("todo_list")}</div>
+        <div class="grow title">${this.t("todo_list")}</div>
         <select
-          aria-label=${this._t("todo_list")}
+          aria-label=${this.t("todo_list")}
           .value=${s.todo_entity ?? ""}
           @change=${(e: Event) => this._set({ todo_entity: (e.target as HTMLSelectElement).value || null })}
         >
-          <option value="" ?selected=${!s.todo_entity}>${this._t("todo_none")}</option>
+          <option value="" ?selected=${!s.todo_entity}>${this.t("todo_none")}</option>
           ${d.todo_entities.map((id) => html`<option value=${id} ?selected=${s.todo_entity === id}>${this._friendly(id)}</option>`)}
         </select>
       </div>
       <div class="item">
-        <div class="grow title">${this._t("wear_threshold")}</div>
+        <div class="grow title">${this.t("wear_threshold")}</div>
         <select
-          aria-label=${this._t("wear_threshold")}
+          aria-label=${this.t("wear_threshold")}
           .value=${String(s.consumable_threshold)}
           @change=${(e: Event) => this._set({ consumable_threshold: Number((e.target as HTMLSelectElement).value) })}
         >
@@ -129,8 +125,8 @@ export class DcNotificationsCard extends LitElement {
       </div>
       ${renderError(this._error)}
 
-      <h3 class="block-title">${this._t("assist_title")}</h3>
-      <div class="hint">${this._t("assist_hint")}</div>
+      <h3 class="block-title">${this.t("assist_title")}</h3>
+      <div class="hint">${this.t("assist_hint")}</div>
     `;
   }
 

@@ -5,21 +5,7 @@
 
 import { html, nothing } from "lit";
 import { customElement, query, state } from "lit/decorators.js";
-import {
-  isDisplayedFloorSelected,
-  errorText,
-  isAdmin,
-  listHistory,
-  restoreSnapshot,
-  saveMapObjects,
-  saveRestrictions,
-  saveRoomSetting,
-  setCleaningZones,
-  type MapObjects,
-  type Restrictions,
-  type RoomSetting,
-  type Snapshot,
-} from "../api";
+import { errorCode, errorText, isAdmin, isDisplayedFloorSelected, listHistory, type MapObjects, restoreSnapshot, type Restrictions, type RoomSetting, saveMapObjects, saveRestrictions, saveRoomSetting, setCleaningZones, type Snapshot } from "../api";
 import { icon, mdiContentSave, mdiEye, mdiEyeOff, mdiHistory, mdiPlus, mdiUndo } from "../icons";
 import type { MapTapDetail } from "../map/map-view";
 import type { CarpetInfo } from "../map/model";
@@ -293,7 +279,7 @@ export class DcEditorSection extends SectionBase {
     try {
       await saveMapObjects(this.hass!, this.device!.entry_id, objects, mapId);
     } catch (err) {
-      if ((err as { code?: string }).code !== "backup_failed" || !confirm(this.t("backup_failed_confirm", { error: errorText(err) }))) throw err;
+      if (errorCode(err) !== "backup_failed" || !confirm(this.t("backup_failed_confirm", { error: errorText(err) }))) throw err;
       await saveMapObjects(this.hass!, this.device!.entry_id, objects, mapId, true);
     }
   }

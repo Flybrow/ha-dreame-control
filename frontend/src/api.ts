@@ -392,8 +392,11 @@ const rawText = (err: unknown): string => {
   return typeof err === "string" ? err : JSON.stringify(err);
 };
 
+/** Code d'une erreur (WebSocket de HA, RobotError du serveur) ; absent : undefined. */
+export const errorCode = (err: unknown): string | undefined => (err as { code?: string } | null | undefined)?.code;
+
 export const errorText = (err: unknown, hass?: HomeAssistant): string => {
-  const code = (err as { code?: string })?.code ?? "";
+  const code = errorCode(err) ?? "";
   const key = ERROR_KEYS[code];
   if (key && hass) return localize(hass, key);
   const detailKey = DETAIL_KEYS[code];

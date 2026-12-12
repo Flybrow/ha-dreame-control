@@ -33,8 +33,9 @@ def send_unknown_device(connection: websocket_api.ActiveConnection, msg_id: int)
 
 
 def ws_guard(handler):
-    """Commande WebSocket : robot inconnu, refus du robot (code et message) et toute autre
-    erreur (journalisée) rendus au client au lieu d'une réponse qui n'arrive jamais."""
+    """Commande WebSocket : robot inconnu, refus du robot (code et message), données refusées
+    (invalid_format) et toute autre erreur (journalisée, failed) rendus au client au lieu d'une
+    réponse qui n'arrive jamais."""
 
     @functools.wraps(handler)
     async def wrapper(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
@@ -44,6 +45,8 @@ def ws_guard(handler):
             send_unknown_device(connection, msg["id"])
         except RobotError as err:
             connection.send_error(msg["id"], err.code, str(err))
+        except vol.Invalid as err:
+            connection.send_error(msg["id"], "invalid_format", str(err))
         except Exception as err:  # noqa: BLE001 - message transmis à l'interface
             log_failure(f"{msg['type']} a échoué", err)
             connection.send_error(msg["id"], "failed", error_text(err))

@@ -1,14 +1,13 @@
 // Base commune des vues d'un appareil (disposition classique et disposition appli) :
 // abonnement à la carte, sections, verrou, couche « carte » (carte, bandeaux, boutons).
 
-import { LitElement, html, nothing } from "lit";
+import { html, nothing } from "lit";
 import { property, query, state } from "lit/decorators.js";
 import { callDreame, type DeviceInfo, isAdmin, type MapEvent, roomNamesFor, subscribeLocalMap, subscribeMap, subscribeNativeMap, vacuumOf } from "../api";
 import { LocalMapFeed, localFloorOf, zonesOf } from "../map/local-map";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import { deepActiveElement } from "../focus";
 import { haptic } from "../haptics";
-import { localize, type StringKey } from "../i18n";
 import {
   icon,
   mdiBattery,
@@ -46,6 +45,7 @@ import "./temp-map-banner";
 import { MapToolsMenu, renderMapTools } from "./map-tools";
 import { renderLinesSkeleton, renderMapSkeleton } from "./skeleton";
 import { openSection } from "./overview-shared";
+import { DcElement } from "./dc-element";
 
 /**
  * Onglets chargés à leur première ouverture (rarement utilisés : pas dans le bundle de
@@ -64,8 +64,7 @@ const RETRY_MAX = 60000;
 /** Délai avant de couper la carte d'un onglet caché (un aller-retour rapide ne la coupe pas). */
 const HIDDEN_PAUSE_MS = 30_000;
 
-export abstract class ViewBase extends LitElement {
-  @property({ attribute: false }) hass?: HomeAssistant;
+export abstract class ViewBase extends DcElement {
   @property({ attribute: false }) device?: DeviceInfo;
   /** Onglets proposés (défaut : tous). */
   @property({ attribute: false }) tabs?: Section[];
@@ -91,7 +90,7 @@ export abstract class ViewBase extends LitElement {
   @state() protected _obstacle?: Obstacle;
   /** Fenêtre de l'obstacle ouvert (photo, « Ignorer »). */
   private readonly _obstaclePopup = new ObstaclePopup(this, {
-    t: (key, vars) => this._t(key, vars),
+    t: (key, vars) => this.t(key, vars),
     vacuum: () => this._vacuum,
     current: () => this._obstacle,
     close: () => (this._obstacle = undefined),
@@ -162,9 +161,6 @@ export abstract class ViewBase extends LitElement {
   /** Section affichée : même instance tant que l'onglet et le robot ne changent pas. */
   private _sectionCache?: { key: string; el: SectionBase };
 
-  protected _t(key: StringKey, vars?: Record<string, string | number>) {
-    return localize(this.hass, key, vars);
-  }
 
   /** Page rechargée ou fermée avec des modifications non enregistrées : le navigateur demande. */
   private _onBeforeUnload = (ev: BeforeUnloadEvent) => {
@@ -293,7 +289,7 @@ export abstract class ViewBase extends LitElement {
    * modifications non enregistrées, l'utilisateur confirme d'abord.
    */
   confirmLeave(): boolean {
-    return !this._sectionEl?.isDirty() || confirm(this._t("unsaved_confirm"));
+    return !this._sectionEl?.isDirty() || confirm(this.t("unsaved_confirm"));
   }
 
   /** Ouvre un onglet puis agit sur sa section (une fois affichée). */
@@ -315,7 +311,7 @@ export abstract class ViewBase extends LitElement {
     const [x, y] = hold.mm;
     const done = (p: Promise<unknown>) => p.catch(() => undefined);
     // Nettoyer la pièce, aller ici, nettoyer autour : remplacent la tâche en cours.
-    if ((kind === "clean" || kind === "goto" || kind === "spot") && replacesTask(vac) && !confirm(this._t("replace_task_confirm"))) return;
+    if ((kind === "clean" || kind === "goto" || kind === "spot") && replacesTask(vac) && !confirm(this.t("replace_task_confirm"))) return;
     switch (kind) {
       case "clean":
         done(callDreame(this.hass, "vacuum_clean_segment", vac.entity_id, { segments: [hold.room] }));
@@ -543,10 +539,10 @@ export abstract class ViewBase extends LitElement {
       // Échec : connexion perdue, ou mise à jour de l'intégration (anciens fichiers retirés).
       return this._sectionFailed.has(tag)
         ? html`<div class="section-failed" role="alert">
-            <span>${this._t("tab_load_failed")}</span>
-            <button class="banner-close" @click=${() => location.reload()}>${this._t("reload")}</button>
+            <span>${this.t("tab_load_failed")}</span>
+            <button class="banner-close" @click=${() => location.reload()}>${this.t("reload")}</button>
           </div>`
-        : renderLinesSkeleton(this._t("loading"));
+        : renderLinesSkeleton(this.t("loading"));
     }
     // Un autre robot : nouvelle section, pour ne rien garder (sélections, brouillons) de l'ancien.
     const key = `${tag}:${this.device?.entry_id}`;
@@ -610,11 +606,11 @@ export abstract class ViewBase extends LitElement {
             .native=${this._nativeImage(model, mapState)}
             .background=${mapState.background ?? local.background ?? null}
             .cleaningZones=${zonesOf(local)}
-            .hintTouch=${this._t("hint_two_fingers")}
-            .hintWheel=${this._t("hint_ctrl_wheel")}
-            .deleteLabel=${this._t("delete")}
-            .obstacleLabel=${this._t("obstacle_label")}
-            .renderFailedLabel=${this._t("map_error")}
+            .hintTouch=${this.t("hint_two_fingers")}
+            .hintWheel=${this.t("hint_ctrl_wheel")}
+            .deleteLabel=${this.t("delete")}
+            .obstacleLabel=${this.t("obstacle_label")}
+            .renderFailedLabel=${this.t("map_error")}
             .obstacleName=${this._obstacleNameOf}
             @map-tap=${(e: CustomEvent<MapTapDetail>) => this._sectionEl?.onMapTap(e.detail)}
             @shape-change=${(e: CustomEvent<Shape>) => this._sectionEl?.onShapeChange(e.detail)}
@@ -642,13 +638,13 @@ export abstract class ViewBase extends LitElement {
             .roomStates=${this._roomStates}
           ></dc-map-view>`
         : this._error || model
-          ? html`<div class="message">${this._error ? this._t("map_error") : this._t("empty_map")}</div>`
-          : renderMapSkeleton(this._t("loading_map"))}
-      ${this._stale && !mapState.override ? html`<div class="chip stale" role="status">${this._t("map_stale")}</div>` : nothing}
+          ? html`<div class="message">${this._error ? this.t("map_error") : this.t("empty_map")}</div>`
+          : renderMapSkeleton(this.t("loading_map"))}
+      ${this._stale && !mapState.override ? html`<div class="chip stale" role="status">${this.t("map_stale")}</div>` : nothing}
       ${mapState.override
         ? html`<div class="banner">
             <span>${mapState.override.label}</span>
-            <button class="banner-close" @click=${() => this._sectionEl?.onOverrideClose()}>${icon(mdiClose, 18)} ${this._t("back_to_live")}</button>
+            <button class="banner-close" @click=${() => this._sectionEl?.onOverrideClose()}>${icon(mdiClose, 18)} ${this.t("back_to_live")}</button>
           </div>`
         : vac
           ? html`<div class="top ${withFabs ? "" : "full"}">
@@ -664,7 +660,7 @@ export abstract class ViewBase extends LitElement {
             {
               open: this._tools.open,
               active: this._locked || this._tilted || (this._native && !!this._mapCamera),
-              label: this._t("map_tools"),
+              label: this.t("map_tools"),
               onToggle: () => {
                 haptic("light");
                 this._tools.set(!this._tools.open);
@@ -701,17 +697,17 @@ export abstract class ViewBase extends LitElement {
       <div class="hold-menu" role="menu" style="left:${left}px;top:${top}px" @keydown=${this._holdMenuKey}>
         ${room
           ? html`<div class="hold-title">${room.name}</div>
-              ${item("clean", mdiBroom, this._t("clean_this_room"))}
+              ${item("clean", mdiBroom, this.t("clean_this_room"))}
               ${this._hasSections() && this._sections.some((s) => s.id === "clean")
-                ? item("select", mdiPlus, this._t("add_to_selection"))
+                ? item("select", mdiPlus, this.t("add_to_selection"))
                 : nothing}
               ${this._hasSections() && this._sections.some((s) => s.id === "edit")
-                ? item("settings", mdiCog, this._t("room_menu_settings"))
+                ? item("settings", mdiCog, this.t("room_menu_settings"))
                 : nothing}
               <div class="hold-sep"></div>`
           : nothing}
-        ${wifiPreview ? nothing : html`${item("goto", mdiMapMarker, this._t("go_here"))} ${item("spot", mdiBullseye, this._t("clean_spot"))}`}
-        ${router ? item("router", mdiRouterWireless, this._t("router_here")) : nothing}
+        ${wifiPreview ? nothing : html`${item("goto", mdiMapMarker, this.t("go_here"))} ${item("spot", mdiBullseye, this.t("clean_spot"))}`}
+        ${router ? item("router", mdiRouterWireless, this.t("router_here")) : nothing}
       </div>
     `;
   }
@@ -739,17 +735,17 @@ export abstract class ViewBase extends LitElement {
 
   private _mapButtonList(cls: string) {
     const list = [
-      html`<button class=${cls} title=${this._t("locate_robot")} @click=${() => this._map?.locate()}>${icon(mdiCrosshairsGps)}</button>`,
-      html`<button class="${cls} lock ${this._locked ? "on" : ""}" title=${this._t("lock_map")} aria-pressed=${this._locked ? "true" : "false"} @click=${this._toggleLock}>
+      html`<button class=${cls} title=${this.t("locate_robot")} @click=${() => this._map?.locate()}>${icon(mdiCrosshairsGps)}</button>`,
+      html`<button class="${cls} lock ${this._locked ? "on" : ""}" title=${this.t("lock_map")} aria-pressed=${this._locked ? "true" : "false"} @click=${this._toggleLock}>
         ${icon(this._locked ? mdiLock : mdiLockOpenVariant)}
       </button>`,
-      html`<button class="${cls} tilt ${this._tilted ? "on" : ""}" title=${this._t("view_3d")} aria-pressed=${this._tilted ? "true" : "false"} @click=${this._toggleTilt}>
+      html`<button class="${cls} tilt ${this._tilted ? "on" : ""}" title=${this.t("view_3d")} aria-pressed=${this._tilted ? "true" : "false"} @click=${this._toggleTilt}>
         <span class="tilt-text">${this._tilted ? "2D" : "3D"}</span>
       </button>`,
     ];
     if (this._mapCamera)
       list.push(
-        html`<button class="${cls} native ${this._native ? "on" : ""}" title=${this._t("map_native")} aria-pressed=${this._native ? "true" : "false"} @click=${this._toggleNative}>
+        html`<button class="${cls} native ${this._native ? "on" : ""}" title=${this.t("map_native")} aria-pressed=${this._native ? "true" : "false"} @click=${this._toggleNative}>
           ${icon(mdiImageOutline)}
         </button>`,
       );

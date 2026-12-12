@@ -2,11 +2,10 @@
 // Aperçu des entités renommées, puis bascule après confirmation ; ensuite, correction
 // (rejouable) des automatisations qui utilisent encore Dreame Vacuum.
 
-import { LitElement, html, nothing } from "lit";
+import { html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { DEVICES_CHANGED, DOMAIN, entityRegistry, errorText, isAdmin, migrationPlan, type DeviceInfo } from "../api";
 import type { HomeAssistant } from "../ha-types";
-import { localize, type StringKey } from "../i18n";
 import { listAllAutomations, listRobotAutomations, notifySchedulesChanged, type RobotAutomation } from "./automations";
 import {
   affectedAutomations,
@@ -31,6 +30,7 @@ import {
 import { sectionStyles } from "./styles";
 import { type Message, renderMessage } from "./widgets";
 import { fire } from "../events";
+import { DcElement } from "./dc-element";
 
 interface Plan {
   available: boolean;
@@ -61,8 +61,7 @@ const existingEntityIds = async (hass: HomeAssistant): Promise<Set<string>> => {
 };
 
 @customElement("dc-migration-card")
-export class DcMigrationCard extends LitElement {
-  @property({ attribute: false }) hass?: HomeAssistant;
+export class DcMigrationCard extends DcElement {
   @property({ attribute: false }) device?: DeviceInfo;
 
   @state() private _plan?: Plan;
@@ -78,9 +77,6 @@ export class DcMigrationCard extends LitElement {
   /** Après la bascule : automatisations encore à corriger (correction rejouable). */
   @state() private _repair?: { pending?: PendingFix; automations: AutomationRef[]; context: MigrationContext };
 
-  private _t(key: StringKey, vars?: Record<string, string | number>) {
-    return localize(this.hass, key, vars);
-  }
 
   connectedCallback(): void {
     super.connectedCallback();
@@ -176,7 +172,7 @@ export class DcMigrationCard extends LitElement {
     if (!editable.length && !manual.length) return { problem: false, failed };
     notifySchedulesChanged();
     return {
-      text: this._t("migration_automations_done", { count: updated, failed, manual: manualNames.size }),
+      text: this.t("migration_automations_done", { count: updated, failed, manual: manualNames.size }),
       problem: failed > 0 || manualNames.size > 0,
       failed,
     };
@@ -186,8 +182,8 @@ export class DcMigrationCard extends LitElement {
     if (!this.hass || !this.device || !this._plan) return;
     const state = this._state();
     if (state === "loading" || state === "busy" || state === "nothing") return;
-    if (state === "without_automations" && !confirm(this._t("migration_confirm_without_automations"))) return;
-    if (!confirm(this._t("migration_confirm"))) return;
+    if (state === "without_automations" && !confirm(this.t("migration_confirm_without_automations"))) return;
+    if (!confirm(this.t("migration_confirm"))) return;
     const entryId = this.device.entry_id;
     const planRenames = (this._plan.renames ?? []).map((r) => ({ from: r.from, to: r.to }));
     const source = this._source;
@@ -206,14 +202,14 @@ export class DcMigrationCard extends LitElement {
         type: `${DOMAIN}/migration/run`,
         entry_id: entryId,
       });
-      let text = this._t("migration_done", { count: res.renamed, failed: res.failed.length });
+      let text = this.t("migration_done", { count: res.renamed, failed: res.failed.length });
       // Automatisations qui visaient les anciens identifiants Dreame Control, les actions
       // dreame_vacuum.* ou l'appareil Dreame Vacuum : HA ne les réécrit pas. Fait ici, dans la
       // bascule demandée par l'utilisateur, renommages réussis seuls.
       const renames = doneRenames(planRenames, res.failed as Array<{ entity?: string }>);
       const fix = await this._fixAutomations(this._automations ?? [], this._context(renames, source));
       if (fix.text) text += " " + fix.text;
-      if (this._automationsError) text += " " + this._t("migration_automations_unreadable", { error: this._automationsError });
+      if (this._automationsError) text += " " + this.t("migration_automations_unreadable", { error: this._automationsError });
       // Tout est corrigé (ou signalé) : rien à rejouer. Sinon la correction reste proposée.
       if (!fix.failed && !this._automationsError) clearPendingFix(storage(), entryId);
       this._message = { text, error: fix.problem || !!this._automationsError };
@@ -221,7 +217,7 @@ export class DcMigrationCard extends LitElement {
       // Entités renommées : la page recharge la liste des robots.
       fire(this, DEVICES_CHANGED);
     } catch (err) {
-      this._message = { text: this._t("error_prefix", { error: errorText(err, this.hass) }), error: true };
+      this._message = this._failure(err);
     } finally {
       this._busy = false;
     }
@@ -236,10 +232,10 @@ export class DcMigrationCard extends LitElement {
     try {
       const fix = await this._fixAutomations(repair.automations, repair.context);
       if (!fix.failed) clearPendingFix(storage(), this.device.entry_id);
-      this._message = { text: fix.text ?? this._t("migration_repair_nothing"), error: fix.problem };
+      this._message = { text: fix.text ?? this.t("migration_repair_nothing"), error: fix.problem };
       this._repair = undefined;
     } catch (err) {
-      this._message = { text: this._t("error_prefix", { error: errorText(err, this.hass) }), error: true };
+      this._message = this._failure(err);
     } finally {
       this._busy = false;
     }
@@ -280,28 +276,28 @@ export class DcMigrationCard extends LitElement {
     // Entités de Dreame Vacuum sans équivalent : elles disparaîtront avec lui.
     const unmatched = plan.unmatched ?? [];
     return html`
-      <h3 class="block-title">${this._t("migration_title")}</h3>
+      <h3 class="block-title">${this.t("migration_title")}</h3>
       <div class="item" style="flex-direction:column;align-items:stretch">
         <div class="hint">
           ${plan.resume
-            ? this._t("migration_resume", { count: renames.length })
-            : this._t("migration_text", { source: plan.source_title ?? "Dreame Vacuum", count: renames.length })}
+            ? this.t("migration_resume", { count: renames.length })
+            : this.t("migration_text", { source: plan.source_title ?? "Dreame Vacuum", count: renames.length })}
         </div>
         ${unmatched.length
-          ? html`<div role="status" aria-live="polite" class="message error" style="margin-top:8px">${this._t("migration_unmatched", { count: unmatched.length })}</div>
+          ? html`<div role="status" aria-live="polite" class="message error" style="margin-top:8px">${this.t("migration_unmatched", { count: unmatched.length })}</div>
               <div class="sub" style="max-height:120px;overflow:auto;font-family:monospace;font-size:12px">
                 ${unmatched.map((key) => html`<div>${key}</div>`)}
               </div>`
           : nothing}
         ${this._automationsError
           ? html`<div role="status" aria-live="polite" class="message error" style="margin-top:8px">
-              ${this._t("migration_automations_unreadable", { error: this._automationsError })}
+              ${this.t("migration_automations_unreadable", { error: this._automationsError })}
             </div>`
           : this._automations === undefined && renames.length
-            ? html`<div class="hint" style="margin-top:8px">${this._t("loading")}</div>`
+            ? html`<div class="hint" style="margin-top:8px">${this.t("loading")}</div>`
             : this._renderAutomations(renames)}
         <button class="btn" style="align-self:flex-start;margin-top:8px" @click=${() => (this._details = !this._details)}>
-          ${this._t(this._details ? "migration_hide" : "migration_show")}
+          ${this.t(this._details ? "migration_hide" : "migration_show")}
         </button>
         ${this._details
           ? html`<div class="sub" style="max-height:200px;overflow:auto;margin-top:8px;font-family:monospace;font-size:12px">
@@ -309,7 +305,7 @@ export class DcMigrationCard extends LitElement {
             </div>`
           : nothing}
         <button class="btn primary" style="margin-top:8px" ?disabled=${["nothing", "busy", "loading"].includes(this._state())} @click=${this._run}>
-          ${this._t("migration_run")}
+          ${this.t("migration_run")}
         </button>
       </div>
     `;
@@ -319,15 +315,15 @@ export class DcMigrationCard extends LitElement {
   private _renderRepair(repair: NonNullable<DcMigrationCard["_repair"]>) {
     const { editable, manual } = affectedAutomations(repair.automations, repair.context);
     return html`
-      <h3 class="block-title">${this._t("migration_repair_title")}</h3>
+      <h3 class="block-title">${this.t("migration_repair_title")}</h3>
       <div class="item" style="flex-direction:column;align-items:stretch">
-        <div class="hint">${this._t("migration_repair_text")}</div>
+        <div class="hint">${this.t("migration_repair_text")}</div>
         ${this._renderAffected(editable, manual)}
         <div class="actions" style="margin-top:8px">
           ${editable.length
-            ? html`<button class="btn primary" ?disabled=${this._busy} @click=${this._runRepair}>${this._t("migration_repair_run")}</button>`
+            ? html`<button class="btn primary" ?disabled=${this._busy} @click=${this._runRepair}>${this.t("migration_repair_run")}</button>`
             : nothing}
-          <button class="btn" ?disabled=${this._busy} @click=${this._dismissRepair}>${this._t("migration_repair_dismiss")}</button>
+          <button class="btn" ?disabled=${this._busy} @click=${this._dismissRepair}>${this.t("migration_repair_dismiss")}</button>
         </div>
       </div>
     `;
@@ -344,13 +340,13 @@ export class DcMigrationCard extends LitElement {
     if (!editable.length && !manual.length) return nothing;
     return html`
       ${editable.length
-        ? html`<div class="hint" style="margin-top:8px">${this._t("migration_automations", { count: editable.length })}</div>
+        ? html`<div class="hint" style="margin-top:8px">${this.t("migration_automations", { count: editable.length })}</div>
             <div class="sub" style="max-height:120px;overflow:auto;font-size:12px">
               ${editable.map(({ automation }) => html`<div>${automation.name}</div>`)}
             </div>`
         : nothing}
       ${manual.length
-        ? html`<div role="status" aria-live="polite" class="message error" style="margin-top:8px">${this._t("migration_automations_manual", { count: manual.length })}</div>
+        ? html`<div role="status" aria-live="polite" class="message error" style="margin-top:8px">${this.t("migration_automations_manual", { count: manual.length })}</div>
             <div class="sub" style="font-size:12px">${manual.map((a) => html`<div>${a.name}</div>`)}</div>`
         : nothing}
     `;
