@@ -29,6 +29,8 @@ import { robotIcon, chargerIcon, routerIcon } from "./markers";
 import { moveHandle, translate, type Shape } from "./shapes";
 import { NO_FURNITURES, backgroundBox, backgroundUrl, type Background, type LocalFurniture } from "./local-map";
 import { mapViewStyles } from "./map-view.styles";
+import { distance, midpoint, zoomAt } from "./pinch";
+import { renderShapeLayer, type DragMode } from "./shape-layer";
 
 export interface MapTapDetail {
   room: number;
@@ -47,7 +49,7 @@ export type RoomStates = ReadonlyMap<number, "done" | "current" | "todo">;
 /** Glissement en cours d'une forme : déplacement ou poignée 0 / 1. */
 interface ShapeDrag {
   pointerId: number;
-  mode: "move" | 0 | 1;
+  mode: DragMode;
   start: [number, number];
   /** Position de départ à l'écran (px) : sans déplacement, c'est un simple toucher. */
   startPx: { x: number; y: number };
@@ -408,11 +410,10 @@ export class DcMapView extends LitElement {
   }
 
   private _zoomAt(factor: number, cx: number, cy: number): void {
-    const next = Math.min(this._fit * MAX_ZOOM, Math.max(this._fit * MIN_ZOOM, this._scale * factor));
-    const k = next / this._scale;
-    this._tx = cx - (cx - this._tx) * k;
-    this._ty = cy - (cy - this._ty) * k;
-    this._scale = next;
+    const view = zoomAt({ scale: this._scale, tx: this._tx, ty: this._ty }, factor, cx, cy, this._fit * MIN_ZOOM, this._fit * MAX_ZOOM);
+    this._scale = view.scale;
+    this._tx = view.tx;
+    this._ty = view.ty;
     this._userMoved = true;
   }
 
@@ -450,7 +451,7 @@ export class DcMapView extends LitElement {
     } else if (this._pointers.size === 2) {
       this._tapStart = undefined;
       const [a, b] = [...this._pointers.values()];
-      this._pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+      this._pinchDist = distance(a, b);
     }
   }
 
@@ -480,14 +481,14 @@ export class DcMapView extends LitElement {
     } else if (this._pointers.size === 2) {
       // Deux doigts : la carte suit leur milieu et zoome, comme en mode coopératif.
       const [pa, pb] = [...this._pointers.values()];
-      const before = { x: (pa.x + pb.x) / 2, y: (pa.y + pb.y) / 2 };
+      const before = midpoint(pa, pb);
       this._pointers.set(ev.pointerId, p);
       const [a, b] = [...this._pointers.values()];
-      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const mid = midpoint(a, b);
       this._tx += mid.x - before.x;
       this._ty += mid.y - before.y;
       this._userMoved = true;
-      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      const dist = distance(a, b);
       if (this._pinchDist > 0) this._zoomAt(dist / this._pinchDist, mid.x, mid.y);
       this._pinchDist = dist;
       return;
@@ -524,7 +525,7 @@ export class DcMapView extends LitElement {
     // Trois doigts puis deux : écart de référence recalculé, sinon le zoom saute.
     if (this._pointers.size === 2) {
       const [a, b] = [...this._pointers.values()];
-      this._pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+      this._pinchDist = distance(a, b);
     }
     const start = this._tapStart;
     this._tapStart = undefined;
@@ -548,11 +549,9 @@ export class DcMapView extends LitElement {
 
   private _touchInfo(touches: Touch[]) {
     const rect = this.getBoundingClientRect();
-    const [a, b] = [touches[0], touches[1]];
-    return {
-      mid: this._toFlat((a.clientX + b.clientX) / 2 - rect.left, (a.clientY + b.clientY) / 2 - rect.top),
-      dist: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
-    };
+    const [a, b] = [touches[0], touches[1]].map((t) => ({ x: t.clientX, y: t.clientY }));
+    const mid = midpoint(a, b);
+    return { mid: this._toFlat(mid.x - rect.left, mid.y - rect.top), dist: distance(a, b) };
   }
 
   private _touchHandler = {
@@ -669,66 +668,14 @@ export class DcMapView extends LitElement {
     if (!this.shapes.length) return nothing;
     const m = this._matrix();
     const shapes = this.shapes.map((s) => (this._drag?.original.id === s.id ? this._drag.current : s));
-    return html`<svg class="shapes">
-      ${shapes.map((shape) => {
-        const [x0, y0, x1, y1] = shape.points;
-        const a = this._project(m, x0, y0);
-        const b = this._project(m, x1, y1);
-        const down = (mode: ShapeDrag["mode"]) => (ev: PointerEvent) => this._onShapeDown(ev, shape, mode);
-        const move = (ev: PointerEvent) => this._onShapeMove(ev);
-        const up = (ev: PointerEvent) => this._onShapeUp(ev);
-        const handle = (p: [number, number], mode: 0 | 1) => svg`
-          <circle class="handle" cx=${p[0]} cy=${p[1]} r="11"
-            @pointerdown=${down(mode)} @pointermove=${move} @pointerup=${up} @pointercancel=${up} />`;
-        if (shape.kind === "point") {
-          return svg`<g class="target" transform="translate(${a[0]} ${a[1]})"
-            @pointerdown=${down("move")} @pointermove=${move} @pointerup=${up} @pointercancel=${up}>
-            <circle class="target-halo" r="22" /><circle class="target-dot" r="9" />
-          </g>`;
-        }
-        let body;
-        let del: [number, number];
-        if (shape.kind === "rect") {
-          const c = this._project(m, x1, y0);
-          const d = this._project(m, x0, y1);
-          // Cadre de l'image de fond : il couvre souvent toute la carte, son intérieur laisse
-          // donc passer les gestes de la carte (zoom, déplacement) ; poignée centrale pour le déplacer.
-          body =
-            shape.style === "background"
-              ? svg`<polygon class="frame ${shape.style}" points="${a} ${c} ${b} ${d}" />`
-              : svg`<polygon class="body ${shape.style}" points="${a} ${c} ${b} ${d}"
-            @pointerdown=${down("move")} @pointermove=${move} @pointerup=${up} @pointercancel=${up} />`;
-          del = c;
-        } else {
-          body = svg`<line class="body ${shape.style}" x1=${a[0]} y1=${a[1]} x2=${b[0]} y2=${b[1]}
-            @pointerdown=${down("move")} @pointermove=${move} @pointerup=${up} @pointercancel=${up} />`;
-          del = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - 22];
-        }
-        // Cadre de l'image de fond : on la retire depuis l'onglet, pas d'un geste sur la carte.
-        if (shape.style === "background") {
-          const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-          return svg`<g>${body}${handle(a, 0)}${handle(b, 1)}
-            <g class="move-handle" transform="translate(${mid[0]} ${mid[1]})"
-              @pointerdown=${down("move")} @pointermove=${move} @pointerup=${up} @pointercancel=${up}>
-              <circle r="16" /><path d="M0 -10 L0 10 M-10 0 L10 0 M-3 -7 L0 -10 L3 -7 M-3 7 L0 10 L3 7 M-7 -3 L-10 0 L-7 3 M7 -3 L10 0 L7 3" />
-            </g>
-          </g>`;
-        }
-        return svg`<g>
-          ${body}${handle(a, 0)}${handle(b, 1)}
-          <g class="delete" transform="translate(${del[0]} ${del[1]})" role="button" tabindex="0" aria-label=${this.deleteLabel}
-            @pointerdown=${(ev: PointerEvent) => ev.stopPropagation()} @click=${(ev: Event) => this._deleteShape(ev, shape)}
-            @keydown=${(ev: KeyboardEvent) => {
-              if (["Enter", " ", "Delete", "Backspace"].includes(ev.key)) {
-                ev.preventDefault();
-                this._deleteShape(ev, shape);
-              }
-            }}>
-            <circle r="11" /><path d="M-4 -4 L4 4 M4 -4 L-4 4" />
-          </g>
-        </g>`;
-      })}
-    </svg>`;
+    return renderShapeLayer(shapes, {
+      project: (x, y) => this._project(m, x, y),
+      onDown: (ev, shape, mode) => this._onShapeDown(ev, shape, mode),
+      onMove: (ev) => this._onShapeMove(ev),
+      onUp: (ev) => this._onShapeUp(ev),
+      onDelete: (ev, shape) => this._deleteShape(ev, shape),
+      deleteLabel: this.deleteLabel,
+    });
   }
 
   private _onWheel(ev: WheelEvent): void {
