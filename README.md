@@ -9,7 +9,7 @@ in your Home Assistant theme.
 
 ![Live map and room cleaning](https://raw.githubusercontent.com/Flybrow/ha-dreame-control/main/assets/en/clean-dark.png)
 
-> **Version 1.5.0.** Used daily on a DreameBot D10 Plus; features specific to
+> **Version 1.6.0.** Used daily on a DreameBot D10 Plus; features specific to
 > other models (camera, mop washing, carpet recognition…) are not yet
 > confirmed everywhere (see [Tested](#tested)). Feedback welcome in the
 > [issues](https://github.com/Flybrow/ha-dreame-control/issues).

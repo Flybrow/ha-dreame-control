@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.0 — 2026-12-12
 
 - **Map background image** (Map & zones › Background image): a plan of your home shown on the map, per floor, on all your screens. Drag its centre handle to place it, pull a corner to resize it; quarter turn, fine rotation, opacity, "Fit to map". Kept in Home Assistant: the robot does not see it.
 - **Tap a piece of furniture or a rug in Zone mode**: the cleaning zone around it is created (tap again to remove it). Robot or Home Assistant furniture, drawn or detected rugs.
