@@ -100,8 +100,14 @@ class History:
         """
         items = await self._load()
         known = {s["id"] for s in items}
-        # Sans étage noté, une version se restaurerait sur n'importe quel étage : ignorée.
-        new = [dict(s) for s in snapshots if s["id"] not in known and s.get("map_id") is not None]
+        new = []
+        for s in snapshots:
+            # Sans étage noté, une version se restaurerait sur n'importe quel étage : ignorée.
+            # Même identifiant (déjà là, ou répété dans le fichier) : une seule copie.
+            if s["id"] in known or s.get("map_id") is None:
+                continue
+            known.add(s["id"])
+            new.append(dict(s))
         if not new:
             return 0
         items.extend(new)

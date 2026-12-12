@@ -12,7 +12,7 @@ import re
 from typing import Any
 
 from homeassistant.const import EVENT_STATE_CHANGED
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, Context, HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
@@ -74,7 +74,7 @@ async def known_zone_names(hass: HomeAssistant) -> set[str]:
     return {z["name"] for floors in (await _device_floors(hass)).values() for c in floors.values() for z in c.get("zones") or []}
 
 
-async def zones_reply(hass: HomeAssistant, sentence: str, answers: dict[str, str]) -> str:
+async def zones_reply(hass: HomeAssistant, sentence: str, answers: dict[str, str], context: Context | None = None) -> str:
     name, repeats = zone_request(sentence)
     found = [(entry_id, match) for entry_id, floors in (await _device_floors(hass)).items() if (match := find_zone(floors, name))]
     if not found:
@@ -83,7 +83,7 @@ async def zones_reply(hass: HomeAssistant, sentence: str, answers: dict[str, str
         return answers["several"]
     entry_id, (_floor, zone) = found[0]
     try:
-        await async_clean_zones(hass, entry_id, [zone["name"]], repeats)
+        await async_clean_zones(hass, entry_id, [zone["name"]], repeats, context)
     except ServiceValidationError as err:
         if err.translation_key == "zone_other_floor":
             return answers["other_floor"].format(zone=zone["name"])
@@ -96,10 +96,10 @@ async def zones_reply(hass: HomeAssistant, sentence: str, answers: dict[str, str
 
 def async_setup_zone_sentences(hass: HomeAssistant, manager, lang_of) -> CALLBACK_TYPE:
     """Phrases de zones inscrites auprès du gestionnaire de conversation, tenues à jour."""
-    state: dict[str, Any] = {"names": frozenset(), "unsub": None}
+    state: dict[str, Any] = {"names": frozenset(), "unsub": None, "running": False, "again": False, "failed": False}
 
     async def on_zone(user_input, result) -> str | None:
-        return await zones_reply(hass, str(user_input.text), ZONE_ANSWERS[lang_of(user_input)])
+        return await zones_reply(hass, str(user_input.text), ZONE_ANSWERS[lang_of(user_input)], getattr(user_input, "context", None))
 
     async def refresh() -> None:
         names = frozenset(await known_zone_names(hass))
@@ -112,19 +112,43 @@ def async_setup_zone_sentences(hass: HomeAssistant, manager, lang_of) -> CALLBAC
         if (sentences := zone_sentences(set(names))) and sentences_compile(sentences):
             state["unsub"] = manager.register_trigger(sentences, on_zone)
 
-    @callback
-    def schedule(*_args) -> None:
-        hass.async_create_task(refresh())
+    async def run() -> None:
+        """Un seul calcul à la fois ; une demande pendant le calcul en relance un seul après.
+        Échec (zones illisibles) : journalisé une fois, pas à chaque demande."""
+        state["running"] = True
+        try:
+            while True:
+                state["again"] = False
+                try:
+                    await refresh()
+                    state["failed"] = False
+                except Exception:  # noqa: BLE001 - les commandes vocales des pièces restent
+                    if not state["failed"]:
+                        LOGGER.exception("Dreame Control : phrases Assist des zones non mises à jour")
+                    state["failed"] = True
+                if not state["again"]:
+                    return
+        finally:
+            state["running"] = False
 
     @callback
-    def vacuum_changed(event_data) -> bool:
-        # Comme pour les pièces : un appareil chargé ou retiré change l'état de son aspirateur
-        # (relecture peu coûteuse : zones en mémoire, rien n'est réinscrit sans changement).
-        return str(event_data.get("entity_id", "")).startswith("vacuum.")
+    def schedule(*_args) -> None:
+        if state["running"]:
+            state["again"] = True
+            return
+        hass.async_create_task(run())
+
+    @callback
+    def vacuum_added_or_removed(event_data) -> bool:
+        # Appareil chargé, rechargé ou retiré : son aspirateur apparaît ou disparaît. Les autres
+        # changements d'état (toutes les quelques secondes en nettoyage) ne changent pas les zones.
+        return str(event_data.get("entity_id", "")).startswith("vacuum.") and (
+            event_data.get("old_state") is None or event_data.get("new_state") is None
+        )
 
     unsubs = [
         async_dispatcher_connect(hass, SIGNAL_ANY_UPDATED, schedule),
-        hass.bus.async_listen(EVENT_STATE_CHANGED, schedule, event_filter=vacuum_changed),
+        hass.bus.async_listen(EVENT_STATE_CHANGED, schedule, event_filter=vacuum_added_or_removed),
     ]
     schedule()
 

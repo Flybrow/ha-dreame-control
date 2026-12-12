@@ -75,6 +75,13 @@ async def test_rooms_reply_found_several_none(hass):
     with patch.object(assist, "_vacuum_devices", return_value=[a, b]):
         assert await assist.rooms_reply(hass, "la cuisine deux fois", answers) == answers["rooms"].format(rooms="Cuisine")
     assert calls[0].data == {"entity_id": "vacuum.a", "segments": [4], "repeats": 2}
+    # Contexte de la personne qui parle transmis (journal de bord, droits).
+    from homeassistant.core import Context
+
+    spoken = Context(user_id="u1")
+    with patch.object(assist, "_vacuum_devices", return_value=[a]):
+        await assist.rooms_reply(hass, "la cuisine", answers, spoken)
+    assert calls[-1].context is spoken
     # Deux robots avec une « Cuisine » : on ne devine pas lequel.
     with patch.object(assist, "_vacuum_devices", return_value=[a, ("vacuum.b", _device({4: "Cuisine"}))]):
         assert await assist.rooms_reply(hass, "la cuisine", answers) == answers["several"]
@@ -82,7 +89,7 @@ async def test_rooms_reply_found_several_none(hass):
         assert await assist.rooms_reply(hass, "la cuisine", answers) == answers["none"]
     with patch.object(assist, "_vacuum_devices", return_value=[a]):
         assert await assist.rooms_reply(hass, "la vaisselle", answers) == answers["unknown"].format(text="la vaisselle")
-    assert len(calls) == 1
+    assert len(calls) == 2
 
 
 async def test_rooms_read_by_map_id_not_by_map_name(hass):
@@ -347,9 +354,11 @@ async def test_zones_reply_cleans_the_named_zone(hass):
 
     floors = {"e1": {"3": {"zones": [{"id": "a1b2c3", "name": "Canapé"}]}}, "e2": {"1": {"zones": [{"id": "d4e5f6", "name": "Bureau"}]}}}
     calls = []
+    contexts = []
 
     async def clean(_hass, entry_id, names, repeats=1, context=None):
         calls.append((entry_id, names, repeats))
+        contexts.append(context)
         if names == ["Bureau"]:
             raise ServiceValidationError(translation_domain="dreame_control", translation_key="zone_other_floor")
         return names
@@ -363,6 +372,11 @@ async def test_zones_reply_cleans_the_named_zone(hass):
     ):
         assert await assist_zones.zones_reply(hass, "nettoie la zone canape deux fois", fr) == "C'est parti : zone Canapé."
         assert calls == [("e1", ["Canapé"], 2)]
+        from homeassistant.core import Context
+
+        spoken = Context(user_id="u1")
+        await assist_zones.zones_reply(hass, "nettoie la zone canape", fr, spoken)
+        assert contexts[-1] is spoken
         assert await assist_zones.zones_reply(hass, "nettoie la zone bureau", fr) == "La zone Bureau est sur un autre étage que celui du robot."
         assert await assist_zones.zones_reply(hass, "nettoie la zone cuisine", fr) == "Je ne trouve pas la zone « cuisine »."
         floors["e2"]["1"]["zones"].append({"id": "f0f0f0", "name": "Canape"})
@@ -408,3 +422,34 @@ async def test_zone_sentences_follow_the_zones(hass):
         await hass.async_block_till_done()
         assert registered == {}
         unregister()
+
+
+async def test_zone_sentences_refresh_is_quiet_and_guarded(hass, caplog):
+    """Pas de recalcul à chaque mise à jour du robot ; zones illisibles : une erreur
+    journalisée une fois, pas une tâche en échec à chaque mise à jour."""
+    from unittest.mock import patch
+
+    from custom_components.dreame_control.control import assist_zones
+
+    class Manager:
+        def register_trigger(self, sentences, callback):
+            return lambda: None
+
+    calls = 0
+
+    async def known(_hass):
+        nonlocal calls
+        calls += 1
+        raise OSError("zones illisibles")
+
+    with patch.object(assist_zones, "known_zone_names", known):
+        unregister = assist_zones.async_setup_zone_sentences(hass, Manager(), lambda _u: "fr")
+        await hass.async_block_till_done()
+        hass.states.async_set("vacuum.a", "docked")  # aspirateur apparu : relu
+        await hass.async_block_till_done()
+        for state in ("cleaning", "returning", "docked"):  # simples changements d'état : rien
+            hass.states.async_set("vacuum.a", state)
+            await hass.async_block_till_done()
+        unregister()
+    assert calls == 2
+    assert sum("phrases Assist des zones" in r.getMessage() for r in caplog.records) == 1

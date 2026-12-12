@@ -17,7 +17,7 @@ import re
 import unicodedata
 
 from homeassistant.const import EVENT_STATE_CHANGED
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, Context, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
 from ..const import DOMAIN, LOGGER
@@ -285,16 +285,19 @@ def _segment(words: str, by_name: dict[str, tuple[int, str]]) -> list[str] | Non
     return found or None
 
 
-async def _call(hass: HomeAssistant, answers: dict[str, str], domain: str, service: str, data: dict, reply: str) -> str:
+async def _call(
+    hass: HomeAssistant, answers: dict[str, str], domain: str, service: str, data: dict, reply: str, context: Context | None = None
+) -> str:
+    # Contexte de la personne qui parle : journal de bord, traces et droits (comme un clic).
     try:
-        await hass.services.async_call(domain, service, data, blocking=True)
+        await hass.services.async_call(domain, service, data, blocking=True, context=context)
     except Exception as err:  # noqa: BLE001 - réponse vocale plutôt qu'une erreur muette
         LOGGER.warning("Dreame Control : commande vocale %s.%s en échec : %s", domain, service, err)
         return answers["failed"].format(error=error_text(err))
     return reply
 
 
-async def rooms_reply(hass: HomeAssistant, text: str, answers: dict[str, str]) -> str:
+async def rooms_reply(hass: HomeAssistant, text: str, answers: dict[str, str], context: Context | None = None) -> str:
     """Nettoyer les pièces nommées dans `text` ; réponse vocale.
 
     Plusieurs robots ont ces pièces (deux étages, deux robots) : on ne devine pas lequel.
@@ -318,7 +321,7 @@ async def rooms_reply(hass: HomeAssistant, text: str, answers: dict[str, str]) -
     vacuum, found, repeats = matches[0]
     data = {"entity_id": vacuum, "segments": [i for i, _ in found], "repeats": repeats}
     reply = answers["rooms"].format(rooms=", ".join(n for _, n in found))
-    return await _call(hass, answers, DOMAIN, "vacuum_clean_segment", data, reply)
+    return await _call(hass, answers, DOMAIN, "vacuum_clean_segment", data, reply, context)
 
 
 def async_setup_assist(hass: HomeAssistant) -> CALLBACK_TYPE | None:
@@ -329,7 +332,7 @@ def async_setup_assist(hass: HomeAssistant) -> CALLBACK_TYPE | None:
         return None
 
     async def on_rooms(user_input, result) -> str | None:
-        return await rooms_reply(hass, rooms_text(str(user_input.text)), ANSWERS[_lang(user_input)])
+        return await rooms_reply(hass, rooms_text(str(user_input.text)), ANSWERS[_lang(user_input)], getattr(user_input, "context", None))
 
     def simple(service: str, key: str):
         async def handler(user_input, result) -> str | None:
@@ -341,7 +344,7 @@ def async_setup_assist(hass: HomeAssistant) -> CALLBACK_TYPE | None:
             # aspirateur dans HA, même d'une autre marque.
             if len(vacuums) > 1 or len(hass.states.async_entity_ids("vacuum")) > 1:
                 return answers["several"]
-            return await _call(hass, answers, "vacuum", service, {"entity_id": vacuums[0]}, answers[key])
+            return await _call(hass, answers, "vacuum", service, {"entity_id": vacuums[0]}, answers[key], getattr(user_input, "context", None))
 
         return handler
 

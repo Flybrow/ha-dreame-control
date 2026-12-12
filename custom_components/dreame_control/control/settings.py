@@ -11,7 +11,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 
 from ..const import DOMAIN, LOGGER
-from .ws_util import error_text, send_unknown_device
+from .ws_util import error_text, log_failure, send_unknown_device
 
 STORAGE_VERSION = 1
 
@@ -120,7 +120,7 @@ async def ws_settings_set(hass, connection, msg) -> None:
         # OSError de os.makedirs). Disque plein ou fichier non inscriptible (WriteError) sont
         # interceptés et seulement journalisés par HA : ils ne sont pas détectables ici.
         settings.data = previous
-        LOGGER.warning("Dreame Control : réglages non enregistrés : %s", err)
+        log_failure("réglages non enregistrés", err)
         connection.send_error(msg["id"], "failed", error_text(err))
         return
     connection.send_result(msg["id"], settings.data)

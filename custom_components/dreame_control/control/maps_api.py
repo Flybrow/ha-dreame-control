@@ -29,7 +29,7 @@ from .devices import DeviceNotFound, get_coordinator
 from .local_map import get_local_map
 from .map_stream import build_payload
 from .robot_ops import NAME, RUNNING_TEXT, RobotError, backup_map, check_response, map_change, send_acknowledged
-from .ws_util import error_text, send_unknown_device
+from .ws_util import error_text, log_failure, send_unknown_device
 
 # Actions dont le robot renvoie une réponse à vérifier (les autres partent en
 # envoi asynchrone côté amont, ou ne répondent pas toujours).
@@ -187,7 +187,7 @@ async def ws_maps_action(hass, connection, msg) -> None:
         connection.send_error(msg["id"], err.code, str(err))
         return
     except Exception as err:  # noqa: BLE001 - message transmis à l'interface
-        LOGGER.warning("Dreame Control : action de carte %s en échec : %s", op, err)
+        log_failure(f"action de carte {op} en échec", err)
         connection.send_error(msg["id"], "failed", error_text(err))
         return
     if op == "delete":
@@ -233,7 +233,7 @@ async def ws_temporary_map(hass, connection, msg) -> None:
         connection.send_error(msg["id"], err.code, str(err))
         return
     except Exception as err:  # noqa: BLE001 - message transmis à l'interface
-        LOGGER.warning("Dreame Control : décision sur la nouvelle carte en échec : %s", err)
+        log_failure("décision sur la nouvelle carte en échec", err)
         connection.send_error(msg["id"], "failed", error_text(err))
         return
     connection.send_result(msg["id"])

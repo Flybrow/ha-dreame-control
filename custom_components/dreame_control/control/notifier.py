@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import Any
 
@@ -63,6 +64,8 @@ class Notifier:
         self._hass = hass
         self._entry_id = entry_id
         self._settings = settings
+        # Consommables dont l'alerte est en cours d'envoi.
+        self._sending: set[str] = set()
         self._unsubs: list[CALLBACK_TYPE] = []
         self._mac = ""
         self._ents: dict[str, dict[str, str]] | None = None
@@ -202,36 +205,60 @@ class Notifier:
                     self._settings.notified.discard(key)
                     changed = True
                 continue
-            if key in self._settings.notified:
+            # Déjà prévenu, ou envoi en cours (un second passage ne le double pas).
+            if key in self._settings.notified or key in self._sending:
                 continue
-            self._settings.notified.add(key)
-            changed = True
             name = state.attributes.get("friendly_name", key)
             t = self._texts()
+            calls: list[tuple[str, str, dict[str, Any]]] = []
             if data["notify_consumable"]:
-                self._notify(t["consumable"].format(name=name, value=int(value)), t["consumable_body"], {}, f"consumable_{key}")
+                calls += self._notify_calls(t["consumable"].format(name=name, value=int(value)), t["consumable_body"], {}, f"consumable_{key}")
             if data["todo_entity"]:
-                self._hass.async_create_task(
-                    self._safe_call("todo", "add_item", {"entity_id": data["todo_entity"], "item": t["todo"].format(name=name)})
-                )
+                calls.append(("todo", "add_item", {"entity_id": data["todo_entity"], "item": t["todo"].format(name=name)}))
+            if not calls:
+                # Rien à envoyer (alertes coupées) : noté, pour ne pas réessayer à chaque mise à jour.
+                self._settings.notified.add(key)
+                changed = True
+                continue
+            self._sending.add(key)
+            self._hass.async_create_task(self._deliver_consumable(key, calls))
         if changed:
             self._hass.async_create_task(self._settings.async_save_quietly())
 
     # --- Envoi et actions ---------------------------------------------------
 
-    @callback
-    def _notify(self, title: str, message: str, extra: dict[str, Any], kind: str) -> None:
+    async def _deliver_consumable(self, key: str, calls: list[tuple[str, str, dict[str, Any]]]) -> None:
+        """Consommable « prévenu » seulement si au moins un envoi a réussi : une cible
+        introuvable (appli réinstallée, liste supprimée) n'éteint pas l'alerte pour de bon."""
+        try:
+            results = await asyncio.gather(*(self._safe_call(*call) for call in calls))
+        finally:
+            self._sending.discard(key)
+        if any(results):
+            self._settings.notified.add(key)
+            await self._settings.async_save_quietly()
+
+    def _notify_calls(self, title: str, message: str, extra: dict[str, Any], kind: str) -> list[tuple[str, str, dict[str, Any]]]:
         """Une étiquette par type (et par consommable) : sur le téléphone, une fin de
         nettoyage ne remplace plus une erreur encore non lue."""
-        for target in self._settings.data["notify_targets"]:
-            payload = {"title": title, "message": message, "data": {"tag": f"{DOMAIN}_{self._entry_id}_{kind}", **extra}}
-            self._hass.async_create_task(self._safe_call("notify", target, payload))
+        return [
+            ("notify", target, {"title": title, "message": message, "data": {"tag": f"{DOMAIN}_{self._entry_id}_{kind}", **extra}})
+            for target in self._settings.data["notify_targets"]
+        ]
 
-    async def _safe_call(self, domain: str, service: str, data: dict[str, Any]) -> None:
+    @callback
+    def _notify(self, title: str, message: str, extra: dict[str, Any], kind: str) -> None:
+        for call in self._notify_calls(title, message, extra, kind):
+            self._hass.async_create_task(self._safe_call(*call))
+
+    async def _safe_call(self, domain: str, service: str, data: dict[str, Any]) -> bool:
+        """Envoi qui ne casse rien s'il échoue (journalisé) ; vrai s'il a réussi."""
         try:
             await self._hass.services.async_call(domain, service, data, blocking=True)
         except Exception as err:  # noqa: BLE001 - une notification ratée ne doit rien casser
             LOGGER.warning("Dreame Control : %s.%s a échoué : %s", domain, service, err)
+            return False
+        return True
 
     @callback
     def _on_action(self, event: Event) -> None:

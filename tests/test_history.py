@@ -42,3 +42,11 @@ async def test_history_import_merges_without_duplicates(hass):
     assert [s["id"] for s in items] == [current["id"], "abc123"]
     # Deuxième import du même fichier : rien de nouveau.
     assert await history.async_import([old]) == 0
+
+
+async def test_history_import_keeps_one_copy_of_a_repeated_version(hass):
+    """Même version deux fois dans le fichier (fusion à la main, ré-export) : ajoutée une fois."""
+    history = History(hass, "entry")
+    old = {"id": "abc123", "ts": 1_700_000_000, "map_id": 1, "reason": "edit", "data": {"walls": [], "zones": [], "no_mops": []}}
+    assert await history.async_import([old, dict(old)]) == 1
+    assert [s["id"] for s in await history.async_list()] == ["abc123"]

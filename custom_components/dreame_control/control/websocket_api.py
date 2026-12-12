@@ -10,13 +10,13 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
-from ..const import CONF_ICON_SET, LOGGER
+from ..const import CONF_ICON_SET
 from . import editor_api, maps_api, migration, robot_schedules, schedules_api
 from .const import DATA_STREAMS
 from .devices import DeviceNotFound, describe_devices, get_coordinator
 from .map_stream import RELOAD, async_subscribe, build_payload
 from .native_map import NoMapCamera, async_subscribe_native
-from .ws_util import error_text, send_unknown_device
+from .ws_util import error_text, log_failure, send_unknown_device
 
 ERR_NOT_FOUND = "not_found"
 
@@ -121,7 +121,7 @@ def _open_stream(
         connection.send_error(msg_id, ERR_NOT_FOUND, "No map camera")
         return
     except Exception as err:  # noqa: BLE001 - carte illisible : le client réessaiera
-        LOGGER.warning("Dreame Control : abonnement à la carte impossible : %s", err)
+        log_failure("abonnement à la carte impossible", err)
         connection.send_error(msg_id, "failed", error_text(err))
         return
 

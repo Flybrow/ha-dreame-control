@@ -26,7 +26,7 @@ from homeassistant.helpers.storage import Store
 
 from ..const import DOMAIN, LOGGER
 from .cleaning_zones import ZONES, DuplicateName, check_names, from_legacy
-from .ws_util import error_text, send_unknown_device
+from .ws_util import error_text, log_failure, send_unknown_device
 
 STORAGE_VERSION = 1
 DATA_LOCAL_MAPS = f"{DOMAIN}_local_maps"
@@ -229,7 +229,7 @@ async def _async_save(connection, msg, action) -> None:
     try:
         await action()
     except Exception as err:  # noqa: BLE001 - écriture impossible : rien n'a changé
-        LOGGER.warning("Dreame Control : ajout de carte non enregistré : %s", err)
+        log_failure("ajout de carte non enregistré", err)
         connection.send_error(msg["id"], "failed", error_text(err))
         return
     connection.send_result(msg["id"])
@@ -291,7 +291,7 @@ async def ws_zones(hass, connection, msg) -> None:
         connection.send_error(msg["id"], "invalid_format", str(err))
         return
     except Exception as err:  # noqa: BLE001 - écriture impossible : rien n'a changé
-        LOGGER.warning("Dreame Control : zones de nettoyage non enregistrées : %s", err)
+        log_failure("zones de nettoyage non enregistrées", err)
         connection.send_error(msg["id"], "failed", error_text(err))
         return
     connection.send_result(msg["id"])

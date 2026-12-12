@@ -129,6 +129,28 @@ async def test_consumable_added_once_to_todo(hass):
     notifier.stop()
 
 
+async def test_consumable_retried_when_nothing_was_delivered(hass):
+    """Téléphone et liste introuvables (appli réinstallée, liste supprimée) : le consommable n'est
+    pas marqué « prévenu » ; une fois la cible réparée, l'alerte part au passage suivant."""
+    notifier, listeners = await _setup(hass)
+    hass.states.async_set("vacuum.robot", "docked")
+    hass.states.async_set("sensor.robot_filter", "8", {"friendly_name": "Filtre", "unit_of_measurement": "%"})
+    listeners[0]()
+    await hass.async_block_till_done()
+    assert "filter_left" not in notifier._settings.notified
+    phone = async_mock_service(hass, "notify", "mobile_app_phone")
+    todo = async_mock_service(hass, "todo", "add_item")
+    listeners[0]()
+    await hass.async_block_till_done()
+    assert len(phone) == 1 and len(todo) == 1
+    assert "filter_left" in notifier._settings.notified
+    # Prévenu : plus rien ensuite.
+    listeners[0]()
+    await hass.async_block_till_done()
+    assert len(phone) == 1 and len(todo) == 1
+    notifier.stop()
+
+
 async def test_error_notified_once_and_not_at_startup(hass):
     notify = async_mock_service(hass, "notify", "mobile_app_phone")
     notifier, listeners = await _setup(hass)
