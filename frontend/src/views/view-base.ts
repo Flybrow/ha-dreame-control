@@ -1,30 +1,15 @@
 // Base commune des vues d'un appareil (disposition classique et disposition appli) :
-// abonnement à la carte, sections, verrou, couche « carte » (carte, bandeaux, boutons).
+// sections, couche « carte » (carte, bandeaux, boutons). Abonnement à la carte, menu
+// d'appui long et chargement des onglets : map-subscription.ts, hold-menu.ts, section-loader.ts.
 
 import { html, nothing } from "lit";
 import { property, query, state } from "lit/decorators.js";
-import { callDreame, type DeviceInfo, isAdmin, type MapEvent, roomNamesFor, subscribeLocalMap, subscribeMap, subscribeNativeMap, vacuumOf } from "../api";
+import { type DeviceInfo, type MapEvent, roomNamesFor, subscribeLocalMap, subscribeNativeMap, vacuumOf } from "../api";
 import { LocalMapFeed, localFloorOf, zonesOf } from "../map/local-map";
-import type { HassEntity, HomeAssistant } from "../ha-types";
+import type { HassEntity } from "../ha-types";
 import { deepActiveElement } from "../focus";
 import { haptic } from "../haptics";
-import {
-  icon,
-  mdiBattery,
-  mdiBroom,
-  mdiBullseye,
-  mdiClose,
-  mdiCog,
-  mdiCrosshairsGps,
-  mdiFloorPlan,
-  mdiImageOutline,
-  mdiLock,
-  mdiLockOpenVariant,
-  mdiMapMarker,
-  mdiPlus,
-  mdiRouterWireless,
-  mdiTimerOutline,
-} from "../icons";
+import { icon, mdiBattery, mdiBroom, mdiClose, mdiCrosshairsGps, mdiFloorPlan, mdiImageOutline, mdiLock, mdiLockOpenVariant, mdiTimerOutline } from "../icons";
 import type { DcMapView, MapHoldDetail, MapTapDetail, RoomStates, ShapeTapDetail } from "../map/map-view";
 import "../map/map-view";
 import { MapModel, type Obstacle } from "../map/model";
@@ -38,31 +23,16 @@ import "./maintenance-section";
 import { obstacleName } from "./obstacles";
 import { ObstaclePopup } from "./obstacle-popup";
 import { ProgressTracker, type CleaningProgress } from "./progress";
-import { isAvailable, replacesTask } from "./vacuum-actions";
 import { DEFAULT_MAP_STATE, type MapState, type SectionBase } from "./section";
 import { SECTIONS, type Section } from "./sections";
 import "./temp-map-banner";
-import { MapToolsMenu, renderMapTools } from "./map-tools";
+import { MapToolsMenu, readMapFlag, renderMapTools, saveMapFlag } from "./map-tools";
+import { MapSubscription } from "./map-subscription";
+import { HoldMenu } from "./hold-menu";
+import { SectionLoader } from "./section-loader";
 import { renderLinesSkeleton, renderMapSkeleton } from "./skeleton";
 import { openSection } from "./overview-shared";
 import { DcElement } from "./dc-element";
-
-/**
- * Onglets chargés à leur première ouverture (rarement utilisés : pas dans le bundle de
- * chaque page de HA). Nettoyage et Entretien restent dans le bundle.
- */
-export const LAZY_SECTIONS: Record<string, () => Promise<unknown>> = {
-  "dc-editor-section": () => import("./editor-section"),
-  "dc-schedules-section": () => import("./schedules-section"),
-  "dc-settings-section": () => import("./settings-section"),
-  "dc-history-section": () => import("./history-section"),
-};
-
-/** Nouvel essai d'abonnement à la carte : 2 s, puis de plus en plus espacé (1 min max). */
-const RETRY_MIN = 2000;
-const RETRY_MAX = 60000;
-/** Délai avant de couper la carte d'un onglet caché (un aller-retour rapide ne la coupe pas). */
-const HIDDEN_PAUSE_MS = 30_000;
 
 export abstract class ViewBase extends DcElement {
   @property({ attribute: false }) device?: DeviceInfo;
@@ -108,14 +78,25 @@ export abstract class ViewBase extends DcElement {
   /** Image native reçue du serveur (sans robot ni trajet) et son abonnement. */
   private readonly _nativeFeed = new NativeFeed(
     () => this.requestUpdate(),
-    () => this._onReady(),
+    () => this._feed.reconnected(),
   );
   /** Ajouts gardés par HA (image de fond, meubles), par étage. */
   private readonly _localFeed = new LocalMapFeed(() => this.requestUpdate());
   /** Nettoyage en cours : pièces terminées / en cours, surface restante. */
   @state() protected _progress?: CleaningProgress;
-  /** Menu de l'appui long sur la carte. */
+  /** Appui long sur la carte : son menu. */
   @state() protected _hold?: MapHoldDetail;
+  private readonly _holdMenu = new HoldMenu(this, {
+    t: (key, vars) => this.t(key, vars),
+    vacuum: () => this._vacuum,
+    current: () => this._hold,
+    close: () => (this._hold = undefined),
+    preview: () => this._mapState.override?.model,
+    live: () => this._model,
+    hasSection: (section) => this._hasSections() && this._sections.some((s) => s.id === section),
+    withSection: (section, action) => void this._withSection(section, action),
+    mapSize: () => (this._map ? { width: this._map.clientWidth, height: this._map.clientHeight } : undefined),
+  });
   private _tracker = new ProgressTracker();
   private _roomStates?: RoomStates;
   private _roomStatesKey = "";
@@ -123,41 +104,45 @@ export abstract class ViewBase extends DcElement {
   @query("dc-map-view") protected _map?: DcMapView;
   @query(".section") protected _sectionEl?: SectionBase;
 
-  private _unsub?: Promise<() => Promise<void>>;
-  private _subscribedTo?: string;
-  /** Numéro d'abonnement : les messages d'un ancien abonnement sont ignorés. */
-  private _gen = 0;
-  private _retryTimer?: number;
-  private _retryDelay = RETRY_MIN;
-  private _conn?: HomeAssistant["connection"];
-  /** Reconnexion (redémarrage de HA) : on se réabonne, l'intégration peut avoir rechargé. */
-  private _onReady = () => {
-    window.clearTimeout(this._retryTimer);
-    this._retryDelay = RETRY_MIN;
-    this._retryTimer = window.setTimeout(() => this._subscribe(true), 1000);
-  };
+  /** Abonnement à la carte en direct du robot affiché. */
+  private readonly _feed = new MapSubscription(this, {
+    entry: () => this.device?.entry_id,
+    robotChanged: () => {
+      const entry = this.device?.entry_id;
+      this._locked = readMapFlag(entry, "lock");
+      this._tilted = readMapFlag(entry, "tilt");
+      this._native = readMapFlag(entry, "native");
+      this._nativeFeed.clear();
+      this._localFeed.clear();
+      this._model = undefined;
+      this._lastMap = undefined;
+      this._obstacle = undefined;
+      this._hold = undefined;
+      this._error = false;
+      this._stale = false;
+    },
+    opened: (hass, entry) => {
+      this._syncNative();
+      this._localFeed.start((cb) => subscribeLocalMap(hass, entry, cb));
+    },
+    closed: () => {
+      this._nativeFeed.stop();
+      this._localFeed.stop();
+    },
+    map: (ev) => {
+      this._error = false;
+      this._stale = false;
+      this._lastMap = ev;
+      this._model = this._buildModel(ev);
+    },
+    failed: () => {
+      this._nativeFeed.stop();
+      this._error = !this._model;
+      // Une carte est déjà affichée mais n'est plus mise à jour : le dire, sans l'effacer.
+      this._stale = !!this._model;
+    },
+  });
   private _themeKey = "";
-  /**
-   * Onglet caché depuis un moment (tablette murale, écran éteint) : flux de carte
-   * coupé pour ne pas faire interroger le robot en continu ; repris au retour.
-   */
-  private _paused = false;
-  private _hideTimer?: number;
-  private _onVisibility = () => {
-    window.clearTimeout(this._hideTimer);
-    if (document.hidden) {
-      this._hideTimer = window.setTimeout(() => {
-        if (!document.hidden) return;
-        this._paused = true;
-        window.clearTimeout(this._retryTimer);
-        this._retryTimer = undefined;
-        this._unsubscribe();
-      }, HIDDEN_PAUSE_MS);
-    } else if (this._paused) {
-      this._paused = false;
-      this._subscribe(true);
-    }
-  };
   /** Section affichée : même instance tant que l'onglet et le robot ne changent pas. */
   private _sectionCache?: { key: string; el: SectionBase };
 
@@ -172,23 +157,12 @@ export abstract class ViewBase extends DcElement {
   connectedCallback(): void {
     super.connectedCallback();
     window.addEventListener("beforeunload", this._onBeforeUnload);
-    document.addEventListener("visibilitychange", this._onVisibility);
-    this._subscribe();
-    // Ouvert dans un onglet déjà caché : aucun « visibilitychange » ne viendra, on arme la pause.
-    if (document.hidden) this._onVisibility();
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
     window.removeEventListener("beforeunload", this._onBeforeUnload);
-    document.removeEventListener("visibilitychange", this._onVisibility);
     this._tools.set(false);
-    window.clearTimeout(this._hideTimer);
-    this._paused = false;
-    this._unsubscribe();
-    window.clearTimeout(this._retryTimer);
-    this._conn?.removeEventListener("ready", this._onReady);
-    this._conn = undefined;
   }
 
   protected willUpdate(changed: Map<string, unknown>): void {
@@ -201,11 +175,11 @@ export abstract class ViewBase extends DcElement {
       this._obstacle = undefined;
     }
     if (changed.has("device")) {
-      this._subscribe();
+      this._feed.subscribe();
       // Même robot, caméra de carte apparue ou retirée : l'image native suit.
       this._syncNative();
     }
-    else if (changed.has("hass") && !this._unsub && this._retryTimer === undefined) this._subscribe();
+    else if (changed.has("hass") && !this._feed.active && !this._feed.retrying) this._feed.subscribe();
     if (changed.has("hass") && this.hass) {
       const themes = this.hass.themes as { darkMode?: boolean; theme?: string } | undefined;
       const selected = (this.hass as { selectedTheme?: SelectedTheme }).selectedTheme;
@@ -298,72 +272,25 @@ export abstract class ViewBase extends DcElement {
     openSection(this, section);
     // Onglet chargé à la demande : attendre qu'il soit là (sinon l'action serait perdue).
     const tag = SECTIONS.find((s) => s.id === section)?.tag;
-    if (tag && !(await this._loadSection(tag))) return;
+    if (tag && !(await this._loader.load(tag))) return;
     await this.updateComplete;
     if (this._sectionEl) action(this._sectionEl);
   }
 
-  private _holdAction(kind: "clean" | "select" | "settings" | "goto" | "spot" | "router"): void {
-    const hold = this._hold;
-    const vac = this._vacuum;
-    this._hold = undefined;
-    if (!hold || !vac || !this.hass) return;
-    const [x, y] = hold.mm;
-    const done = (p: Promise<unknown>) => p.catch(() => undefined);
-    // Nettoyer la pièce, aller ici, nettoyer autour : remplacent la tâche en cours.
-    if ((kind === "clean" || kind === "goto" || kind === "spot") && replacesTask(vac) && !confirm(this.t("replace_task_confirm"))) return;
-    switch (kind) {
-      case "clean":
-        done(callDreame(this.hass, "vacuum_clean_segment", vac.entity_id, { segments: [hold.room] }));
-        break;
-      case "goto":
-        done(callDreame(this.hass, "vacuum_goto", vac.entity_id, { x, y }));
-        break;
-      case "spot":
-        done(callDreame(this.hass, "vacuum_clean_spot", vac.entity_id, { points: [[x, y]], repeats: 1 }));
-        break;
-      case "router":
-        // Position du routeur pour la carte Wi-Fi (refusée par le robot pendant un nettoyage).
-        done(callDreame(this.hass, "vacuum_set_router_position", vac.entity_id, { x, y }));
-        break;
-      case "select":
-        this._withSection("clean", (el) => (el as SectionBase & { selectRoom?(id: number): void }).selectRoom?.(hold.room));
-        break;
-      case "settings":
-        this._withSection("edit", (el) => (el as SectionBase & { openRoom?(id: number): void }).openRoom?.(hold.room));
-        break;
-    }
-  }
-
-  /** Choix d'affichage de la carte gardés par robot dans le navigateur (verrou, 3D, carte native). */
-  private _flagKey(flag: "lock" | "tilt" | "native"): string {
-    return `dreame_control.${flag}.${this.device?.entry_id}`;
-  }
-
-  private _readFlag(flag: "lock" | "tilt" | "native"): boolean {
-    return localStorage.getItem(this._flagKey(flag)) === "1";
-  }
-
-  /** Choix basculé par l'utilisateur : retour haptique, puis gardé. */
-  private _saveFlag(flag: "lock" | "tilt" | "native", on: boolean): void {
-    haptic("selection");
-    localStorage.setItem(this._flagKey(flag), on ? "1" : "0");
-  }
-
   protected _toggleLock(): void {
     this._locked = !this._locked;
-    this._saveFlag("lock", this._locked);
+    saveMapFlag(this.device?.entry_id, "lock", this._locked);
   }
 
   protected _toggleTilt(): void {
     this._tilted = !this._tilted;
-    this._saveFlag("tilt", this._tilted);
+    saveMapFlag(this.device?.entry_id, "tilt", this._tilted);
     this._syncNative();
   }
 
   protected _toggleNative(): void {
     this._native = !this._native;
-    this._saveFlag("native", this._native);
+    saveMapFlag(this.device?.entry_id, "native", this._native);
     this._syncNative();
   }
 
@@ -374,7 +301,7 @@ export abstract class ViewBase extends DcElement {
    * abonnement à la carte (reconnexion, retour sur la page) le relance.
    */
   private _syncNative(): void {
-    const want = this._native && !this._tilted && !!this._mapCamera && !!this._unsub && !!this.hass && !!this.device;
+    const want = this._native && !this._tilted && !!this._mapCamera && this._feed.active && !!this.hass && !!this.device;
     const hass = this.hass;
     const entry = this.device?.entry_id;
     this._nativeFeed.sync(want, (cb) => subscribeNativeMap(hass!, entry!, cb));
@@ -403,71 +330,6 @@ export abstract class ViewBase extends DcElement {
     // mise à jour de HA.
     if (!sameNative(next, this._nativeRef)) this._nativeRef = next;
     return this._nativeRef;
-  }
-
-  /** @param retry nouvel essai pour le même robot : la dernière carte reste affichée. */
-  private _subscribe(retry = false): void {
-    window.clearTimeout(this._retryTimer);
-    this._retryTimer = undefined;
-    if (!this.hass || !this.device || !this.isConnected || this._paused) return;
-    const entry = this.device.entry_id;
-    if (!retry && this._subscribedTo === entry && this._unsub) return;
-    if (this._conn !== this.hass.connection) {
-      this._conn?.removeEventListener("ready", this._onReady);
-      this._conn = this.hass.connection;
-      this._conn.addEventListener("ready", this._onReady);
-    }
-    const sameRobot = this._subscribedTo === entry;
-    this._unsubscribe();
-    this._subscribedTo = entry;
-    if (!sameRobot) {
-      this._locked = this._readFlag("lock");
-      this._tilted = this._readFlag("tilt");
-      this._native = this._readFlag("native");
-      this._nativeFeed.clear();
-      this._localFeed.clear();
-      this._model = undefined;
-      this._lastMap = undefined;
-      this._obstacle = undefined;
-      this._hold = undefined;
-      this._error = false;
-      this._stale = false;
-      this._retryDelay = RETRY_MIN;
-    }
-    const gen = ++this._gen;
-    const unsub = subscribeMap(this.hass, entry, 0, (ev: MapEvent) => {
-      if (gen !== this._gen) return;
-      // L'intégration a été rechargée : le flux d'origine est terminé.
-      if ((ev as { reload?: boolean }).reload) return this._onReady();
-      this._error = false;
-      this._stale = false;
-      this._retryDelay = RETRY_MIN;
-      this._lastMap = ev;
-      this._model = this._buildModel(ev);
-    });
-    this._unsub = unsub;
-    this._syncNative();
-    const hass = this.hass;
-    this._localFeed.start((cb) => subscribeLocalMap(hass, entry, cb));
-    unsub.catch(() => {
-      if (gen !== this._gen) return;
-      this._unsub = undefined;
-      this._nativeFeed.stop();
-      this._error = !this._model;
-      // Une carte est déjà affichée mais n'est plus mise à jour : le dire, sans l'effacer.
-      this._stale = !!this._model;
-      this._retryTimer = window.setTimeout(() => this._subscribe(true), this._retryDelay);
-      this._retryDelay = Math.min(this._retryDelay * 2, RETRY_MAX);
-    });
-  }
-
-  private _unsubscribe(): void {
-    const unsub = this._unsub;
-    this._unsub = undefined;
-    this._gen++;
-    this._nativeFeed.stop();
-    this._localFeed.stop();
-    unsub?.then((fn) => fn()).catch(() => undefined);
   }
 
   protected get _vacuum(): HassEntity | undefined {
@@ -502,42 +364,15 @@ export abstract class ViewBase extends DcElement {
     return sections.some((s) => s.id === this._section) ? this._section : sections[0].id;
   }
 
-  /** Chargement des onglets à la demande (vrai : prêt ; faux : en échec). */
-  private _sectionLoads = new Map<string, Promise<boolean>>();
-  private _sectionFailed = new Set<string>();
-
-  /** Charge un onglet à la demande (une fois) ; vrai une fois l'élément défini. */
-  private _loadSection(tag: string): Promise<boolean> {
-    const load = LAZY_SECTIONS[tag];
-    if (!load || customElements.get(tag)) return Promise.resolve(true);
-    let promise = this._sectionLoads.get(tag);
-    if (!promise) {
-      promise = load()
-        .then(() => customElements.whenDefined(tag))
-        .then(() => true)
-        .catch(() => {
-          this._sectionFailed.add(tag);
-          return false;
-        })
-        .finally(() => this.requestUpdate());
-      this._sectionLoads.set(tag, promise);
-    }
-    return promise;
-  }
-
-  /** Onglet prêt à afficher ; sinon son chargement est lancé. */
-  private _sectionReady(tag: string): boolean {
-    if (!LAZY_SECTIONS[tag] || customElements.get(tag)) return true;
-    void this._loadSection(tag);
-    return false;
-  }
+  /** Onglets chargés à la demande. */
+  private readonly _loader = new SectionLoader(() => this.requestUpdate());
 
   protected _renderSection() {
     const current = this._currentSection;
     const { tag } = this._sections.find((s) => s.id === current)!;
-    if (!this._sectionReady(tag)) {
+    if (!this._loader.ready(tag)) {
       // Échec : connexion perdue, ou mise à jour de l'intégration (anciens fichiers retirés).
-      return this._sectionFailed.has(tag)
+      return this._loader.failed(tag)
         ? html`<div class="section-failed" role="alert">
             <span>${this.t("tab_load_failed")}</span>
             <button class="banner-close" @click=${() => location.reload()}>${this.t("reload")}</button>
@@ -654,7 +489,7 @@ export abstract class ViewBase extends DcElement {
             </div>`
           : nothing}
       ${this._obstacle ? this._obstaclePopup.render(this._obstacle) : nothing}
-      ${this._hold ? this._renderHoldMenu(this._hold) : nothing}
+      ${this._hold ? this._holdMenu.render(this._hold) : nothing}
       ${withFabs
         ? renderMapTools(
             {
@@ -676,57 +511,6 @@ export abstract class ViewBase extends DcElement {
         : nothing}
     `;
   }
-
-  /** Menu de l'appui long : actions sur la pièce touchée et sur le point. */
-  private _renderHoldMenu(hold: MapHoldDetail) {
-    const wifiPreview = !!this._mapState.override?.model.wifi;
-    const shown = this._mapState.override?.model ?? this._model;
-    const room = wifiPreview ? undefined : shown?.rooms.find((r) => r.id === hold.room && !r.hidden);
-    const router = this.device?.capabilities?.wifi_map && isAdmin(this.hass);
-    if (wifiPreview && !router) return nothing;
-    const ready = isAvailable(this._vacuum);
-    const w = this._map?.clientWidth ?? 300;
-    const h = this._map?.clientHeight ?? 300;
-    // Placé au doigt, sans dépasser de la carte.
-    const left = Math.max(8, Math.min(hold.x - 110, w - 228));
-    const top = hold.y + 230 > h ? Math.max(8, hold.y - 230) : hold.y + 12;
-    const item = (kind: Parameters<ViewBase["_holdAction"]>[0], path: string, label: string) =>
-      html`<button role="menuitem" ?disabled=${!ready} @click=${() => this._holdAction(kind)}>${icon(path, 18)}<span>${label}</span></button>`;
-    return html`
-      <div class="hold-backdrop" @click=${() => (this._hold = undefined)} @contextmenu=${(e: Event) => e.preventDefault()}></div>
-      <div class="hold-menu" role="menu" style="left:${left}px;top:${top}px" @keydown=${this._holdMenuKey}>
-        ${room
-          ? html`<div class="hold-title">${room.name}</div>
-              ${item("clean", mdiBroom, this.t("clean_this_room"))}
-              ${this._hasSections() && this._sections.some((s) => s.id === "clean")
-                ? item("select", mdiPlus, this.t("add_to_selection"))
-                : nothing}
-              ${this._hasSections() && this._sections.some((s) => s.id === "edit")
-                ? item("settings", mdiCog, this.t("room_menu_settings"))
-                : nothing}
-              <div class="hold-sep"></div>`
-          : nothing}
-        ${wifiPreview ? nothing : html`${item("goto", mdiMapMarker, this.t("go_here"))} ${item("spot", mdiBullseye, this.t("clean_spot"))}`}
-        ${router ? item("router", mdiRouterWireless, this.t("router_here")) : nothing}
-      </div>
-    `;
-  }
-
-  /** Menu d'appui long au clavier : Échap ferme, flèches haut / bas passent d'une action à l'autre. */
-  private _holdMenuKey = (ev: KeyboardEvent) => {
-    if (ev.key === "Escape") {
-      ev.preventDefault();
-      ev.stopPropagation();
-      this._hold = undefined;
-      return;
-    }
-    if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
-    ev.preventDefault();
-    const items = [...this.renderRoot.querySelectorAll<HTMLButtonElement>(".hold-menu button:not([disabled])")];
-    const index = items.indexOf((this.renderRoot as ShadowRoot).activeElement as HTMLButtonElement);
-    const next = (index + (ev.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
-    items[next]?.focus();
-  };
 
   /** Boutons localiser / verrouiller / 3D / carte native (dans le menu flottant ou dans un en-tête). */
   protected _renderMapButtons(cls: string) {

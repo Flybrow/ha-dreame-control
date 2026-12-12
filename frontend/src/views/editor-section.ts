@@ -2,14 +2,15 @@
 // - Zones interdites, zones sans serpillière, murs virtuels : formes éditables,
 //   enregistrées en bloc (l'état précédent est sauvegardé dans HA).
 // - Pièces : renommer, fusionner, diviser, ordre de nettoyage (editor-rooms.ts).
+// - Zones de nettoyage nommées (editor-cleaning-zones.ts), tapis (editor-carpets.ts),
+//   versions précédentes des zones (editor-snapshots.ts).
 
-import { html, nothing } from "lit";
+import { html, nothing, type TemplateResult } from "lit";
 import { customElement, query, state } from "lit/decorators.js";
 import { errorCode, errorText, isAdmin, isDisplayedFloorSelected, listHistory, type MapObjects, restoreSnapshot, type Restrictions, type RoomSetting, saveMapObjects, saveRestrictions, saveRoomSetting, setCleaningZones, type Snapshot } from "../api";
-import { icon, mdiContentSave, mdiEye, mdiEyeOff, mdiHistory, mdiPlus, mdiUndo } from "../icons";
+import { icon, mdiContentSave, mdiHistory, mdiPlus, mdiUndo } from "../icons";
 import type { MapTapDetail } from "../map/map-view";
-import type { CarpetInfo } from "../map/model";
-import { MAX_ZONE_NAME, zoneKey, zonesOf } from "../map/local-map";
+import { zonesOf } from "../map/local-map";
 import { lineAround, newShapeId, rectAround, type Shape, type ShapeStyle } from "../map/shapes";
 import {
   RESTRICTION_STYLES,
@@ -26,9 +27,11 @@ import type { DcMapsPanel, PreviewDetail } from "./maps-panel";
 import type { DcBackgroundEditor } from "./background-editor";
 import "./background-editor";
 import "./maps-panel";
-import { formatDateTime } from "./format";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
 import { RoomsTool } from "./editor-rooms";
+import { CleaningZonesTool } from "./editor-cleaning-zones";
+import { renderCarpets } from "./editor-carpets";
+import { renderSnapshots } from "./editor-snapshots";
 import { renderFoldBody, renderFoldHeader, renderMessage, renderSegmented } from "./widgets";
 import type { StringKey } from "../i18n";
 import { sectionStyles } from "./styles";
@@ -70,6 +73,17 @@ export class DcEditorSection extends SectionBase {
     settingCall: (setting) => this._settingCall(setting),
     cap: (name) => this._cap(name),
     control: (platform, key, label) => this._control(platform, key, label),
+  });
+  /** Outil Zones de nettoyage (nom de la prochaine zone, liste, noms à corriger). */
+  private readonly _zonesTool: CleaningZonesTool = new CleaningZonesTool(this, {
+    t: (key, vars) => this.t(key, vars),
+    shapes: () => this._shapes,
+    setShapes: (shapes) => {
+      this._shapes = shapes;
+      this._dirty = true;
+    },
+    center: () => this.mapView?.centerMm(),
+    saveRow: () => this._renderSaveRow(),
   });
 
   /** Dernier état envoyé, en attente d'apparaître sur la carte. */
@@ -185,15 +199,6 @@ export class DcEditorSection extends SectionBase {
   private _add(): void {
     if (!this.mapView) return;
     const [x, y] = this.mapView.centerMm();
-    if (this._tool === "cleaning-zone") {
-      const name = this._zoneName.trim();
-      if (this._zoneNameProblem(name)) return;
-      // Identifiant de la forme = celui de la zone (bouton HA) : lettres et chiffres seulement.
-      this._shapes = [...this._shapes, { ...rectAround(x, y, 1200, "cleaning-zone"), label: name, meta: { angle: 0, show: 0 } }];
-      this._zoneName = "";
-      this._dirty = true;
-      return;
-    }
     if (this._tool === "furniture") {
       const def = FURNITURE_TYPES.find((f) => f.type === this._furnitureType)!;
       const [sx, sy] = this.model ? this.model.toScreen(x, y) : [0, 0];
@@ -256,7 +261,7 @@ export class DcEditorSection extends SectionBase {
       const res = zonesChanged ? await saveRestrictions(this.hass, this.device.entry_id, data, mapId) : undefined;
       zonesSaved = zonesChanged;
       if (Object.keys(objects).length) await this._saveObjects(objects, mapId);
-        // Zones de nettoyage nommées : gardées par HA, rien n'est envoyé au robot.
+      // Zones de nettoyage nommées : gardées par HA, rien n'est envoyé au robot.
       if (changed("cleaningZones") && mapId !== undefined) await setCleaningZones(this.hass, this.device.entry_id, mapId, extras.cleaningZones);
       // Zones envoyées sans retour du robot pour l'instant : ce n'est pas une erreur.
       this._message = { text: res?.confirmed === false ? this.t("saved_unconfirmed") : this.t("saved") };
@@ -377,7 +382,16 @@ export class DcEditorSection extends SectionBase {
         <button class="btn outline" @click=${this._add}>${icon(mdiPlus, 18)} ${addLabel}</button>
       </div>
       ${this._renderSaveRow()}
-      ${this._tool === "carpet" ? this._renderCarpets() : nothing}
+      ${this._tool === "carpet"
+        ? renderCarpets({
+            t: (key, vars) => this.t(key, vars),
+            model: this.model,
+            busy: this._busy,
+            cap: (name) => this._cap(name),
+            floorSelected: () => this._floorSelected(),
+            settingCall: (setting) => this._settingCall(setting),
+          })
+        : nothing}
     `;
   }
 
@@ -386,175 +400,26 @@ export class DcEditorSection extends SectionBase {
    * zone de nettoyage à corriger bloque l'enregistrement depuis n'importe quel outil (tout est
    * enregistré ensemble : sinon les autres changements partiraient sans les zones).
    */
-  private _renderSaveRow() {
-    const problem = this._zonesProblem();
+  private _renderSaveRow(): TemplateResult {
+    const problem = this._zonesTool.problem();
     return html`${problem ? html`<div class="hint" role="alert">${this.t(problem)}</div>` : nothing}
       <div class="actions">
         <button class="btn primary big" ?disabled=${!this._dirty || this._busy || !!problem} @click=${this._save}>${icon(mdiContentSave, 18)} ${this.t("save")}</button>
         <button class="btn icon-only" title=${this.t("discard")} ?disabled=${!this._dirty} @click=${this._discard}>${icon(mdiUndo)}</button>
         <button class="btn icon-only" title=${this.t("history")} @click=${this._toggleHistory}>${icon(mdiHistory)}</button>
       </div>
-      ${this._history ? this._renderHistory() : nothing}`;
-  }
-
-  // --- Zones de nettoyage nommées (gardées par HA) ------------------------------
-
-  /** Nom proposé pour la prochaine zone. */
-  @state() private _zoneName = "";
-
-  /** Problème d'un nom de zone (vide, ou déjà pris par une autre zone de cet étage) ; le
-   *  serveur vérifie aussi les autres étages. */
-  private _zoneNameProblem(name: string, except?: string): StringKey | undefined {
-    const key = zoneKey(name);
-    if (!key) return "zone_name_empty";
-    const taken = this._shapes.some((s) => s.style === "cleaning-zone" && s.id !== except && zoneKey(s.label ?? "") === key);
-    return taken ? "zone_name_taken" : undefined;
-  }
-
-  /** Premier nom de zone à corriger (vide, ou pris par une autre zone de l'étage). */
-  private _zonesProblem(): StringKey | undefined {
-    return this._shapes
-      .filter((s) => s.style === "cleaning-zone")
-      .map((z) => this._zoneNameProblem(z.label ?? "", z.id))
-      .find(Boolean);
-  }
-
-  private _updateZone(id: string, change: Partial<Shape>): void {
-    this._shapes = this._shapes.map((s) => (s.id === id ? { ...s, ...change, meta: { ...s.meta, ...change.meta } } : s));
-    this._dirty = true;
-  }
-
-  private _renderCleaningZones() {
-    const zones = this._shapes.filter((s) => s.style === "cleaning-zone");
-    const typed = this._zoneName.trim();
-    const newProblem = typed ? this._zoneNameProblem(typed) : undefined;
-    return html`
-      <div class="hint">${this.t("cleaning_zone_hint")}</div>
-      <div class="actions" style="align-items:center">
-        <input
-          type="text"
-          style="flex:1;min-width:0"
-          maxlength=${MAX_ZONE_NAME}
-          aria-label=${this.t("zone_name")}
-          placeholder=${this.t("zone_name")}
-          .value=${this._zoneName}
-          @input=${(e: Event) => (this._zoneName = (e.target as HTMLInputElement).value)}
-          @keydown=${(e: KeyboardEvent) => e.key === "Enter" && this._add()}
-        />
-        <button class="btn outline" ?disabled=${!typed || !!newProblem} @click=${this._add}>${icon(mdiPlus, 18)} ${this.t("add_cleaning_zone")}</button>
-      </div>
-      ${newProblem ? html`<div class="hint" role="alert">${this.t(newProblem)}</div>` : nothing}
-      ${zones.length
-        ? html`<div class="list">
-            ${zones.map((z) => {
-              const shown = !!z.meta?.show;
-              const label = this.t(shown ? "hide_zone_name" : "show_zone_name");
-              return html`<div class="item">
-                <input
-                  type="text"
-                  class="grow"
-                  maxlength=${MAX_ZONE_NAME}
-                  aria-label=${this.t("zone_name")}
-                  .value=${z.label ?? ""}
-                  @input=${(e: Event) => this._updateZone(z.id, { label: (e.target as HTMLInputElement).value })}
-                />
-                <button class="btn icon-only" title=${label} aria-label=${label} aria-pressed=${shown ? "true" : "false"} @click=${() => this._updateZone(z.id, { meta: { show: shown ? 0 : 1 } })}>
-                  ${icon(shown ? mdiEye : mdiEyeOff)}
-                </button>
-              </div>`;
-            })}
-          </div>`
-        : html`<div class="hint">${this.t("cleaning_zones_none")}</div>`}
-      ${this._renderSaveRow()}
-    `;
-  }
-
-  // --- Tapis : type et nettoyage (modèles qui les reconnaissent) ----------------
-
-  /** Pièce où se trouve le tapis : repère pour le retrouver sur la carte. */
-  private _carpetRoom(c: CarpetInfo): string {
-    const model = this.model;
-    if (!model) return "";
-    const [sx, sy] = model.toScreen(c.x, c.y);
-    const room = model.rooms.find((r) => r.id === model.roomAt(sx, sy));
-    return room ? ` · ${room.name}` : "";
-  }
-
-  /** Type ou nettoyage d'un tapis : seulement sur l'étage sélectionné du robot (comme les pièces). */
-  private _carpetSetting(setting: "carpet_type" | "carpet_cleaning", c: CarpetInfo, value: number): boolean {
-    if (!this._floorSelected()) return false;
-    void this._settingCall({ setting, carpet_id: c.id, object_type: c.objectType, value });
-    return true;
-  }
-
-  private _renderCarpets() {
-    const carpets = this.model?.carpetInfo ?? [];
-    const typed = this._cap("carpet_type");
-    const cleaned = this._cap("carpet_recognition");
-    if (!carpets.length || (!typed && !cleaned)) return nothing;
-    const types = [5, 6, 7, ...(this._cap("floor_mats") ? [8] : [])];
-    const cleanings = [0, 1, 2, 3, 4, 5, 6];
-    // Choix refusé avant l'envoi (autre étage) : la liste revient à la valeur de la carte.
-    const select = (label: string, options: number[], value: number | null, prefix: string, change: (v: number) => boolean) =>
-      html`<label class="item">
-        <span class="grow sub">${label}</span>
-        <select
-          ?disabled=${this._busy}
-          @change=${(e: Event) => {
-            const el = e.target as HTMLSelectElement;
-            if (!change(Number(el.value))) el.value = value == null ? "" : String(value);
-          }}
-        >
-          ${value == null || !options.includes(value) ? html`<option value="" selected disabled>—</option>` : nothing}
-          ${options.map((o) => html`<option value=${o} ?selected=${o === value}>${this.t(`${prefix}${o}` as StringKey)}</option>`)}
-        </select>
-      </label>`;
-    return html`
-      <div class="row-label group">${this.t("carpets_title")}</div>
-      ${carpets.map(
-        (c: CarpetInfo, i) => html`<div class="list">
-          <div class="item">
-            <div class="grow title">${this.t("carpet_n", { n: i + 1 })}${this._carpetRoom(c)}${c.objectType === 0 ? html` <span class="sub">(${this.t("carpet_detected")})</span>` : nothing}</div>
-          </div>
-          ${typed
-            ? select(this.t("carpet_type_label"), types, c.type, "carpet_type_", (v) => this._carpetSetting("carpet_type", c, v))
-            : nothing}
-          ${cleaned
-            ? select(this.t("carpet_cleaning_label"), cleanings, c.cleaning, "carpet_cleaning_", (v) => this._carpetSetting("carpet_cleaning", c, v))
-            : nothing}
-        </div>`,
-      )}
-    `;
-  }
-
-  private _renderHistory() {
-    // Versions restaurables sur l'étage affiché, comme le vérifie le serveur : étage noté égal ;
-    // anciennes versions (sans clé d'étage) : étage ou carte en direct de cet étage ; sans
-    // étage noté : jamais (refusées, l'étage ne peut pas être vérifié).
-    const items = (this._history ?? []).filter(
-      (s) => s.map_id != null && (this._mapId === undefined || s.map_id === this._mapId || (!s.floor_key && s.map_id === this.model?.mapId)),
-    );
-    // Le serveur restaure sur l'étage sélectionné du robot : autre étage affiché, rien à proposer.
-    const selected = isDisplayedFloorSelected(this.model?.floorId, this.vacuum);
-    return html`
-      <div class="row-label">${this.t("history_title")}</div>
-      ${items.length && !selected ? html`<div class="hint">${this.t("floor_not_selected")}</div>` : nothing}
-      ${items.length
-        ? html`<div class="list">
-            ${items.map(
-              (s) => html`<div class="item">
-                <div class="grow">
-                  <div class="title">${formatDateTime(this.hass, s.ts, { dateStyle: "medium", timeStyle: "short" })}</div>
-                  <div class="sub">
-                    ${this.t("history_counts", { no_go: s.data.zones.length, no_mop: s.data.no_mops.length, walls: s.data.walls.length })}
-                  </div>
-                </div>
-                <button class="btn" ?disabled=${this._busy || !selected} @click=${() => this._restore(s)}>${this.t("restore")}</button>
-              </div>`,
-            )}
-          </div>`
-        : html`<div class="hint">${this.t("history_empty")}</div>`}
-    `;
+      ${this._history
+        ? renderSnapshots({
+            t: (key, vars) => this.t(key, vars),
+            hass: this.hass,
+            model: this.model,
+            vacuum: this.vacuum,
+            mapId: this._mapId,
+            history: this._history,
+            busy: this._busy,
+            restore: (s) => void this._restore(s),
+          })
+        : nothing}`;
   }
 
   render() {
@@ -626,7 +491,7 @@ export class DcEditorSection extends SectionBase {
                 @background-change=${() => this.requestUpdate()}
               ></dc-background-editor>`
             : this._tool === "cleaning-zone"
-              ? this._renderCleaningZones()
+              ? this._zonesTool.render()
               : this._renderRestrictions()}`;
   }
 

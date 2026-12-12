@@ -3,27 +3,19 @@
 // Le « plateau » (canvas des cases + SVG des tracés) est transformé par une
 // matrice unique ; les marqueurs (robot, base, étiquettes) restent à taille
 // fixe et sont placés avec la même matrice pour rester nets.
+// Animation du robot : robot-animator.ts ; dessin des canvas : canvas-layers.ts ; étiquettes
+// et marqueurs : marker-layer.ts ; SVG du plateau : overlay-render.ts ; formes : shape-layer.ts.
 
 import { guard } from "lit/directives/guard.js";
 import { LitElement, html, nothing, svg } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import { rescaleView } from "./view-transform";
-import {
-  afterRenderFailure,
-  currentCanvasBudget,
-  MapModel,
-  noteRenderSuccess,
-  reduceCanvasBudget,
-  renderFailureAction,
-  SELECTION_RETRY_MS,
-  type Pose,
-} from "./model";
+import type { MapModel, Pose } from "./model";
 import type { Palette } from "./palette";
 import { NativeFade, NativeImageLoader, nativeIconRadius, nativeTransform, type NativeImage } from "./native-image";
-import { canvasPadding, renderMap, renderSelection } from "./renderer";
+import { canvasPadding } from "./renderer";
 import { dragsMap } from "./gestures";
 import { displayRotation } from "./screen-vector";
-import { robotIcon, chargerIcon, routerIcon } from "./markers";
 import { moveHandle, translate, type Shape } from "./shapes";
 import { NO_ZONES, type Background, type CleaningZone } from "./local-map";
 import { mapViewStyles } from "./map-view.styles";
@@ -31,6 +23,11 @@ import { mapPoint, renderBackground, renderBox, renderPathBody, renderPathTail, 
 import { distance, midpoint, zoomAt } from "./pinch";
 import { renderShapeLayer, type DragMode } from "./shape-layer";
 import { fire } from "../events";
+import { RobotAnimator } from "./robot-animator";
+import { CanvasLayers } from "./canvas-layers";
+import { renderLabels, renderMarkers, type RoomStates } from "./marker-layer";
+
+export type { RoomStates } from "./marker-layer";
 
 export interface MapTapDetail {
   room: number;
@@ -42,9 +39,6 @@ export interface MapHoldDetail extends MapTapDetail {
   x: number;
   y: number;
 }
-
-/** État des pièces pendant un nettoyage (étiquettes cochées, en cours, hors tâche). */
-export type RoomStates = ReadonlyMap<number, "done" | "current" | "todo">;
 
 /** Glissement en cours d'une forme : déplacement ou poignée 0 / 1. */
 interface ShapeDrag {
@@ -90,9 +84,6 @@ const TILT_SCALE = 0.86;
 const WALL_RELIEF_MM = 220;
 /** Demi-hauteur (px) d'une étiquette de pièce, plus un petit écart. */
 const LABEL_HALF_HEIGHT = 14;
-
-/** Délai avant de retenter un rendu refusé (canvas refusé par le navigateur). */
-const RENDER_RETRY_MS = 1000;
 
 @customElement("dc-map-view")
 export class DcMapView extends LitElement {
@@ -144,8 +135,6 @@ export class DcMapView extends LitElement {
   @state() private _tilting = false;
   /** Image native qui vient d'être quittée : gardée sous le dessin le temps de son fondu. */
   private readonly _fade = new NativeFade(() => this.requestUpdate(), NATIVE_FADE_MS + 50);
-  /** Dessin effacé (mémoire rendue) seulement après son fondu vers la carte native. */
-  private _clearTimer?: number;
   private _tiltTimer?: number;
   private _hintTimer?: number;
   private _holdTimer?: number;
@@ -171,40 +160,29 @@ export class DcMapView extends LitElement {
   private _tapStart?: { x: number; y: number; t: number };
   private _pinchDist = 0;
   private _resize?: ResizeObserver;
-  private _drawnKey = "";
-  private _selectionKey = "";
-  /** Nouvel essai programmé après un canvas refusé. */
-  private _retryTimer?: number;
-  /** Calque de sélection seul refusé, budget au plancher : pas d'essai avant ce moment. */
-  private _selectionRetryAt = 0;
-  private _selectionTimer?: number;
   /** Centre de la place disponible au dernier cadrage (pour garder la zone regardée). */
   private _viewCenter?: { x: number; y: number };
   /** Carte qui n'a pas pu être dessinée, même à sa plus petite taille (plus d'essai). */
   @state() private _renderGaveUp?: MapModel;
-  /** Numéro de la palette dessinée : un thème change toutes ses couleurs, pas seulement deux. */
-  private _paletteRef?: Palette;
-  private _paletteSerial = 0;
-
-  // Animation du robot entre deux positions reçues (le cloud n'en envoie
-  // qu'une toutes les ~2,5 s) : interpolation à la vitesse mesurée.
-  private _pose?: Pose;
-  private _anim?: { from: Pose; to: Pose; t0: number; dur: number };
-  private _interval = 2500;
-  private _lastPoseAt = 0;
-  private _raf = 0;
-  /** Points de trajet affichés pendant l'animation (ceux de l'image précédente). */
-  private _pathShown = Infinity;
+  /** Calques canvas (cases, sélection). */
+  private readonly _layers = new CanvasLayers({
+    requestUpdate: () => this.requestUpdate(),
+    canvas: () => this._canvas,
+    nativeActive: () => !!this._nativeActive,
+    tooLarge: () => fire(this, "map-too-large"),
+    gaveUp: (model) => (this._renderGaveUp = model),
+  });
+  /** Robot animé entre deux positions reçues. */
+  private readonly _robot = new RobotAnimator(
+    () => this._applyRobot(),
+    () => this.requestUpdate(),
+  );
 
   connectedCallback(): void {
     super.connectedCallback();
     // Retour dans la page pendant une animation (rAF annulé au départ) : le robot
     // est posé à sa dernière position connue, trajet complet.
-    if (this._anim) {
-      this._pose = { ...this._anim.to };
-      this._anim = undefined;
-      this._pathShown = Infinity;
-    }
+    this._robot.resume();
     this._resize = new ResizeObserver(() => this._refit(!this._userMoved));
     this._resize.observe(this);
     // Canvas vidés au départ (mémoire) : redessinés tout de suite au retour, même si
@@ -217,31 +195,23 @@ export class DcMapView extends LitElement {
   disconnectedCallback(): void {
     super.disconnectedCallback();
     this._resize?.disconnect();
-    cancelAnimationFrame(this._raf);
+    this._robot.stop();
     window.clearTimeout(this._hintTimer);
     window.clearTimeout(this._holdTimer);
     // Glissé d'une forme interrompu par le retrait : il ne doit pas survivre (il bloquerait le défilement).
     this._drag = undefined;
-    window.clearTimeout(this._retryTimer);
-    this._retryTimer = undefined;
-    window.clearTimeout(this._selectionTimer);
-    this._selectionTimer = undefined;
-    this._selectionRetryAt = 0;
     window.clearTimeout(this._tiltTimer);
     this._tilting = false;
     this._fade.stop();
-    window.clearTimeout(this._clearTimer);
-    this._clearTimer = undefined;
     this._pointers.clear();
     this._touch = undefined;
     // Mémoire des canvas rendue tout de suite (iOS limite la mémoire totale des canvas).
-    for (const canvas of [this._canvas, this._selectionCanvas]) if (canvas) canvas.width = canvas.height = 0;
-    this._drawnKey = this._selectionKey = "";
+    this._layers.release([this._canvas, this._selectionCanvas]);
   }
 
   /** 1er appui : centre et zoome sur le robot ; 2e appui : vue d'ensemble. */
   locate(): void {
-    const pose = this._pose ?? this.model?.robot;
+    const pose = this._robot.pose ?? this.model?.robot;
     if (!pose || this._located) {
       this._located = false;
       this.resetView();
@@ -716,69 +686,15 @@ export class DcMapView extends LitElement {
       // Aperçu, ou retour en direct depuis un aperçu : le robot est posé, pas animé
       // (il glisserait entre deux cartes qui n'ont rien à voir).
       const animate = sameMap && !this.preview && !changed.has("preview");
-      this._onRobot(model, animate ? prev : undefined);
+      this._robot.update(model, animate ? prev : undefined);
     } else if (changed.has("preview") && this.model) {
-      this._onRobot(this.model, undefined);
+      this._robot.update(this.model, undefined);
     }
-  }
-
-  private _onRobot(model: MapModel, prev?: MapModel): void {
-    const to = model.robot;
-    const now = performance.now();
-    if (!to || !this._pose || !prev) {
-      this._pose = to ?? undefined;
-      this._anim = undefined;
-      this._pathShown = Infinity;
-      return;
-    }
-    if (to.x === this._anim?.to.x && to.y === this._anim?.to.y && to.angle === this._anim?.to.angle) return;
-    if (to.x === this._pose.x && to.y === this._pose.y && to.angle === this._pose.angle) return;
-    const gap = now - this._lastPoseAt;
-    if (this._lastPoseAt && gap < 10000) this._interval = this._interval * 0.6 + gap * 0.4;
-    this._lastPoseAt = now;
-    // Rotation par le plus court chemin.
-    const delta = ((((to.angle - this._pose.angle) % 360) + 540) % 360) - 180;
-    const dist = Math.hypot(to.x - this._pose.x, to.y - this._pose.y);
-    // Saut (relocalisation, nouvelle carte) : pas d'animation.
-    if (dist > 3000) {
-      this._pose = to;
-      this._anim = undefined;
-      this._pathShown = Infinity;
-      return;
-    }
-    this._anim = {
-      from: { ...this._pose },
-      to: { x: to.x, y: to.y, angle: this._pose.angle + delta },
-      t0: now,
-      dur: Math.min(6000, Math.max(800, this._interval)),
-    };
-    this._pathShown = prev.path.reduce((n, l) => n + l.points.length / 2, 0);
-    cancelAnimationFrame(this._raf);
-    this._raf = requestAnimationFrame(() => this._tick());
-  }
-
-  private _tick(): void {
-    const anim = this._anim;
-    if (!anim) return;
-    const k = Math.min(1, (performance.now() - anim.t0) / anim.dur);
-    this._pose = {
-      x: anim.from.x + (anim.to.x - anim.from.x) * k,
-      y: anim.from.y + (anim.to.y - anim.from.y) * k,
-      angle: anim.from.angle + (anim.to.angle - anim.from.angle) * k,
-    };
-    if (k >= 1) {
-      this._anim = undefined;
-      this._pathShown = Infinity;
-      this.requestUpdate();
-      return;
-    }
-    this._applyRobot();
-    this._raf = requestAnimationFrame(() => this._tick());
   }
 
   /** Place le robot et la fin du tracé sans redessiner tout le composant. */
   private _applyRobot(): void {
-    const pose = this._pose;
+    const pose = this._robot.pose;
     const model = this.model;
     if (!pose || !model) return;
     const robot = this.renderRoot.querySelector<HTMLElement>(".robot");
@@ -815,86 +731,17 @@ export class DcMapView extends LitElement {
     // changement de propriété du parent relancerait tout le dessin).
     if (!this.isConnected) return;
     if (!this.model || !this.palette || !this._canvas) return;
-    const relief = this.tilted ? WALL_RELIEF_MM / this.model.grid : 0;
-    // La carte n'est redessinée que si les cases, les couleurs, le thème ou la vue changent ;
-    // la sélection a son propre calque.
-    if (this.palette !== this._paletteRef) {
-      this._paletteRef = this.palette;
-      this._paletteSerial++;
-    }
-    // Rotation (sens du relief 3D) et échelle (carte reconstruite plus petite) font partie
-    // du dessin : les changer doit le refaire même si les cases sont les mêmes.
-    const base = `${this.model.layersKey}:${this._paletteSerial}:${this.tilted}:${this.model.rotation}:${this.model.scale}`;
-    const key = `${base}:${this.model.rooms.map((r) => r.colorIndex).join(",")}`;
-    // Canvas refusé (mémoire iOS) : nouvel essai après un délai, pas à chaque image
-    // (sinon chaque geste relance tout le dessin et la carte saccade) ; plus du tout si
-    // la carte ne peut pas être dessinée plus petite (message affiché).
-    if (this._retryTimer !== undefined || this._renderGaveUp === this.model) return;
-    // Clés mémorisées seulement après un rendu réussi : la carte n'est jamais laissée blanche.
-    let mapFailed = false;
-    let selectionFailed = false;
-    let drew = false;
-    if (this._nativeActive) {
-      // Carte native : le dessin de Dreame Control n'est plus fait ; celui déjà là s'efface en
-      // fondu au-dessus de l'image, puis sa mémoire est rendue.
-      if (this._canvas.width && this._clearTimer === undefined) {
-        this._clearTimer = window.setTimeout(() => {
-          this._clearTimer = undefined;
-          if (!this._nativeActive || !this._canvas) return;
-          this._canvas.width = this._canvas.height = 0;
-          this._drawnKey = "";
-        }, NATIVE_FADE_MS + 50);
-      }
-    } else {
-      // Revenu au dessin pendant son fondu : il est encore là (et sa clé aussi).
-      window.clearTimeout(this._clearTimer);
-      this._clearTimer = undefined;
-    }
-    if (!this._nativeActive && (key !== this._drawnKey || this._canvas.width <= 1)) {
-      drew = true;
-      const ok = renderMap(this._canvas, this.model, this.palette, relief);
-      this._drawnKey = ok ? key : "";
-      mapFailed = !ok;
-    }
-    const selectionKey = `${base}:${[...this.selected].join(",")}`;
-    if (this._selectionCanvas && selectionKey !== this._selectionKey && Date.now() >= this._selectionRetryAt) {
-      drew = true;
-      const ok = renderSelection(this._selectionCanvas, this.model, this.palette, this.selected, relief);
-      this._selectionKey = ok ? selectionKey : "";
-      selectionFailed = !ok;
-      // Calque refusé : vidé (ni sélection à moitié dessinée ni mémoire gardée).
-      if (!ok) this._selectionCanvas.width = this._selectionCanvas.height = 0;
-    }
-    if (mapFailed || selectionFailed) {
-      // Les cartes suivantes seront dessinées plus petites (moins de mémoire) ; la carte
-      // affichée aussi : sa vue la reconstruit (sinon, robot à la base sans nouvelle carte,
-      // elle resterait blanche, retentée chaque seconde à la même taille).
-      const before = currentCanvasBudget();
-      const decision = renderFailureAction(mapFailed, afterRenderFailure(this.model, before, reduceCanvasBudget()));
-      if (decision === "selection-later") {
-        // Seul le calque de sélection est refusé : la carte reste affichée et dessinée
-        // normalement ; la sélection est retentée plus tard, sans message.
-        this._selectionRetryAt = Date.now() + SELECTION_RETRY_MS;
-        window.clearTimeout(this._selectionTimer);
-        this._selectionTimer = window.setTimeout(() => {
-          this._selectionTimer = undefined;
-          this.requestUpdate();
-        }, SELECTION_RETRY_MS);
-        return;
-      }
-      if (decision === "give-up") {
-        this._renderGaveUp = this.model;
-        return;
-      }
-      if (decision === "rebuild") fire(this, "map-too-large");
-      this._retryTimer = window.setTimeout(() => {
-        this._retryTimer = undefined;
-        this.requestUpdate();
-      }, RENDER_RETRY_MS);
-    } else if (drew) {
-      // Dessin réussi : le budget réduit par un pic de mémoire peut remonter avec le temps.
-      noteRenderSuccess();
-    }
+    this._layers.draw({
+      canvas: this._canvas,
+      selectionCanvas: this._selectionCanvas,
+      model: this.model,
+      palette: this.palette,
+      relief: this.tilted ? WALL_RELIEF_MM / this.model.grid : 0,
+      tilted: this.tilted,
+      selected: this.selected,
+      gaveUp: this._renderGaveUp,
+      fadeMs: NATIVE_FADE_MS,
+    });
   }
 
   private _overlay() {
@@ -922,55 +769,28 @@ export class DcMapView extends LitElement {
     const pal = this.palette!;
     // Tracé recalculé seulement si la carte, la partie affichée ou les couleurs changent (pas au zoom).
     const model = this.model!;
-    const body = guard([model, this._pathShown, color, pal.cleaned, pal.cleanedOpacity], () => renderPathBody(model, pal, pt, color, this._pathShown));
-    const tail = this._anim && this._pose ? renderPathTail(model, pt, color, this._pose, this._pathShown) : nothing;
+    const { pose, pathShown } = this._robot;
+    const body = guard([model, pathShown, color, pal.cleaned, pal.cleanedOpacity], () => renderPathBody(model, pal, pt, color, pathShown));
+    const tail = this._robot.animating && pose ? renderPathTail(model, pt, color, pose, pathShown) : nothing;
     return svg`${body}${tail}`;
   }
 
-  /**
-   * Noms des pièces : hors du plan incliné (toujours droits et nets en 3D),
-   * placés au point où la vue inclinée montre le centre de la pièce.
-   */
+  /** Noms des pièces et des zones : hors du plan incliné (toujours droits et nets en 3D). */
   private _labels() {
     const model = this.model!;
     const m = this._matrix();
-    const tilt = this._tiltMatrix();
-    const iconBelow = this._nativeActive ? nativeIconRadius(model) * model.scale * this._scale + LABEL_HALF_HEIGHT : 0;
-    const place = (mx: number, my: number): [number, number] => {
-      const [x, y] = this._project(m, mx, my);
-      if (!tilt) return [x, y];
-      const p = tilt.transformPoint(new DOMPoint(x, y, 0, 1));
-      return [p.x / p.w, p.y / p.w];
-    };
-    // Noms des zones de nettoyage choisis pour la carte (l'œil de l'éditeur) ; l'éditeur
-    // (formes affichées à la place) écrit les siens sur les formes.
-    const zones = this.hideRestrictions
-      ? []
-      : this.cleaningZones
-          .filter((z) => z.show_name)
-          .map((z) => {
-            const [x, y] = place(z.x, z.y);
-            return html`<div class="label zone-name" style="transform:translate(${x}px, ${y}px) translate(-50%, -50%)">${z.name}</div>`;
-          });
-    const rooms = model.rooms
-      .filter((r) => !r.hidden)
-      .map((room) => {
-        let [x, y] = this._project(m, room.x, room.y);
-        // Carte native : étiquette sous l'icône de la pièce dessinée sur l'image.
-        y += iconBelow;
-        if (tilt) {
-          const p = tilt.transformPoint(new DOMPoint(x, y, 0, 1));
-          [x, y] = [p.x / p.w, p.y / p.w];
-        }
-        const sel = this.selected.has(room.id);
-        const rank = this.orderOverride ? (this.orderOverride.get(room.id) ?? 0) : this.showOrder ? room.order : 0;
-        const order = rank > 0 ? html`<span class="order">${rank}</span>` : nothing;
-        // Pendant un nettoyage : ✓ terminée, point animé en cours, atténuée hors de la tâche.
-        const progress = this.roomStates?.size ? (this.roomStates.get(room.id) ?? "out") : "";
-        const mark = progress === "done" ? html`<span class="done-mark">✓</span>` : progress === "current" ? html`<span class="pulse"></span>` : nothing;
-        return html`<div class="label ${sel ? "selected" : ""} ${progress}" style="transform:translate(${x}px, ${y}px) translate(-50%, -50%)">${mark}${order}${room.name}</div>`;
-      });
-    return [...rooms, ...zones];
+    return renderLabels({
+      model,
+      project: (x, y) => this._project(m, x, y),
+      tilt: this._tiltMatrix(),
+      iconBelow: this._nativeActive ? nativeIconRadius(model) * model.scale * this._scale + LABEL_HALF_HEIGHT : 0,
+      selected: this.selected,
+      orderOverride: this.orderOverride,
+      showOrder: this.showOrder,
+      roomStates: this.roomStates,
+      // L'éditeur (formes affichées à la place) écrit les noms des zones sur les formes.
+      zones: this.hideRestrictions ? NO_ZONES : this.cleaningZones,
+    });
   }
 
   /** Robot, base et obstacles : posés sur le plan (inclinés avec lui en 3D). */
@@ -980,39 +800,16 @@ export class DcMapView extends LitElement {
     // Carte native : la base est sur l'image ; le robot n'y est pas (il est animé ici),
     // sauf s'il est masqué dans les options de l'intégration.
     const nativeImage = this._nativeActive;
-    const native = !!nativeImage;
-    const charger = model.charger && !native
-      ? (() => {
-          const [x, y] = this._project(m, model.charger.x, model.charger.y);
-          return html`<div class="marker charger" style="transform:translate(${x}px, ${y}px)">${chargerIcon}</div>`;
-        })()
-      : nothing;
-    // Carte Wi-Fi : position du routeur indiquée par l'utilisateur.
-    const router =
-      model.wifi && model.router && !native
-        ? (() => {
-            const [x, y] = this._project(m, model.router.x, model.router.y);
-            return html`<div class="marker charger" style="transform:translate(${x}px, ${y}px)">${routerIcon}</div>`;
-          })()
-        : nothing;
-    // Cible d'un « aller ici » ou d'un nettoyage localisé en cours.
-    const targets = model.activePoints.map(([px, py]) => {
-      const [x, y] = this._project(m, px, py);
-      return html`<div class="marker target" style="transform:translate(${x}px, ${y}px)"><span></span></div>`;
+    return renderMarkers({
+      model,
+      project: (x, y) => this._project(m, x, y),
+      native: !!nativeImage,
+      hideRobot: !!nativeImage?.hideRobot,
+      pose: this._robot.pose ?? model.robot ?? undefined,
+      robotTransform: (pose) => this._robotTransform(pose),
+      obstacleLabel: (o) => this.obstacleName?.(o.type) ?? this.obstacleLabel,
+      onObstacle: (o) => fire(this, "obstacle-tap", o),
     });
-    const pose = this._pose ?? model.robot;
-    const robot = pose && !nativeImage?.hideRobot ? html`<div class="marker robot" style="transform:${this._robotTransform(pose)}">${robotIcon}</div>` : nothing;
-    const obstacles = model.obstacles.map((o) => {
-      const [x, y] = this._project(m, o.x, o.y);
-      return html`<button
-        class="obstacle ${o.hasPicture ? "photo" : ""}"
-        aria-label=${this.obstacleName?.(o.type) ?? this.obstacleLabel}
-        style="transform:translate(${x}px, ${y}px) translate(-50%, -50%)"
-        @pointerdown=${(e: Event) => e.stopPropagation()}
-        @click=${() => fire(this, "obstacle-tap", o)}
-      ></button>`;
-    });
-    return html`${obstacles}${router}${charger}${targets}${robot}`;
   }
 
   render() {

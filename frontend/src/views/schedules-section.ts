@@ -2,11 +2,13 @@
 // Liste de toutes les automatisations du robot ; éditeur simple pour celles
 // qui suivent le modèle Dreame Control, éditeur HA pour les autres.
 // En dessous, celles enregistrées dans le robot (<dc-robot-schedules>).
+// Résumés : schedule-summary.ts ; blocs de l'éditeur : schedule-editor-blocks.ts et
+// schedule-editor-parts.ts.
 
 import { html, nothing } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import { errorText, isAdmin, vacuumEntityOf } from "../api";
-import { icon, mdiClose, mdiDelete, mdiFan, mdiOpenInNew, mdiPencil, mdiPlayCircleOutline, mdiPlus, mdiRepeat } from "../icons";
+import { icon, mdiDelete, mdiFan, mdiOpenInNew, mdiPencil, mdiPlayCircleOutline, mdiPlus, mdiRepeat } from "../icons";
 import type { MapTapDetail } from "../map/map-view";
 import { zonesOf } from "../map/local-map";
 import { newShapeId, normalized, rectAround, type Shape } from "../map/shapes";
@@ -20,7 +22,6 @@ import {
   scheduleRobotName,
   listRobotAutomations,
   mergeConfig,
-  presencePatch,
   isValidTime,
   newAutomationId,
   newSchedule,
@@ -32,22 +33,21 @@ import {
   knownFloorsOf,
   scheduleFloor,
   targetsOf,
-  type Presence,
+  type ForeignParts,
   type RobotAutomation,
   type SimpleSchedule,
-  type ForeignParts,
 } from "./automations";
 import { DEFAULT_ZONE_SIZE, MAX_ZONES } from "./clean-section";
-import { serverTimeZoneHint, weekdayNames } from "./format";
+
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
-import { renderChoice, renderDayPicker, renderFoldBody, renderFoldHeader, renderMessage, renderRepeats, renderRoomButtons, renderSwitch } from "./widgets";
+import { renderChoice, renderFoldBody, renderFoldHeader, renderMessage, renderRepeats, renderRoomButtons, renderSwitch } from "./widgets";
 import type { StringKey } from "../i18n";
 import "./robot-schedules-block";
-import { renderNamedZonePicker, renderPresenceBasis, renderScheduleSettings, type ScheduleEditorCtx } from "./schedule-editor-parts";
+import { renderNamedZonePicker, renderScheduleSettings, type ScheduleEditorCtx } from "./schedule-editor-parts";
+import { awayOnCustomPresence, renderConditionsBlock, renderWhenBlock } from "./schedule-editor-blocks";
+import { advancedSummary, allRoomsOf, foreignSummary, scheduleSummary, type SummaryCtx } from "./schedule-summary";
 import { schedulesStyles } from "./schedules-section.styles";
-import { describeAutomation, describeCondition, describeTrigger, type DescribeContext } from "./automation-describe";
-import { buildConditions, buildTriggers, conditionValid, triggerValid } from "./schedule-rules";
-import { renderCondition, renderEntityLists, renderTrigger, type ExtrasContext } from "./schedule-extras";
+import { conditionValid, triggerValid } from "./schedule-rules";
 import type { DcRobotSchedules } from "./robot-schedules-block";
 
 const EMPTY_SHAPES: Shape[] = [];
@@ -55,12 +55,6 @@ const EMPTY_SHAPES: Shape[] = [];
 /** Heures valides et toutes différentes (la même deux fois déclencherait deux fois). */
 const fullTime = (t: string) => (t.length === 5 ? `${t}:00` : t);
 const timesValid = (times: string[]) => times.every(isValidTime) && new Set(times.map(fullTime)).size === times.length;
-
-/**
- * « Tout le monde part » sur une présence modifiée dans HA (remise par le choix de présence
- * après l'ajout) : l'éditeur ne saurait pas l'écrire, la programmation deviendrait « avancée ».
- */
-const awayOnCustomPresence = (d: SimpleSchedule) => d.presenceEntities === null && d.triggers.some((t) => t.kind === "away");
 
 interface Draft {
   schedule: SimpleSchedule;
@@ -264,7 +258,7 @@ export class DcSchedulesSection extends SectionBase {
 
   /** Pièces de l'étage affiché, dans leur ordre de nettoyage (masquées exclues). */
   private _allRooms(): number[] {
-    return [...(this.model?.rooms ?? [])].filter((r) => !r.hidden).sort((a, b) => a.order - b.order || a.id - b.id).map((r) => r.id);
+    return allRoomsOf(this.model);
   }
 
   private _close(): void {
@@ -385,68 +379,20 @@ export class DcSchedulesSection extends SectionBase {
 
   // --- Rendu --------------------------------------------------------------
 
-  /** Contexte du résumé lisible des déclencheurs et conditions. */
-  private _describeCtx(): DescribeContext {
-    const hass = this.hass;
-    return {
-      t: (key, vars) => this.t(key, vars),
-      name: (id) => String(hass?.states[id]?.attributes.friendly_name ?? id),
-      state: (id, value) => (hass?.states[id] ? this.format(hass.states[id], value) : value),
-      dayNames: weekdayNames(this.hass),
-    };
-  }
-
-  /** Déclencheurs et conditions ajoutés, en clair (« ou quand … », « si … »). */
-  private _extrasSummary(s: SimpleSchedule): string[] {
-    const ctx = this._describeCtx();
-    return [
-      ...(s.timeEnabled && s.extraTimes.length ? [this.t("desc_at", { times: s.extraTimes.join(", ") })] : []),
-      // Désactivés dans HA : sans effet, pas résumés (comme pour les automatisations personnalisées).
-      ...buildTriggers(s.triggers, s.presenceEntities ?? []).filter((t) => t.enabled !== false).map((t) => describeTrigger(t, ctx)),
-      ...buildConditions(s.conditions).filter((c) => c.enabled !== false).map((c) => describeCondition(c, ctx)),
-    ];
-  }
-
-  private _summary(s: SimpleSchedule): string {
-    const names = weekdayNames(this.hass);
-    const days = s.days.length === 7 ? this.t("every_day") : s.days.map((d) => names[d]).join(", ");
-    // Pièces ou zones d'un autre étage : la programmation ne part que sur cette carte-là.
-    const floor = scheduleFloor(s.mapId, this.model, this._floors);
-    const otherFloor = usesMap(s) && floor != null && !!this.model && floor !== this.model.floorId;
-    const otherMap = otherFloor ? this.t("schedule_other_map") : "";
-    const what =
-      s.mode === "rooms"
-        ? // Autre étage : les numéros de pièce y désignent d'autres pièces, pas de noms trompeurs.
-          s.rooms.map((id) => (otherFloor ? undefined : this.model?.rooms.find((r) => r.id === id)?.name) ?? `#${id}`).join(", ")
-        : s.mode === "zone"
-          ? this.t("zones_count", { count: s.zones.length })
-          : s.mode === "named"
-            ? s.namedZones.join(", ")
-            : this.t("mode_all");
-    const settings = Object.keys(s.settings).length + (s.suction ? 1 : 0);
-    // Complet en plusieurs passages : pièces prises à l'enregistrement ; carte modifiée depuis
-    // (pièce divisée, fusionnée, ajoutée) = à réenregistrer.
-    const current = !otherFloor && allRoomsPasses(s) && this.model ? this._allRooms() : undefined;
-    const outdated = !!current && (current.length !== s.rooms.length || current.some((id) => !s.rooms.includes(id)));
-    const extra = [
-      outdated ? this.t("schedule_rooms_outdated") : "",
-      s.repeats > 1 ? this.t("passes_count", { count: s.repeats }) : "",
-      settings ? this.t("settings_count", { count: settings }) : "",
-      s.presence === "skip" ? this.t("cond_away") : s.presence === "wait" ? this.t("cond_wait") : "", s.notToday ? this.t("cond_not_today") : "", otherMap,
-      ...this._extrasSummary(s)]
-      .filter(Boolean)
-      .join(" · ");
-    return [days, what, extra].filter(Boolean).join(" · ");
+  /** Contexte des résumés (schedule-summary.ts). */
+  private _summaryCtx(): SummaryCtx {
+    return { hass: this.hass, t: (key, vars) => this.t(key, vars), format: (obj, state) => this.format(obj, state), model: this.model, floors: this._floors };
   }
 
   private _renderItem(item: RobotAutomation) {
     const s = item.simple ?? item.editable?.schedule;
     const admin = isAdmin(this.hass);
+    const ctx = this._summaryCtx();
     return html`<div class="item">
       ${renderSwitch(this._enabled(item), () => this._toggle(item), item.name)}
       <div class="grow">
         <div class="title">${s?.timeEnabled ? `${s.time} · ` : ""}${item.name}</div>
-        <div class="sub">${s ? [this._summary(s), this._foreignSummary(item.editable?.foreign)].filter(Boolean).join(" · ") : this._advancedSummary(item)}</div>
+        <div class="sub">${s ? [scheduleSummary(ctx, s), foreignSummary(ctx, item.editable?.foreign)].filter(Boolean).join(" · ") : advancedSummary(ctx, item)}</div>
       </div>
       <button class="icon-button" title=${this.t("run_now")} aria-label=${this.t("label_value", { label: this.t("run_now"), value: item.name })} @click=${() => this._run(item)}>${icon(mdiPlayCircleOutline)}</button>
       ${!admin
@@ -457,32 +403,6 @@ export class DcSchedulesSection extends SectionBase {
           ? html`<button class="icon-button" title=${this.t("open_in_ha")} aria-label=${this.t("label_value", { label: this.t("open_in_ha"), value: item.name })} @click=${() => openInHa(item.id)}>${icon(mdiOpenInNew)}</button>`
           : nothing}
     </div>`;
-  }
-
-  /** Ajouts faits dans HA, en clair (« Ajouté dans HA : Conditions : … »). */
-  private _foreignSummary(foreign: ForeignParts | undefined): string {
-    const described = foreign ? describeAutomation({ triggers: foreign.triggers, conditions: foreign.conditions }, this._describeCtx()) : "";
-    return described ? this.t("added_in_ha", { list: described }) : "";
-  }
-
-  /** Ajouts faits dans HA, dans l'éditeur : une ligne par élément, à modifier dans HA. */
-  private _renderForeign(items: Record<string, any>[] | undefined, describe: (raw: Record<string, any>, ctx: DescribeContext) => string) {
-    const ctx = this._describeCtx();
-    // Désactivé dans HA : dit tel quel (sans effet), comme dans les autres vues.
-    return (items ?? []).map(
-      (raw) =>
-        html`<div class="hint foreign">${this.t("added_in_ha", { list: describe(raw, ctx) })}${raw.enabled === false ? ` · ${this.t("extra_off")}` : ""}</div>`,
-    );
-  }
-
-  /** Automatisation personnalisée : ses déclencheurs et conditions en clair (lecture seule). */
-  private _advancedSummary(item: RobotAutomation): string {
-    const described = describeAutomation(item.config, this._describeCtx());
-    return described ? `${this.t("custom_short")} · ${described}` : this.t("advanced_automation");
-  }
-
-  private _extrasCtx(): ExtrasContext {
-    return { hass: this.hass!, t: (key, vars) => this.t(key, vars), format: (obj, state) => this.format(obj, state), uid: "dc-sched" };
   }
 
   private _renderList() {
@@ -531,63 +451,14 @@ export class DcSchedulesSection extends SectionBase {
 
   private _renderEditor(draft: Draft) {
     const d = draft.schedule;
-    const names = weekdayNames(this.hass);
     const sel = this.entity("select", "suction_level");
     const suctions: string[] = sel?.attributes.options ?? [];
     const locked = this._locked(d);
-    const extras = this._extrasCtx();
+    const ctx = this._editorCtx();
     return html`
-      ${renderEntityLists(extras)}
-      <input
-        type="text"
-        placeholder=${this.t("schedule_name")}
-        aria-label=${this.t("schedule_name")}
-        .value=${d.name}
-        @input=${(e: Event) => this._patch({ name: (e.target as HTMLInputElement).value })}
-      />
-      <div class="group">${this.t("triggers_title")}</div>
-      ${
-        // Couper l'heure fixe n'a de sens qu'avec un autre déclencheur (on n'en ajoute plus ici).
-        d.triggers.length || !d.timeEnabled
-          ? html`<label class="check">${renderSwitch(d.timeEnabled, () => this._patch({ timeEnabled: !d.timeEnabled }), this.t("fixed_time"))} ${this.t("fixed_time")}</label>`
-          : nothing
-      }
-      ${d.timeEnabled
-        ? html`<div class="actions times">
-            <input type="time" aria-label=${this.t("schedule_time")} .value=${d.time} @change=${(e: Event) => this._patch({ time: (e.target as HTMLInputElement).value })} />
-            ${d.extraTimes.map(
-              (time, i) => html`<span class="extra-time">
-                <input
-                  type="time"
-                  aria-label=${this.t("schedule_time")}
-                  .value=${time}
-                  @change=${(e: Event) => this._patch({ extraTimes: d.extraTimes.map((x, j) => (j === i ? (e.target as HTMLInputElement).value : x)) })}
-                />
-                <button
-                  class="icon-button"
-                  title=${this.t("delete")}
-                  aria-label=${this.t("label_value", { label: this.t("delete"), value: time })}
-                  @click=${() => this._patch({ extraTimes: d.extraTimes.filter((_, j) => j !== i) })}
-                >
-                  ${icon(mdiClose, 16)}
-                </button>
-              </span>`,
-            )}
-          </div>`
-        : nothing}
-      ${serverTimeZoneHint(this.hass) ? html`<div class="hint">${this.t("schedule_time_server", { zone: serverTimeZoneHint(this.hass)! })}</div>` : nothing}
-      ${renderDayPicker(names, d.days, this.t("days"), (days) => this._patch({ days }))}
-      ${d.triggers.length && d.days.length < 7 ? html`<div class="hint">${this.t("days_condition_hint")}</div>` : nothing}
-      ${d.triggers.map((tr, i) =>
-        renderTrigger(extras, tr, i, triggerValid(tr), (next) =>
-          this._patch({ triggers: next ? d.triggers.map((x, j) => (j === i ? next : x)) : d.triggers.filter((_, j) => j !== i) }),
-        ),
-      )}
-      ${this._renderForeign(draft.foreign?.triggers, describeTrigger)}
-      ${!d.timeEnabled && !d.triggers.length ? html`<div class="message">${this.t("no_trigger")}</div>` : nothing}
-      ${awayOnCustomPresence(d) ? html`<div class="message">${this.t("away_custom_presence")}</div>` : nothing}
+      ${renderWhenBlock(ctx, d, draft.foreign)}
       ${locked
-        ? html`<div class="hint">${this._summary(d)}</div>
+        ? html`<div class="hint">${scheduleSummary(this._summaryCtx(), d)}</div>
             <div class="message">${this.t("schedule_locked_other_map")}</div>`
         : renderChoice(
             nothing,
@@ -609,7 +480,7 @@ export class DcSchedulesSection extends SectionBase {
       ${d.mode === "zone" && !locked
         ? html`<button class="btn outline" ?disabled=${this._zones.length >= MAX_ZONES} @click=${this._addZone}>${icon(mdiPlus, 18)} ${this.t("add_zone")}</button>`
         : nothing}
-      ${d.mode === "named" && !locked ? renderNamedZonePicker(this._editorCtx(), d, this.localFloor) : nothing}
+      ${d.mode === "named" && !locked ? renderNamedZonePicker(ctx, d, this.localFloor) : nothing}
       ${renderRepeats(icon(mdiRepeat, 18), this.t("passes"), d.repeats, (repeats) => this._patch({ repeats }))}
       ${allRoomsPasses(d) && !locked ? html`<div class="hint">${this.t("passes_all_rooms")}</div>` : nothing}
       ${sel && suctions.length
@@ -621,41 +492,8 @@ export class DcSchedulesSection extends SectionBase {
             (suction) => this._patch({ suction }),
           )
         : nothing}
-      ${renderScheduleSettings(this._editorCtx(), d, this._settingsOpen)}
-      <div class="group">${this.t("conditions_title")}</div>
-      ${renderChoice(
-        nothing,
-        this.t("presence"),
-        [
-          { value: "any" as Presence, label: this.t("presence_any") },
-          { value: "skip" as Presence, label: this.t("presence_skip") },
-          { value: "wait" as Presence, label: this.t("presence_wait") },
-        ],
-        d.presence,
-        // Condition modifiée dans HA : gardée dans son mode, zone Maison dans un autre.
-        (presence) => {
-          const patch = presencePatch(d, presence, draft.source?.simple ?? draft.source?.editable?.schedule);
-          if (patch) this._patch(patch);
-        },
-      )}
-      ${d.presence !== "any" || d.triggers.some((t) => t.kind === "away") ? renderPresenceBasis(this._editorCtx(), d) : nothing}
-      ${d.presence === "wait"
-        ? html`<label class="check">
-            ${this.t("wait_up_to")}
-            <select @change=${(e: Event) => this._patch({ waitHours: Number((e.target as HTMLSelectElement).value) })}>
-              ${[...new Set([1, 2, 3, 4, 6, 8, 12, d.waitHours])].sort((a, b) => a - b).map((h) => html`<option value=${h} ?selected=${d.waitHours === h}>${this.t("hours_short", { count: h })}</option>`)}
-            </select>
-          </label>`
-        : nothing}
-      ${this.device?.entities.sensor?.cleaning_history
-        ? html`<label class="check">${renderSwitch(d.notToday, () => this._patch({ notToday: !d.notToday }), this.t("not_today"))} ${this.t("not_today")}</label>`
-        : nothing}
-      ${d.conditions.map((c, i) =>
-        renderCondition(extras, c, i, conditionValid(c), (next) =>
-          this._patch({ conditions: next ? d.conditions.map((x, j) => (j === i ? next : x)) : d.conditions.filter((_, j) => j !== i) }),
-        ),
-      )}
-      ${this._renderForeign(draft.foreign?.conditions, describeCondition)}
+      ${renderScheduleSettings(ctx, d, this._settingsOpen)}
+      ${renderConditionsBlock(ctx, d, draft.foreign, draft.source?.simple ?? draft.source?.editable?.schedule)}
       ${this._renderMoreInHa(this.t("more_settings"), d, locked)}
       <div class="hint">${this.t("more_in_ha_hint")}</div>
       <div class="actions">

@@ -2,6 +2,22 @@
 // (localiser, verrouiller, 3D, carte native) en colonne, avec une animation discrète.
 
 import { css, html, nothing, type TemplateResult } from "lit";
+import { haptic } from "../haptics";
+
+/** Choix d'affichage de la carte gardés par robot dans le navigateur (verrou, 3D, carte native). */
+export type MapFlag = "lock" | "tilt" | "native";
+
+const flagKey = (entry: string | undefined, flag: MapFlag) => `dreame_control.${flag}.${entry}`;
+
+export function readMapFlag(entry: string | undefined, flag: MapFlag): boolean {
+  return localStorage.getItem(flagKey(entry, flag)) === "1";
+}
+
+/** Choix basculé par l'utilisateur : retour haptique, puis gardé. */
+export function saveMapFlag(entry: string | undefined, flag: MapFlag, on: boolean): void {
+  haptic("selection");
+  localStorage.setItem(flagKey(entry, flag), on ? "1" : "0");
+}
 
 export interface MapToolsOptions {
   /** Menu déplié. */

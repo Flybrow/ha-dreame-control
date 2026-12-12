@@ -13,7 +13,7 @@ export default defineConfig({
       reportsDirectory: "coverage",
       // Plancher (CI et scripts/check.sh) : la couverture ne doit pas reculer. À relever
       // quand des tests sont ajoutés.
-      thresholds: { lines: 78, branches: 68, functions: 71, statements: 75 },
+      thresholds: { lines: 92, branches: 82, functions: 88, statements: 89 },
     },
   },
 });

@@ -18,8 +18,8 @@ describe("replacesTask (appui long pendant une tâche : confirmation)", () => {
     expect(replacesTask(undefined)).toBe(false);
   });
   it("branchée sur les actions de l'appui long", () => {
-    const src = readFileSync(new URL("../src/views/view-base.ts", import.meta.url), "utf8");
-    expect(src).toMatch(/replacesTask\(vac\) && !confirm\(this\.t\("replace_task_confirm"\)\)/);
+    const src = readFileSync(new URL("../src/views/hold-menu.ts", import.meta.url), "utf8");
+    expect(src).toMatch(/replacesTask\(vac\) && !confirm\(t\("replace_task_confirm"\)\)/);
   });
 });
 
