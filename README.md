@@ -38,16 +38,18 @@ Full list, tab by tab: [FEATURES.md](FEATURES.md).
   point, clean around it.
 - **Cleaning**: full, **by rooms** (tapped on the map or in the list, tap order
   = cleaning order), **by zones** (up to 5 rectangles to move and resize, or
-  created by tapping a piece of furniture or a rug, or ticking it in the
-  list), exact spot, passes,
+  created by tapping a named cleaning zone, a piece of furniture or a rug, or
+  ticking it in the list), exact spot, passes,
   suction, pause / stop / dock, shortcuts, **remote control** (keyboard too),
   live cleaning progress.
 - **Map editor**: no-go zones, no-mop zones, virtual walls, carpets and
   thresholds (supported models). Each save keeps the previous version in Home
   Assistant: **restore** after confirmation. Two sections: **Zone
-  management** and **Map management**. **Furniture**: the robot's own (supported
-  models) or, for robots that do not handle it, kept in Home Assistant to find
-  your way around and create zones. **Background image**: a plan of your home
+  management** and **Map management**. **Named cleaning zones** (all
+  robots): named rectangles kept in Home Assistant, started by tapping them, from
+  their button, a schedule, Assist or the `dreame_control.vacuum_clean_named_zone`
+  action; name shown on the map if you wish. The robot's **furniture**
+  (supported models). **Background image**: a plan of your home
   shown on the map, per floor.
 - **Rooms**: rename, split, merge, hide, type; per-room suction, water,
   passes, mode, route and mop settings (depending on the model), **cleaning
@@ -83,7 +85,7 @@ Full list, tab by tab: [FEATURES.md](FEATURES.md).
   map, error with Resume / Dock buttons, worn consumable; optionally added to a
   to-do list.
 - **Assist voice commands**: "Clean the kitchen", "Vacuum the living room
-  twice", "Send the vacuum home"…
+  twice", "Clean the sofa zone", "Send the vacuum home"…
 - **Backup file**: zones and walls, saved versions and schedules, to export
   and import again.
 - **Switch from Dreame Vacuum**: a wizard takes over the original entity IDs
@@ -189,7 +191,7 @@ no longer need them.
   it differs from the device's). An "advanced" automation (changed in HA
   outside the Schedules template) is never rewritten by Dreame Control and asks
   for confirmation before running.
-- **Background image and furniture kept in Home Assistant**: saved per floor
+- **Background image and named cleaning zones**: saved per floor
   in Home Assistant (the image among its uploaded images); the robot does not
   know about them. Deleting a map from Dreame Control deletes them too.
   Administrators only, like the other map changes.
@@ -209,7 +211,7 @@ no longer need them.
 |---|---|
 | Live map, rooms / zone cleaning, settings, care, history, schedules, editor (zones, walls), errors, remote control, new map choice after mapping, recovery map restore | Tested (DreameBot D10 Plus) |
 | Room split / merge, multi-floor | To be confirmed |
-| Background image, furniture kept in Home Assistant, zone created by tapping furniture | New, to be confirmed (DreameBot D10 Plus) |
+| Background image, named cleaning zones (button, action, Assist, Schedules), zone created by tapping furniture | New, to be confirmed (DreameBot D10 Plus) |
 | Carpets (type and cleaning per carpet), thresholds, furniture, obstacle photos and ignored obstacles, shortcuts (run, rename, delete), per-room mop settings, router position on the Wi-Fi map, full mapping | Models with these features only, to be confirmed |
 
 ## Known limitations
@@ -218,7 +220,7 @@ no longer need them.
 - **Robot position while driving by hand**: the robot does not report it (remote control, idle). The map updates again at the next cleaning or mapping.
 - **Low-lying areas** are shown but cannot be edited (not supported by the device backend).
 - **Angled zones** (drawn at an angle in the Dreame app, recent models): shown with their angle, but straightened if you save zones from Dreame Control (the backend can only write straight zones; a warning says so before saving).
-- **Editing the robot's furniture and curtains** (models that handle them) is experimental: not yet tested on a real robot (a confirmation is asked before sending). Furniture kept in Home Assistant is not affected: nothing is sent to the robot.
+- **Editing the robot's furniture and curtains** (models that handle them) is experimental: not yet tested on a real robot (a confirmation is asked before sending). Named cleaning zones are not affected: nothing is sent to the robot.
 - **Voice commands** (Assist): French and English sentences.
 - **Voice packs, patrols and predefined points** (camera models): not offered
   (no catalogue of packs; patrols are tied to the video).

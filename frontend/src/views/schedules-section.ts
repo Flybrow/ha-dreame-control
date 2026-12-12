@@ -8,6 +8,7 @@ import { customElement, property, query, state } from "lit/decorators.js";
 import { errorText, isAdmin, vacuumEntityOf } from "../api";
 import { icon, mdiClose, mdiDelete, mdiFan, mdiOpenInNew, mdiPencil, mdiPlayCircleOutline, mdiPlus, mdiRepeat } from "../icons";
 import type { MapTapDetail } from "../map/map-view";
+import { zoneKey, zonesOf } from "../map/local-map";
 import { newShapeId, normalized, rectAround, type Shape } from "../map/shapes";
 import {
   allRoomsPasses,
@@ -411,6 +412,7 @@ export class DcSchedulesSection extends SectionBase {
           // Nettoyage complet en plusieurs passages : toutes les pièces (non masquées) de l'étage.
           rooms: draft.schedule.mode === "rooms" ? [...this._rooms] : allRoomsPasses(draft.schedule) ? this._allRooms() : [],
           zones: draft.schedule.mode === "zone" ? this._zones.map(normalized) : [],
+          namedZones: draft.schedule.mode === "named" ? draft.schedule.namedZones : [],
           mapId: usesMap(draft.schedule) ? (this.model?.floorId ?? draft.schedule.mapId) : null,
         };
     const id = draft.id;
@@ -517,7 +519,9 @@ export class DcSchedulesSection extends SectionBase {
           s.rooms.map((id) => (otherFloor ? undefined : this.model?.rooms.find((r) => r.id === id)?.name) ?? `#${id}`).join(", ")
         : s.mode === "zone"
           ? this.t("zones_count", { count: s.zones.length })
-          : this.t("mode_all");
+          : s.mode === "named"
+            ? s.namedZones.join(", ")
+            : this.t("mode_all");
     const settings = Object.keys(s.settings).length + (s.suction ? 1 : 0);
     // Complet en plusieurs passages : pièces prises à l'enregistrement ; carte modifiée depuis
     // (pièce divisée, fusionnée, ajoutée) = à réenregistrer.
@@ -601,6 +605,29 @@ export class DcSchedulesSection extends SectionBase {
     `;
   }
 
+  /**
+   * Choix des zones nommées de l'étage (5 au plus). Un nom gardé par la programmation mais
+   * absent de l'étage (zone renommée ou supprimée) reste affiché, pour pouvoir le retirer :
+   * le serveur refuserait sinon le nettoyage.
+   */
+  private _renderNamedZones(d: SimpleSchedule) {
+    const floor = zonesOf(this.localFloor).map((z) => z.name);
+    const known = new Set(floor.map(zoneKey));
+    const missing = d.namedZones.filter((n) => !known.has(zoneKey(n)));
+    const chosen = new Set(d.namedZones.map(zoneKey));
+    const toggle = (name: string) =>
+      this._patch({ namedZones: chosen.has(zoneKey(name)) ? d.namedZones.filter((n) => zoneKey(n) !== zoneKey(name)) : [...d.namedZones, name] });
+    const full = d.namedZones.length >= MAX_ZONES;
+    return html`<div class="hint">${this.t("select_named_zones")}</div>
+      <div class="actions" role="group" aria-label=${this.t("mode_named_zones")}>
+        ${[...floor, ...missing].map((name) => {
+          const on = chosen.has(zoneKey(name));
+          return html`<button class="btn ${on ? "primary" : "outline"}" aria-pressed=${on ? "true" : "false"} ?disabled=${!on && full} @click=${() => toggle(name)}>${name}</button>`;
+        })}
+      </div>
+      ${missing.map((name) => html`<div class="message">${this.t("named_zone_missing", { zone: name })}</div>`)}`;
+  }
+
   /** Programmation enregistrable (même règle pour « Enregistrer » et « Plus de … » dans HA). */
   private _canSave(d: SimpleSchedule, locked: boolean): boolean {
     return (
@@ -612,6 +639,7 @@ export class DcSchedulesSection extends SectionBase {
       d.days.length > 0 &&
       (locked || d.mode !== "rooms" || this._rooms.size > 0) &&
       (locked || d.mode !== "zone" || this._zones.length > 0) &&
+      (locked || d.mode !== "named" || d.namedZones.length > 0) &&
       (locked || !allRoomsPasses(d) || this._allRooms().length > 0)
     );
   }
@@ -690,6 +718,8 @@ export class DcSchedulesSection extends SectionBase {
               { value: "all" as const, label: this.t("mode_all") },
               { value: "rooms" as const, label: this.t("mode_rooms") },
               { value: "zone" as const, label: this.t("mode_zone") },
+              // Zones de nettoyage nommées de l'étage (éditeur de carte) : proposées s'il y en a.
+              ...(zonesOf(this.localFloor).length || d.mode === "named" ? [{ value: "named" as const, label: this.t("mode_named_zones") }] : []),
             ],
             d.mode,
             (mode) => this._patch({ mode }),
@@ -701,6 +731,7 @@ export class DcSchedulesSection extends SectionBase {
       ${d.mode === "zone" && !locked
         ? html`<button class="btn outline" ?disabled=${this._zones.length >= MAX_ZONES} @click=${this._addZone}>${icon(mdiPlus, 18)} ${this.t("add_zone")}</button>`
         : nothing}
+      ${d.mode === "named" && !locked ? this._renderNamedZones(d) : nothing}
       ${renderRepeats(icon(mdiRepeat, 18), this.t("passes"), d.repeats, (repeats) => this._patch({ repeats }))}
       ${allRoomsPasses(d) && !locked ? html`<div class="hint">${this.t("passes_all_rooms")}</div>` : nothing}
       ${sel && suctions.length

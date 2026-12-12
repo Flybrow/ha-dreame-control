@@ -94,11 +94,13 @@ def register(hass: HomeAssistant) -> None:
 
 
 # Actions qui lancent un nettoyage. Même liste dans l'interface (CLEAN_SERVICES de
-# frontend/src/views/automations.ts) : changer les deux ensemble.
+# frontend/src/views/automation-agenda.ts) : changer les deux ensemble.
 CLEAN_SERVICES = frozenset(
     {
         "vacuum.start",
         *(f"{domain}.vacuum_{name}" for domain in ("dreame_control", "dreame_vacuum") for name in ("clean_segment", "clean_zone", "clean_spot", "start_shortcut")),
+        # Zones de nettoyage nommées (propres à Dreame Control).
+        "dreame_control.vacuum_clean_named_zone",
     }
 )
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")

@@ -10,6 +10,7 @@ import {
   normalizeAngle,
   placementFromShape,
   rotateBackground,
+  zoneKey,
   zoomBackground,
   type Background,
 } from "../src/map/local-map";
@@ -90,42 +91,50 @@ describe("image de fond", () => {
   });
 });
 
-describe("meubles gardés par HA dans l'éditeur", () => {
-  const sofa = { type: 4, x: 1000, y: 500, width: 1500, height: 900, angle: 0 };
+describe("zones de nettoyage nommées dans l'éditeur", () => {
+  const sofa = { id: "a1b2c3", name: "Canapé", x: 1000, y: 500, width: 1500, height: 900, angle: 0, show_name: false };
 
-  it("robot sans meubles : ceux de HA deviennent des formes, renvoyés à HA, jamais au robot", () => {
+  it("deviennent des formes (identifiant et nom gardés), renvoyées à HA, jamais au robot", () => {
     const model = new MapModel(raw(), {});
     const shapes = shapesFromModel(model, [sofa]);
-    expect(shapes.filter((s) => s.style === "furniture")).toHaveLength(1);
+    const zone = shapes.find((s) => s.style === "cleaning-zone");
+    expect(zone).toMatchObject({ id: "a1b2c3", label: "Canapé", meta: { show: 0, angle: 0 } });
     const extras = extrasOf(shapes, model);
-    expect(extras.localFurnitures).toEqual([sofa]);
+    expect(extras.cleaningZones).toEqual([sofa]);
     expect(extras.furnitures).toEqual([]);
-    const moved = shapes.map((s) => (s.style === "furniture" ? translate(s, 100, 0) : s));
-    expect(extrasOf(moved, model).localFurnitures).toEqual([{ ...sofa, x: 1100 }]);
+    const moved = shapes.map((s) => (s.style === "cleaning-zone" ? { ...translate(s, 100, 0), label: " Sofa ", meta: { ...s.meta, show: 1 } } : s));
+    // Nom sans espaces autour ; œil gardé avec la zone.
+    expect(extrasOf(moved, model).cleaningZones).toEqual([{ ...sofa, x: 1100, name: "Sofa", show_name: true }]);
   });
 
-  it("largeur impaire : taille gardée, et un meuble enregistré revient identique (jamais réécrit)", () => {
+  it("largeur impaire : taille gardée, et une zone enregistrée revient identique (jamais réécrite)", () => {
     const model = new MapModel(raw(), {});
-    const odd = { type: 4, x: 501, y: 0, width: 1001, height: 901, angle: 0 };
-    const once = extrasOf(shapesFromModel(model, [odd]), model).localFurnitures;
+    const odd = { ...sofa, x: 501, y: 0, width: 1001, height: 901 };
+    const once = extrasOf(shapesFromModel(model, [odd]), model).cleaningZones;
     expect(once[0]).toMatchObject({ width: 1001, height: 901 });
     expect(Math.abs(once[0].x - odd.x)).toBeLessThanOrEqual(0.5);
-    for (const saved of [once, extrasOf(shapesFromModel(model, once), model).localFurnitures]) {
-      expect(extrasOf(shapesFromModel(model, saved), model).localFurnitures).toEqual(saved);
+    for (const saved of [once, extrasOf(shapesFromModel(model, once), model).cleaningZones]) {
+      expect(extrasOf(shapesFromModel(model, saved), model).cleaningZones).toEqual(saved);
     }
   });
 
-  it("robot qui gère les meubles : ceux de HA ne sont pas mélangés aux siens", () => {
+  it("robot qui gère les meubles : zones et meubles séparés (les zones ne partent pas au robot)", () => {
     const model = new MapModel(raw({ furnitures: [[0, 0, 2000, 900, 5, 0, 0, 1, 1, 1]] }), {});
     const extras = extrasOf(shapesFromModel(model, [sofa]), model);
     expect(extras.furnitures).toHaveLength(1);
-    expect(extras.localFurnitures).toEqual([]);
+    expect(extras.cleaningZones).toEqual([sofa]);
+  });
+
+  it("noms comparés comme le serveur : sans accents, majuscules ni ponctuation", () => {
+    expect(zoneKey("  Canapé-Lit ")).toBe("canape lit");
+    expect(zoneKey("?!")).toBe("");
+    expect(zoneKey("Salle_de bain")).toBe("salle de bain");
   });
 });
 
 describe("abonnement", () => {
   it("ajouts de l'étage affiché ; rien pour un autre étage", () => {
-    const floors = { "3": { furnitures: [] } };
+    const floors = { "3": { zones: [] } };
     expect(localFloorOf(floors, 3)).toBe(floors["3"]);
     expect(localFloorOf(floors, 4)).toEqual({});
     expect(localFloorOf(undefined, 3)).toEqual({});
@@ -157,13 +166,6 @@ describe("abonnement", () => {
 });
 
 describe("garde-fous de la relecture", () => {
-  it("robot qui gère les meubles : ceux de HA ne sont ni dessinés ni utilisés", async () => {
-    const { localFurnituresFor } = await import("../src/map/local-map");
-    const floor = { furnitures: [{ type: 4, x: 0, y: 0, width: 900, height: 900, angle: 0 }] };
-    expect(localFurnituresFor({ furnituresSupported: true }, floor)).toEqual([]);
-    expect(localFurnituresFor({ furnituresSupported: false }, floor)).toBe(floor.furnitures);
-  });
-
   it("image trop lourde : JPEG, puis plus petite, jusqu'à passer sous la limite", async () => {
     const { encodeWithin, ImageTooLarge } = await import("../src/views/background-image");
     const tries: string[] = [];

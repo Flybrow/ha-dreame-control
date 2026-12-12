@@ -327,6 +327,10 @@ async def async_setup_entry(
         if description.exists_fn(description, coordinator.device)
     )
 
+    from .control.zone_buttons import async_setup_zone_buttons
+
+    await async_setup_zone_buttons(hass, entry, coordinator, async_add_entities)
+
     if coordinator.device.capability.shortcuts:
         update_buttons = partial(async_update_buttons, coordinator, {}, async_add_entities)
         coordinator.async_add_listener(update_buttons)

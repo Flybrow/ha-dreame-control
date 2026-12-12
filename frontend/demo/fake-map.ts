@@ -125,10 +125,11 @@ export const roomNamesIn = (lang: string): Record<string, string> =>
   Object.fromEntries(ROOMS.map((r) => [String(r.id), roomName(r, lang)]));
 
 /** Meubles gardés par Home Assistant (démo d'un robot qui n'en gère pas) : canapé, table, lit. */
-export const localFurnitures = () => [
-  { type: 5, x: toMm(40, 20)[0], y: toMm(40, 20)[1], width: 2100, height: 900, angle: 0 },
-  { type: 26, x: toMm(117, 55)[0], y: toMm(117, 55)[1], width: 1200, height: 700, angle: 0 },
-  { type: 2, x: toMm(169, 40)[0], y: toMm(169, 40)[1], width: 1600, height: 2000, angle: 0 },
+/** Zones de nettoyage nommées (gardées par HA) de la démo ?local=1. */
+export const localZones = (fr: boolean) => [
+  { id: "demo01", name: fr ? "Canapé" : "Sofa", x: toMm(40, 20)[0], y: toMm(40, 20)[1], width: 2100, height: 900, angle: 0, show_name: true },
+  { id: "demo02", name: fr ? "Table" : "Table", x: toMm(117, 55)[0], y: toMm(117, 55)[1], width: 1200, height: 700, angle: 0, show_name: false },
+  { id: "demo03", name: fr ? "Lit" : "Bed", x: toMm(169, 40)[0], y: toMm(169, 40)[1], width: 1600, height: 2000, angle: 0, show_name: false },
 ];
 
 /** Taille du plan du logement fictif (demo/plan.svg, image de fond de la démo) : 5 px par case, 1 px = 10 mm. */

@@ -1,7 +1,7 @@
 // Calque des formes éditables de la carte (zones, murs, meubles, point visé, cadre de l'image
 // de fond) : corps, poignées, croix de suppression. Les gestes restent à <dc-map-view>.
 
-import { html, svg } from "lit";
+import { html, nothing, svg } from "lit";
 import type { Shape } from "./shapes";
 
 /** Ce que tient le pointeur : toute la forme, ou l'une de ses deux poignées. */
@@ -65,8 +65,13 @@ export const renderShapeLayer = (shapes: readonly Shape[], host: ShapeLayerHost)
           </g>
         </g>`;
       }
+      // Zone de nettoyage dont le nom est affiché (œil) : nom au centre, comme sur la carte.
+      const label =
+        shape.label && shape.meta?.show
+          ? svg`<text class="shape-label" x=${(a[0] + b[0]) / 2} y=${(a[1] + b[1]) / 2}>${shape.label}</text>`
+          : nothing;
       return svg`<g>
-        ${body}${handle(a, 0)}${handle(b, 1)}
+        ${body}${label}${handle(a, 0)}${handle(b, 1)}
         <g class="delete" transform="translate(${del[0]} ${del[1]})" role="button" tabindex="0" aria-label=${host.deleteLabel}
           @pointerdown=${(ev: PointerEvent) => ev.stopPropagation()} @click=${(ev: Event) => host.onDelete(ev, shape)}
           @keydown=${(ev: KeyboardEvent) => {

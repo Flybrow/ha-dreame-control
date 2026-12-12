@@ -192,9 +192,9 @@ def test_maps_list_keeps_edited_type():
     assert types == ["edited", "original", "backup"]
 
 
-async def test_deleted_map_forgets_its_background_and_furniture(hass, hass_ws_client):
-    """Carte supprimée sur le robot : son image de fond (retirée de HA) et ses meubles gardés
-    par HA disparaissent aussi ; ceux d'une autre carte restent."""
+async def test_deleted_map_forgets_its_background_and_zones(hass, hass_ws_client):
+    """Carte supprimée sur le robot : son image de fond (retirée de HA) et ses zones de
+    nettoyage disparaissent aussi ; celles d'une autre carte restent."""
     from custom_components.dreame_control.control import local_map
 
     class Images:
@@ -209,7 +209,7 @@ async def test_deleted_map_forgets_its_background_and_furniture(hass, hass_ws_cl
     local = local_map.get_local_map(hass, "e")
     placement = {"image_id": "a" * 32, "width": 10, "height": 10, "x": 0, "y": 0, "scale": 1, "angle": 0, "opacity": 0.5}
     await local.async_set_background(3, placement)
-    await local.async_set_furnitures(4, [{"type": 4, "x": 0, "y": 0, "width": 900, "height": 900, "angle": 0}])
+    await local.async_set_zones(4, [{"id": "a1b2c3", "name": "Canapé", "x": 0, "y": 0, "width": 900, "height": 900, "angle": 0, "show_name": False}])
     device, _map_data, _ = _device([], backup=False)
     device.device_connected = True
     device.status.started = False

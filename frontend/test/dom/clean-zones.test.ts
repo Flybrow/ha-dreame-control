@@ -17,6 +17,7 @@ const raw = {
 /** Ce que le test utilise de la section (membres privés compris). */
 interface Internals {
   model?: MapModel;
+  localFloor?: object;
   mapView?: unknown;
   _zones: Shape[];
   _setMode(mode: string): void;
@@ -95,5 +96,15 @@ describe("mode Zone et meubles", () => {
     expect(labels).toHaveLength(2);
     expect(labels[0]).not.toBe(labels[1]);
     expect(labels[0].replace(/ 1$/, "")).toBe(labels[1].replace(/ 2$/, ""));
+  });
+
+  it("zones de nettoyage nommées : en tête de liste sous leur nom, touchées comme un meuble", () => {
+    const el = section();
+    el.localFloor = { zones: [{ id: "a1b2c3", name: "Coin repas", x: 3000, y: 3000, width: 1000, height: 1000, angle: 0 }] };
+    el._setMode("zone");
+    expect(el._objects().map((o) => o.label)[0]).toBe("Coin repas");
+    expect(el._objects()[0].object.zone).toEqual([2500, 2500, 3500, 3500]);
+    el.onMapTap({ room: 1, mm: [3000, 3000] });
+    expect(el._zones.map((z) => z.points)).toEqual([[2500, 2500, 3500, 3500]]);
   });
 });

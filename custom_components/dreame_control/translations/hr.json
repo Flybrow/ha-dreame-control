@@ -2076,6 +2076,9 @@
       },
       "water_tank_draining": {
         "name": "Pražnjenje spremnika vode"
+      },
+      "cleaning_zone": {
+        "name": "Clean {name}"
       }
     },
     "camera": {
@@ -2586,6 +2589,20 @@
           "description": "Zanemarena prepreka ili ne."
         }
       }
+    },
+    "vacuum_clean_named_zone": {
+      "name": "Clean named zone",
+      "description": "Cleans cleaning zones by their name (created in the Dreame Control map editor).",
+      "fields": {
+        "zone": {
+          "name": "Zones",
+          "description": "Names of the cleaning zones (up to 5)."
+        },
+        "repeats": {
+          "name": "Repeats",
+          "description": "Number of cleaning passes."
+        }
+      }
     }
   },
   "exceptions": {
@@ -2723,6 +2740,15 @@
     },
     "zone_too_small": {
       "message": "Zona {zone} manja je od minimalne veličine zone ({width}, {height})"
+    },
+    "zone_not_found": {
+      "message": "No cleaning zone named “{zone}”."
+    },
+    "zone_other_floor": {
+      "message": "The cleaning zone “{zone}” is on another floor than the one selected on the robot."
+    },
+    "zone_no_vacuum": {
+      "message": "No Dreame Control vacuum for this action."
     }
   }
 }

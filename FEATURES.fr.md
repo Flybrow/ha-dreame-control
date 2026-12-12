@@ -105,9 +105,10 @@ Configurable dans l'éditeur visuel :
 - **Pièces** : touchez les pièces sur la carte ou dans la liste ; l'ordre des
   touches est l'ordre de nettoyage.
 - **Zone** : jusqu'à **5 rectangles** à ajouter, déplacer et redimensionner
-  sur la carte. **Touchez un meuble ou un tapis** : la zone qui l'entoure est
-  créée (toucher de nouveau la retire). Sous « Ajouter une zone », la **liste
-  des meubles et tapis** (type et pièce) permet aussi de les cocher.
+  sur la carte. **Touchez une zone de nettoyage nommée, un meuble ou un tapis** :
+  la zone qui l'entoure est créée (toucher de nouveau la retire). Sous « Ajouter
+  une zone », la **liste des zones, meubles et tapis** (zones par leur nom, puis
+  type et pièce) permet aussi de les cocher.
 - **Point** : touchez la carte, ajustez le repère, puis **Aller ici** ou
   **Nettoyer autour** (pendant un nettoyage, confirmation qu'il sera remplacé).
 - **Nombre de passages** pour les pièces, les zones et « Nettoyer autour ».
@@ -182,11 +183,21 @@ la carte montre ce qu'a le robot sans rien de modifiable.
 - **Zones interdites**, **zones sans serpillière** et **murs virtuels** :
   ajouter, déplacer, redimensionner, supprimer.
 - **Tapis** et **seuils** (modèles compatibles).
-- **Zone de nettoyage** (l'outil des meubles : lits, canapés, tables,
-  toilettes, gamelle, réfrigérateur, lave-linge, armoire…) et **rideaux** (expérimental, confirmation demandée).
-  **Robot qui ne gère pas les meubles** : ils sont gardés dans Home Assistant,
-  affichés sur la carte de tous vos écrans et utilisables pour créer une zone
-  de nettoyage ; le robot ne les connaît pas.
+- **Zone de nettoyage** (tous les robots) : un **nom** est demandé à l'ajout
+  (unique sur l'appareil, sans tenir compte des accents ni des majuscules), puis
+  le rectangle se déplace et se redimensionne sur la carte. La liste de l'outil
+  permet de renommer chaque zone et, avec l'**œil**, d'afficher son nom sur la
+  carte (masqué par défaut). Gardées dans Home Assistant, affichées sur tous vos
+  écrans ; le robot ne les connaît pas. Une zone se lance en la touchant (mode
+  Zone), par son **bouton** « Nettoyer <nom> » (une entité par zone, créée,
+  renommée et retirée avec elle ; indisponible si la zone est sur un autre étage
+  que celui du robot), une **programmation** (« Zones nommées »), **Assist**
+  (« Nettoie la zone canapé ») ou l'action
+  **`dreame_control.vacuum_clean_named_zone`** (noms des zones, passages). Les
+  anciens meubles gardés dans Home Assistant deviennent des zones nommées
+  d'après leur type (« Table à manger »).
+- **Meubles** (robots qui en gèrent : lits, canapés, tables, toilettes, gamelle,
+  réfrigérateur, lave-linge, armoire…) et **rideaux** (expérimental, confirmation demandée).
 - **Enregistrer** ou **annuler les modifications** ; prévient si vous quittez
   l'onglet, la page ou la fenêtre sans enregistrer.
 - **Versions précédentes** des zones interdites, zones sans serpillière et
@@ -260,6 +271,9 @@ Batterie > 30 »…).
   quels : la programmation se modifie toujours ici (heure, jours, pièces,
   réglages…). D'autres changements faits dans HA (actions…) la rendent
   « personnalisée », à modifier dans Home Assistant.
+- **Zones nommées** : nettoyer des zones de nettoyage de l'étage (5 au plus),
+  désignées par leur nom. Une zone renommée ou supprimée depuis reste affichée
+  avec un avertissement, pour la retirer.
 - Les déclencheurs et conditions déjà présents d'une programmation du Planning
   restent modifiables ici : autres heures, **quand tout le monde part**, **quand
   une entité change d'état**, **état d'une entité**, **valeur numérique**,
@@ -427,7 +441,10 @@ En français et en anglais, avec l'assistant vocal de Home Assistant :
   3 pièces, avec le nombre de passages) ;
 - « Lance l'aspirateur », « Arrête l'aspirateur », « Renvoie l'aspirateur à la
   base » (s'il n'y a qu'un aspirateur dans Home Assistant).
-- Seules les pièces de la carte sélectionnée sont reconnues.
+- « Nettoie la zone canapé », « Clean the sofa zone » : une zone de nettoyage
+  nommée (le mot « zone » est nécessaire), avec le nombre de passages.
+- Seules les pièces de la carte sélectionnée sont reconnues ; une zone d'un
+  autre étage est refusée avec une explication.
 
 ## 13. Sauvegarde dans un fichier
 

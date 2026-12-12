@@ -67,6 +67,7 @@ export const CLEAN_SERVICES = new Set([
   "dreame_control.vacuum_clean_zone",
   "dreame_control.vacuum_clean_spot",
   "dreame_control.vacuum_start_shortcut",
+  "dreame_control.vacuum_clean_named_zone",
   "dreame_vacuum.vacuum_clean_segment",
   "dreame_vacuum.vacuum_clean_zone",
   "dreame_vacuum.vacuum_clean_spot",

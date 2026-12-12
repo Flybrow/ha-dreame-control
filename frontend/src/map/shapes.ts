@@ -3,7 +3,7 @@
 // Coordonnées en mm (repère robot).
 
 export type ShapeKind = "rect" | "line" | "point";
-export type ShapeStyle = "zone" | "no-go" | "no-mop" | "wall" | "split" | "carpet" | "threshold" | "target" | "furniture" | "curtain" | "background";
+export type ShapeStyle = "zone" | "no-go" | "no-mop" | "wall" | "split" | "carpet" | "threshold" | "target" | "furniture" | "cleaning-zone" | "curtain" | "background";
 
 export interface Shape {
   id: string;
@@ -13,6 +13,8 @@ export interface Shape {
   points: [number, number, number, number];
   /** Données d'origine à renvoyer telles quelles (ex. meubles). */
   meta?: Record<string, number>;
+  /** Nom (zone de nettoyage nommée). */
+  label?: string;
 }
 
 /** Taille minimale d'un côté de rectangle (mm). */

@@ -4,7 +4,7 @@
 import { LitElement, html, nothing } from "lit";
 import { property, query, state } from "lit/decorators.js";
 import { callDreame, type DeviceInfo, errorText, isAdmin, type MapEvent, roomNamesFor, subscribeLocalMap, subscribeMap, subscribeNativeMap, vacuumOf } from "../api";
-import { LocalMapFeed, localFloorOf, localFurnituresFor } from "../map/local-map";
+import { LocalMapFeed, localFloorOf, zonesOf } from "../map/local-map";
 import type { HassEntity, HomeAssistant } from "../ha-types";
 import { deepActiveElement } from "../focus";
 import { haptic } from "../haptics";
@@ -679,7 +679,7 @@ export abstract class ViewBase extends LitElement {
             .tilted=${this._tilted}
             .native=${this._nativeImage(model, mapState)}
             .background=${mapState.background ?? local.background ?? null}
-            .localFurnitures=${localFurnituresFor(model, local)}
+            .cleaningZones=${zonesOf(local)}
             .hintTouch=${this._t("hint_two_fingers")}
             .hintWheel=${this._t("hint_ctrl_wheel")}
             .deleteLabel=${this._t("delete")}

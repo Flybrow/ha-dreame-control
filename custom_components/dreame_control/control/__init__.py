@@ -15,6 +15,7 @@ from ..const import DOMAIN, LOGGER
 from . import local_map as local_map_api
 from . import settings as settings_api
 from .assist import async_setup_assist
+from .cleaning_zones import register_service as register_zone_service
 from .devices import DATA_ROBOT_SALT
 from .const import DATA_CONTROL, DATA_STREAMS
 from .history import async_remove_history
@@ -46,6 +47,7 @@ async def async_setup_control(hass: HomeAssistant) -> None:
     async_setup_websocket(hass)
     settings_api.register(hass)
     local_map_api.register(hass)
+    register_zone_service(hass)
     await async_setup_panel(hass)
     if hass.config_entries.async_entries(DOMAIN):
         await async_show_panel(hass)
@@ -95,7 +97,7 @@ def async_unload_entry_control(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
 
 async def async_remove_entry_control(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Appareil supprimé : ses réglages, son historique de zones, sa bascule, son image de fond et ses meubles aussi.
+    """Appareil supprimé : ses réglages, son historique de zones, sa bascule, son image de fond et ses zones de nettoyage aussi.
 
     Dernier appareil : panneau latéral et phrases Assist retirés (rien à piloter).
     Un simple rechargement ne les retire pas (pas de clignotement du panneau).

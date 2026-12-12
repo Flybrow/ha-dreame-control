@@ -4,7 +4,7 @@
 import "../src/index";
 import type { HassEntity, HomeAssistant } from "../src/ha-types";
 import { buildConfig, newSchedule } from "../src/views/automations";
-import { fakeMap, localFurnitures, PLAN_SIZE, ROOMS, roomName, roomNamesIn } from "./fake-map";
+import { fakeMap, localZones, PLAN_SIZE, ROOMS, roomName, roomNamesIn } from "./fake-map";
 
 const params = new URLSearchParams(location.search);
 const dark = params.get("dark") !== "0";
@@ -176,13 +176,13 @@ for (const [entityId, config] of Object.entries(automations)) {
   states[entityId].attributes.friendly_name = String(config.alias);
 }
 
-// ?local=1 : robot sans meubles, avec image de fond et meubles gardés par HA (captures).
+// ?local=1 : robot sans meubles, avec image de fond et zones de nettoyage nommées (captures).
 const localDemo = params.get("local") === "1";
 const localFloors: Record<string, Record<string, unknown>> = localDemo
   ? {
       "1": {
         background: { image_id: "d".repeat(32), ...PLAN_SIZE, x: 0, y: 0, scale: 10, angle: 0, opacity: 0.5 },
-        furnitures: localFurnitures(),
+        zones: localZones(lang === "fr"),
       },
     }
   : {};
@@ -253,8 +253,8 @@ const hass: HomeAssistant = {
       case "dreame_control/local_map/background":
         setLocal(msg.floor, "background", msg.background);
         return null as T;
-      case "dreame_control/local_map/furnitures":
-        setLocal(msg.floor, "furnitures", msg.furnitures);
+      case "dreame_control/local_map/zones":
+        setLocal(msg.floor, "zones", msg.zones);
         return null as T;
       case "dreame_control/robot_schedule/save": {
         const vacuum = states["vacuum.robot"];

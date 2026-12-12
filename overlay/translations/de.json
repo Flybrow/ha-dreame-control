@@ -20,5 +20,39 @@
     "abort": {
       "nothing_to_import": "Kein Dreame-Vacuum-Gerät mehr zum Importieren vorhanden."
     }
+  },
+  "entity": {
+    "button": {
+      "cleaning_zone": {
+        "name": "{name} reinigen"
+      }
+    }
+  },
+  "services": {
+    "vacuum_clean_named_zone": {
+      "name": "Benannte Zone reinigen",
+      "description": "Reinigt Reinigungszonen anhand ihres Namens (im Karteneditor von Dreame Control erstellt).",
+      "fields": {
+        "zone": {
+          "name": "Zonen",
+          "description": "Namen der Reinigungszonen (höchstens 5)."
+        },
+        "repeats": {
+          "name": "Durchgänge",
+          "description": "Anzahl der Reinigungsdurchgänge."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "zone_not_found": {
+      "message": "Keine Reinigungszone mit dem Namen „{zone}“."
+    },
+    "zone_other_floor": {
+      "message": "Die Reinigungszone „{zone}“ liegt auf einer anderen Etage als der am Roboter ausgewählten."
+    },
+    "zone_no_vacuum": {
+      "message": "Kein Dreame Control-Sauger für diese Aktion."
+    }
   }
 }

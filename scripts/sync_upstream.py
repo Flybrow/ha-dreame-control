@@ -218,12 +218,34 @@ def patch_init() -> None:
 
 def patch_services() -> None:
     # Cibles des actions : nos entités, sinon le sélecteur d'entité de l'éditeur reste vide.
+    # Puis nos propres actions (overlay/services.yaml : zones de nettoyage nommées).
+    own = (OVERLAY / "services.yaml").read_text(encoding="utf-8")
     edit(
         WORK / "services.yaml",
         lambda t: regex_sub(
             t, rf"(?m)integration: {UPSTREAM_DOMAIN}$", f"integration: {DOMAIN}", "services.yaml", 10
-        ),
+        ).rstrip("\n")
+        + "\n"
+        + own,
     )
+
+
+def patch_button() -> None:
+    """Un bouton par zone de nettoyage nommée (control/zone_buttons.py)."""
+
+    def fn(t: str) -> str:
+        return replace_once(
+            t,
+            "    if coordinator.device.capability.shortcuts:\n"
+            "        update_buttons = partial(async_update_buttons, coordinator, {}, async_add_entities)\n",
+            "    from .control.zone_buttons import async_setup_zone_buttons\n\n"
+            "    await async_setup_zone_buttons(hass, entry, coordinator, async_add_entities)\n\n"
+            "    if coordinator.device.capability.shortcuts:\n"
+            "        update_buttons = partial(async_update_buttons, coordinator, {}, async_add_entities)\n",
+            "button.py",
+        )
+
+    edit(WORK / "button.py", fn)
 
 
 def patch_vacuum() -> None:
@@ -473,6 +495,7 @@ def main() -> None:
         patch_camera()
         patch_init()
         patch_services()
+        patch_button()
         patch_vacuum()
         patch_coordinator()
         patch_device()

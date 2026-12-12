@@ -1,4 +1,5 @@
 """Commandes vocales Assist : « Nettoie la cuisine », « Aspire le salon deux fois »…
+(Zones de nettoyage nommées : assist_zones.py.)
 
 Les phrases sont enregistrées comme déclencheurs du gestionnaire de conversation
 (même mécanisme que le déclencheur « phrase » des automatisations). Les phrases de
@@ -21,6 +22,7 @@ from homeassistant.helpers import entity_registry as er
 
 from ..const import DOMAIN, LOGGER
 from .devices import loaded_coordinators
+from .names import norm as _norm
 from .ws_util import error_text
 
 # Phrases de pièces : générées avec les noms des pièces connues (voir room_sentences). Un
@@ -87,15 +89,8 @@ ANSWERS = {
 }
 
 
-def _norm(text: str) -> str:
-    text = unicodedata.normalize("NFD", text.lower())
-    # Lettres de toutes les écritures gardées (un nom de pièce non latin ne devient pas vide).
-    text = re.sub(r"[\W_]", " ", "".join(c for c in text if unicodedata.category(c) != "Mn"))
-    return re.sub(r"\s+", " ", text).strip()
-
-
-def room_sentences(names: set[str]) -> list[str]:
-    """Phrases de nettoyage de pièces, limitées aux noms donnés (vide : aucune phrase)."""
+def name_alternatives(names: set[str]) -> str | None:
+    """Alternative hassil « (nom|variante|…) » des noms donnés ; aucun nom : None."""
     alternatives = set()
     for name in names:
         clean = _template_safe(name)
@@ -103,9 +98,14 @@ def room_sentences(names: set[str]) -> list[str]:
         # accents ni ponctuation (reconnaissance vocale qui les perd).
         variants = (clean, re.sub(r"\s+", " ", re.sub(r"[-_]", " ", clean)).strip(), _norm(clean))
         alternatives.update(v for v in variants if v)
-    if not alternatives:
+    return "(" + "|".join(sorted(alternatives)) + ")" if alternatives else None
+
+
+def room_sentences(names: set[str]) -> list[str]:
+    """Phrases de nettoyage de pièces, limitées aux noms donnés (vide : aucune phrase)."""
+    room = name_alternatives(names)
+    if room is None:
         return []
-    room = "(" + "|".join(sorted(alternatives)) + ")"
     sentences = []
     for lang, verbs in ROOM_VERBS.items():
         one = f"{ROOM_ARTICLES[lang]}{room}"
@@ -372,6 +372,10 @@ def async_setup_assist(hass: HomeAssistant) -> CALLBACK_TYPE | None:
 
     refresh_rooms()
     unsubs.append(hass.bus.async_listen(EVENT_STATE_CHANGED, refresh_rooms, event_filter=vacuum_changed))
+    # Zones de nettoyage nommées (« nettoie la zone canapé ») : module à part.
+    from .assist_zones import async_setup_zone_sentences
+
+    unsubs.append(async_setup_zone_sentences(hass, manager, _lang))
 
     def unregister() -> None:
         for unsub in unsubs:

@@ -190,6 +190,12 @@ const parseWith = (config: Record<string, any>, foreign?: ForeignParts): SimpleS
         const zones: unknown = a.data?.zone ?? [];
         if (!Array.isArray(zones) || !zones.every((z) => isNumberList(z, 4))) return undefined;
         s.zones = zones as number[][];
+      } else if (service === "dreame_control.vacuum_clean_named_zone") {
+        s.mode = "named";
+        // Un nom seul (texte) est valide pour HA : lu comme une liste d'un nom.
+        const names: unknown[] = [].concat(a.data?.zone ?? []);
+        if (!names.length || !names.every((n) => typeof n === "string" && n.trim())) return undefined;
+        s.namedZones = names as string[];
       } else if (service !== "vacuum.start") {
         return undefined;
       }

@@ -27,7 +27,7 @@ import { dragsMap } from "./gestures";
 import { displayRotation } from "./screen-vector";
 import { robotIcon, chargerIcon, routerIcon } from "./markers";
 import { moveHandle, translate, type Shape } from "./shapes";
-import { NO_FURNITURES, backgroundBox, backgroundUrl, type Background, type LocalFurniture } from "./local-map";
+import { NO_ZONES, backgroundBox, backgroundUrl, type Background, type CleaningZone } from "./local-map";
 import { mapViewStyles } from "./map-view.styles";
 import { distance, midpoint, zoomAt } from "./pinch";
 import { renderShapeLayer, type DragMode } from "./shape-layer";
@@ -147,8 +147,8 @@ export class DcMapView extends LitElement {
   @property({ attribute: false }) native: NativeImage | null = null;
   /** Image de fond de l'étage (plan du logement), posée sur la carte à son opacité. */
   @property({ attribute: false }) background: Background | null = null;
-  /** Meubles gardés par Home Assistant (robots dont la carte n'en gère pas). */
-  @property({ attribute: false }) localFurnitures: readonly LocalFurniture[] = NO_FURNITURES;
+  /** Zones de nettoyage nommées de l'étage affiché (gardées par HA). */
+  @property({ attribute: false }) cleaningZones: readonly CleaningZone[] = NO_ZONES;
   /** Chargement de l'image native (affichée une fois chargée). */
   private readonly _nativeLoader = new NativeImageLoader(() => this.requestUpdate());
 
@@ -939,17 +939,17 @@ export class DcMapView extends LitElement {
         ${this.background ? this._renderBackground(this.background) : nothing}
         ${native?.hidePath ? nothing : this._renderPath(pt, pal.path)}
         ${native ? nothing : guard([model, this.hideRestrictions], () => this._staticOverlay(pt))}
-        ${this.hideRestrictions ? nothing : guard([model, this.localFurnitures], () => this.localFurnitures.map((f) => this._furniture(pt, f)))}
+        ${this.hideRestrictions ? nothing : guard([model, this.cleaningZones], () => this.cleaningZones.map((z) => this._furniture(pt, z, "cleaning-zone")))}
       </svg>`;
   }
 
-  /** Meuble (du robot ou gardé par HA) : rectangle tourné autour de son centre. */
-  private _furniture(pt: (x: number, y: number) => string, f: { x: number; y: number; width: number; height: number; angle: number }) {
+  /** Meuble du robot ou zone de nettoyage nommée : rectangle tourné autour de son centre. */
+  private _furniture(pt: (x: number, y: number) => string, f: { x: number; y: number; width: number; height: number; angle: number }, kind = "furniture") {
     const grid = this.model!.grid;
     const [cx, cy] = pt(f.x, f.y).split(",").map(Number);
     const w = f.width / grid;
     const h = f.height / grid;
-    return svg`<rect class="furniture" x=${cx - w / 2} y=${cy - h / 2} width=${w} height=${h} rx="0.6"
+    return svg`<rect class=${kind} x=${cx - w / 2} y=${cy - h / 2} width=${w} height=${h} rx="0.6"
       transform="rotate(${-f.angle} ${cx} ${cy})" />`;
   }
 
@@ -1087,7 +1087,23 @@ export class DcMapView extends LitElement {
     const m = this._matrix();
     const tilt = this._tiltMatrix();
     const iconBelow = this._nativeActive ? nativeIconRadius(model) * model.scale * this._scale + LABEL_HALF_HEIGHT : 0;
-    return model.rooms
+    const place = (mx: number, my: number): [number, number] => {
+      const [x, y] = this._project(m, mx, my);
+      if (!tilt) return [x, y];
+      const p = tilt.transformPoint(new DOMPoint(x, y, 0, 1));
+      return [p.x / p.w, p.y / p.w];
+    };
+    // Noms des zones de nettoyage choisis pour la carte (l'œil de l'éditeur) ; l'éditeur
+    // (formes affichées à la place) écrit les siens sur les formes.
+    const zones = this.hideRestrictions
+      ? []
+      : this.cleaningZones
+          .filter((z) => z.show_name)
+          .map((z) => {
+            const [x, y] = place(z.x, z.y);
+            return html`<div class="label zone-name" style="transform:translate(${x}px, ${y}px) translate(-50%, -50%)">${z.name}</div>`;
+          });
+    const rooms = model.rooms
       .filter((r) => !r.hidden)
       .map((room) => {
         let [x, y] = this._project(m, room.x, room.y);
@@ -1105,6 +1121,7 @@ export class DcMapView extends LitElement {
         const mark = progress === "done" ? html`<span class="done-mark">✓</span>` : progress === "current" ? html`<span class="pulse"></span>` : nothing;
         return html`<div class="label ${sel ? "selected" : ""} ${progress}" style="transform:translate(${x}px, ${y}px) translate(-50%, -50%)">${mark}${order}${room.name}</div>`;
       });
+    return [...rooms, ...zones];
   }
 
   /** Robot, base et obstacles : posés sur le plan (inclinés avec lui en 3D). */

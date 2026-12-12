@@ -129,6 +129,8 @@ export const buildConfig = (s: SimpleSchedule, t: Targets, id: string, fallbackN
     actions.push({ alias: "dc:clean", action: "dreame_control.vacuum_clean_segment", target, data: { segments: s.rooms, repeats: s.repeats } });
   } else if (s.mode === "zone" && s.zones.length) {
     actions.push({ alias: "dc:clean", action: "dreame_control.vacuum_clean_zone", target, data: { zone: s.zones, repeats: s.repeats } });
+  } else if (s.mode === "named" && s.namedZones.length) {
+    actions.push({ alias: "dc:clean", action: "dreame_control.vacuum_clean_named_zone", target, data: { zone: s.namedZones, repeats: s.repeats } });
   } else if (allRoomsPasses(s) && s.rooms.length) {
     actions.push({ alias: "dc:clean_all", action: "dreame_control.vacuum_clean_segment", target, data: { segments: s.rooms, repeats: s.repeats } });
   } else {

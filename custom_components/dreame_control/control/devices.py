@@ -33,6 +33,18 @@ def get_coordinator(hass: HomeAssistant, entry_id: str):
     return coordinator
 
 
+def vacuum_entity_id(hass: HomeAssistant, entry_id: str) -> str | None:
+    """Entité aspirateur d'un appareil (cible des actions de nettoyage)."""
+    registry = er.async_get(hass)
+    return next((e.entity_id for e in er.async_entries_for_config_entry(registry, entry_id) if e.domain == "vacuum"), None)
+
+
+def selected_floor(device) -> int | None:
+    """Étage sélectionné sur le robot (seul nettoyable) ; inconnu : None."""
+    selected = getattr(getattr(device, "status", None), "selected_map", None)
+    return getattr(selected, "map_id", None) if selected is not None else None
+
+
 def floor_id(map_data, device=None) -> int | None:
     """Étage d'une carte : identifiant de la carte ENREGISTRÉE.
 

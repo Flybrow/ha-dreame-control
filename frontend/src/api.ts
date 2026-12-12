@@ -3,7 +3,7 @@
 import type { HassEntity, HomeAssistant } from "./ha-types";
 import { localize, type StringKey } from "./i18n";
 import type { RawMap } from "./map/model";
-import type { Background, LocalFloors, LocalFurniture } from "./map/local-map";
+import type { Background, CleaningZone, LocalFloors } from "./map/local-map";
 
 export const DOMAIN = "dreame_control";
 
@@ -97,8 +97,9 @@ export const setBackground = (hass: HomeAssistant, entryId: string, floor: numbe
   hass.callWS<null>({ type: `${DOMAIN}/local_map/background`, entry_id: entryId, floor, background });
 
 /** Meubles gardés par HA d'un étage (liste complète). */
-export const setLocalFurnitures = (hass: HomeAssistant, entryId: string, floor: number, furnitures: LocalFurniture[]) =>
-  hass.callWS<null>({ type: `${DOMAIN}/local_map/furnitures`, entry_id: entryId, floor, furnitures });
+/** Zones de nettoyage d'un étage (remplacées en bloc) ; nom déjà pris : erreur « duplicate_name ». */
+export const setCleaningZones = (hass: HomeAssistant, entryId: string, floor: number, zones: CleaningZone[]) =>
+  hass.callWS<null>({ type: `${DOMAIN}/local_map/zones`, entry_id: entryId, floor, zones });
 
 /** Préfixe du nom des images envoyées par Dreame Control : seules celles-ci peuvent servir de fond
  *  et être supprimées par l'intégration (jamais une photo de profil). Même valeur dans local_map.py. */
@@ -353,6 +354,7 @@ const DETAIL_KEYS: Record<string, StringKey> = {
   failed: "error_failed",
   invalid_format: "error_invalid_format",
   not_found: "error_not_found",
+  duplicate_name: "error_duplicate_name",
 };
 
 /** Texte brut d'une erreur (WebSocket, hass.callApi, exception). */

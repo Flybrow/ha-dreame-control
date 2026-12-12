@@ -100,9 +100,9 @@ Set up in the visual editor:
 - **Rooms**: tap rooms on the map or in the list; the tap order is the
   cleaning order.
 - **Zone**: up to **5 rectangles** to add, move and resize on the map. **Tap a
-  piece of furniture or a rug**: the zone around it is created (tap it again to
-  remove it). Below "Add zone", the **list of furniture and rugs** (type and
-  room) lets you tick them too.
+  named cleaning zone, a piece of furniture or a rug**: the zone around it is
+  created (tap it again to remove it). Below "Add zone", the **list of zones,
+  furniture and rugs** (zones by name, then type and room) lets you tick them too.
 - **Point**: tap the map, adjust the marker, then **Go here** or **Clean
   around** (during a cleaning, you confirm it will be replaced).
 - **Number of passes** for rooms, zones and "Clean around".
@@ -174,11 +174,20 @@ are collapsed, the map shows what the robot has, with nothing editable.
 - **No-go zones**, **no-mop zones** and **virtual walls**: add, move, resize,
   delete.
 - **Carpets** and **thresholds** (supported models).
-- **Cleaning zone** (the furniture tool: beds, sofas, tables, toilet, food
-  bowl, fridge, washing machine, wardrobe…) and **curtains** (experimental, asks for confirmation).
-  **Robot that does not handle furniture**: it is kept in Home Assistant, shown
-  on the map on all your screens and usable to create a cleaning zone; the
-  robot does not know about it.
+- **Cleaning zone** (all robots): a **name** is asked when adding one (unique
+  on the device, ignoring accents and case), then the rectangle is moved and
+  resized on the map. The tool's list lets you rename each zone and, with the
+  **eye**, show its name on the map (hidden by default). Kept in Home Assistant,
+  shown on all your screens; the robot does not know about them. A zone is
+  started by tapping it (Zone mode), from its **button** "Clean <name>" (one
+  entity per zone, created, renamed and removed with it; unavailable when the
+  zone is on another floor than the robot's), a **schedule** ("Named zones"),
+  **Assist** ("Clean the sofa zone") or the
+  **`dreame_control.vacuum_clean_named_zone`** action (zone names, passes). The
+  former furniture kept in Home Assistant becomes named zones after its type
+  ("Dining table").
+- **Furniture** (robots that handle it: beds, sofas, tables, toilet, food bowl,
+  fridge, washing machine, wardrobe…) and **curtains** (experimental, asks for confirmation).
 - **Save** or **discard changes**; warns if you leave the tab, the page or the
   window without saving.
 - **Previous versions** of no-go zones, no-mop zones and walls: each save
@@ -246,6 +255,9 @@ changes to Armed away", "if Battery > 30"…).
   ("Added in HA: …") and are kept as they are: the schedule is still edited here
   (time, days, rooms, settings…). Other changes made in HA (actions…) make it
   "custom", to edit in Home Assistant.
+- **Named zones**: clean named cleaning zones of the floor (up to 5), referred
+  to by name. A zone renamed or deleted since stays shown with a warning, to
+  remove it.
 - The triggers and conditions a Schedules-tab schedule already has stay
   editable here: other times, **when everyone leaves**, **when an entity
   changes state**, **entity state**, **numeric value**, **time range**,
@@ -400,7 +412,10 @@ In English and French, with the Home Assistant voice assistant:
   rooms, with the number of passes);
 - "Start the vacuum", "Stop the vacuum", "Send the vacuum back to the dock"
   (when there is a single vacuum in Home Assistant).
-- Only the rooms of the selected map are recognised.
+- "Clean the sofa zone", "Nettoie la zone canapé": a named cleaning zone (the
+  word "zone" is required), with the number of passes.
+- Only the rooms of the selected map are recognised; a zone on another floor
+  is refused with an explanation.
 
 ## 13. Backup to a file
 

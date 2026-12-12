@@ -316,3 +316,95 @@ def test_every_sentence_verb_is_stripped():
     for verbs in assist.ROOM_VERBS.values():
         for verb in verbs.strip("()").split("|"):
             assert assist.rooms_text(f"{verb} cuisine") == "cuisine", verb
+
+
+def test_zone_sentences_need_the_word_zone():
+    from custom_components.dreame_control.control.assist_zones import zone_request, zone_sentences
+
+    matches = _recognizer(zone_sentences({"Canapé", "Table à manger", "Sofa"}))
+    for text in ("nettoie la zone canapé", "aspire zone table a manger deux fois", "clean the sofa zone", "vacuum the zone sofa twice"):
+        assert matches(text), text
+    # Sans « zone » : phrase de pièce ou autre intention, jamais une zone.
+    for text in ("nettoie le canapé", "clean the sofa", "nettoie la zone cuisine"):
+        assert not matches(text), text
+    assert zone_request("Nettoie la zone Table à manger deux fois") == ("table a manger", 2)
+    assert zone_request("clean the sofa zone") == ("sofa", 1)
+    assert zone_request("vacuum zone sofa three times") == ("sofa", 3)
+    # Nom qui contient lui-même « zone » : un seul « zone » retiré.
+    assert zone_request("nettoie la zone grande zone") == ("grande zone", 1)
+    assert zone_request("clean the zone play zone twice") == ("play zone", 2)
+    assert zone_request("clean the play zone zone") == ("play zone", 1)
+    assert zone_sentences(set()) == []
+
+
+async def test_zones_reply_cleans_the_named_zone(hass):
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from homeassistant.exceptions import ServiceValidationError
+
+    from custom_components.dreame_control.control import assist_zones
+
+    floors = {"e1": {"3": {"zones": [{"id": "a1b2c3", "name": "Canapé"}]}}, "e2": {"1": {"zones": [{"id": "d4e5f6", "name": "Bureau"}]}}}
+    calls = []
+
+    async def clean(_hass, entry_id, names, repeats=1, context=None):
+        calls.append((entry_id, names, repeats))
+        if names == ["Bureau"]:
+            raise ServiceValidationError(translation_domain="dreame_control", translation_key="zone_other_floor")
+        return names
+
+    local = lambda _hass, entry_id: SimpleNamespace(async_floors=lambda: _value(floors[entry_id]))  # noqa: E731
+    fr = assist_zones.ZONE_ANSWERS["fr"]
+    with (
+        patch.object(assist_zones, "loaded_coordinators", return_value={"e1": None, "e2": None}),
+        patch.object(assist_zones, "get_local_map", local),
+        patch.object(assist_zones, "async_clean_zones", clean),
+    ):
+        assert await assist_zones.zones_reply(hass, "nettoie la zone canape deux fois", fr) == "C'est parti : zone Canapé."
+        assert calls == [("e1", ["Canapé"], 2)]
+        assert await assist_zones.zones_reply(hass, "nettoie la zone bureau", fr) == "La zone Bureau est sur un autre étage que celui du robot."
+        assert await assist_zones.zones_reply(hass, "nettoie la zone cuisine", fr) == "Je ne trouve pas la zone « cuisine »."
+        floors["e2"]["1"]["zones"].append({"id": "f0f0f0", "name": "Canape"})
+        assert await assist_zones.zones_reply(hass, "nettoie la zone canapé", fr) == fr["several"]
+        assert await assist_zones.known_zone_names(hass) == {"Canapé", "Bureau", "Canape"}
+
+
+async def _value(value):
+    return value
+
+
+async def test_zone_sentences_follow_the_zones(hass):
+    from unittest.mock import patch
+
+    from homeassistant.helpers.dispatcher import async_dispatcher_send
+
+    from custom_components.dreame_control.control import assist_zones
+    from custom_components.dreame_control.control.local_map import SIGNAL_ANY_UPDATED
+
+    registered: dict[int, list[str]] = {}
+
+    class Manager:
+        def register_trigger(self, sentences, callback):
+            key = len(registered) + 100
+            registered[key] = sentences
+            return lambda: registered.pop(key)
+
+    names = {"Canapé"}
+
+    async def known(_hass):
+        return set(names)
+
+    with patch.object(assist_zones, "known_zone_names", known):
+        unregister = assist_zones.async_setup_zone_sentences(hass, Manager(), lambda _u: "fr")
+        await hass.async_block_till_done()
+        assert len(registered) == 1 and any("Canapé" in s for s in next(iter(registered.values())))
+        names.add("Bureau")
+        async_dispatcher_send(hass, SIGNAL_ANY_UPDATED)
+        await hass.async_block_till_done()
+        assert len(registered) == 1 and any("Bureau" in s for s in next(iter(registered.values())))
+        names.clear()
+        hass.states.async_set("vacuum.a", "docked")
+        await hass.async_block_till_done()
+        assert registered == {}
+        unregister()

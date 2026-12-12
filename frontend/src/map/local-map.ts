@@ -1,5 +1,5 @@
 // Ajouts gardés par Home Assistant sur la carte, par étage (inconnus du robot) :
-// image de fond (un plan du logement) et meubles des robots qui n'en gèrent pas.
+// image de fond (un plan du logement) et zones de nettoyage nommées.
 // Tout en mm, repère du robot (y vers le haut). Serveur : control/local_map.py.
 
 import type { MapModel } from "./model";
@@ -21,25 +21,33 @@ export interface Background {
   opacity: number;
 }
 
-/** Meuble gardé par HA : type (numéros de l'appli Dreame), centre et taille (mm), angle. */
-export interface LocalFurniture {
-  type: number;
+/**
+ * Zone de nettoyage nommée : rectangle à nettoyer d'un geste (onglet Nettoyage, bouton,
+ * action, Assist, Planning). Centre et taille (mm), angle (degrés). Serveur : cleaning_zones.py.
+ */
+export interface CleaningZone {
+  /** Identifiant stable (bouton HA de la zone) : [0-9a-z], 6 à 32 caractères. */
+  id: string;
+  /** Unique sur l'appareil (sans accents ni majuscules), 40 caractères au plus. */
+  name: string;
   x: number;
   y: number;
   width: number;
   height: number;
   angle: number;
+  /** Nom écrit sur la carte. */
+  show_name?: boolean;
 }
 
 export interface LocalFloor {
   background?: Background;
-  furnitures?: LocalFurniture[];
+  zones?: CleaningZone[];
 }
 
 export type LocalFloors = Record<string, LocalFloor>;
 
 export const EMPTY_FLOOR: LocalFloor = Object.freeze({});
-export const NO_FURNITURES: readonly LocalFurniture[] = Object.freeze([]);
+export const NO_ZONES: readonly CleaningZone[] = Object.freeze([]);
 
 /** Adresse de l'image (servie par HA sans authentification, identifiant non devinable). */
 export const backgroundUrl = (bg: Pick<Background, "image_id">): string => `/api/image/serve/${bg.image_id}/original`;
@@ -115,12 +123,20 @@ export const samePlacement = (a: Background | undefined, b: Background | undefin
 export const localFloorOf = (floors: LocalFloors | undefined, floorId: number | undefined): LocalFloor =>
   (floorId !== undefined && floors?.[String(floorId)]) || EMPTY_FLOOR;
 
-/**
- * Meubles gardés par HA à utiliser (affichage, zones) : seulement pour un robot qui n'en gère
- * pas, comme l'éditeur (sinon ce sont ceux du robot, et ceux de HA ne seraient plus modifiables).
- */
-export const localFurnituresFor = (model: Pick<MapModel, "furnituresSupported"> | undefined, floor: LocalFloor): readonly LocalFurniture[] =>
-  model?.furnituresSupported ? NO_FURNITURES : (floor.furnitures ?? NO_FURNITURES);
+/** Zones de nettoyage d'un étage (tableau vide stable si aucune). */
+export const zonesOf = (floor: LocalFloor): readonly CleaningZone[] => floor.zones ?? NO_ZONES;
+
+/** Nom de zone comparé comme le serveur (names.norm) : sans accents, majuscules ni ponctuation. */
+export const zoneKey = (name: string): string =>
+  name
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{Mn}/gu, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
+/** Longueur maximale d'un nom de zone (comme le serveur). */
+export const MAX_ZONE_NAME = 40;
 
 type Unsubscribe = () => Promise<void>;
 

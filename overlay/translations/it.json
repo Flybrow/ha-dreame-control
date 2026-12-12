@@ -20,5 +20,39 @@
     "abort": {
       "nothing_to_import": "Nessun dispositivo Dreame Vacuum rimasto da importare."
     }
+  },
+  "entity": {
+    "button": {
+      "cleaning_zone": {
+        "name": "Pulisci {name}"
+      }
+    }
+  },
+  "services": {
+    "vacuum_clean_named_zone": {
+      "name": "Pulisci zona con nome",
+      "description": "Pulisce le zone di pulizia indicate per nome (create nell'editor della mappa di Dreame Control).",
+      "fields": {
+        "zone": {
+          "name": "Zone",
+          "description": "Nomi delle zone di pulizia (al massimo 5)."
+        },
+        "repeats": {
+          "name": "Passaggi",
+          "description": "Numero di passaggi di pulizia."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "zone_not_found": {
+      "message": "Nessuna zona di pulizia chiamata «{zone}»."
+    },
+    "zone_other_floor": {
+      "message": "La zona di pulizia «{zone}» si trova su un piano diverso da quello selezionato sul robot."
+    },
+    "zone_no_vacuum": {
+      "message": "Nessun aspirapolvere Dreame Control per questa azione."
+    }
   }
 }

@@ -588,3 +588,32 @@ describe("programmation complétée dans HA : bases modifiables, ajouts gardés"
     expect(parseEditable(buildConfig(parseEditable(REAL)!.schedule, targets, REAL.id, "Robot"))).toBeUndefined();
   });
 });
+
+describe("zones de nettoyage nommées", () => {
+  const named = (names: string[]): SimpleSchedule => ({ ...rooms(3), mode: "named", rooms: [], namedZones: names, repeats: 2 });
+
+  it("action par noms, sur l'étage des zones ; relue telle quelle (éditable dans le Planning)", () => {
+    const config = buildConfig(named(["Canapé", "Table"]), targets, "id1", "R") as Record<string, any>;
+    const clean = config.actions.find((a: any) => a.alias === "dc:clean");
+    expect(clean).toEqual({ alias: "dc:clean", action: "dreame_control.vacuum_clean_named_zone", target: { entity_id: "vacuum.robot" }, data: { zone: ["Canapé", "Table"], repeats: 2 } });
+    expect(config.conditions.some((c: any) => c.alias === "dc:map")).toBe(true);
+    const parsed = parseConfig(config)!;
+    expect(parsed.mode).toBe("named");
+    expect(parsed.namedZones).toEqual(["Canapé", "Table"]);
+    expect(nextFromConfig(config, new Date(2026, 11, 7, 8))).toBeDefined();
+  });
+
+  it("nom seul (texte, écrit dans HA) : lu comme une liste ; nom vide : avancée", () => {
+    const config = buildConfig(named(["Canapé"]), targets, "id1", "R") as Record<string, any>;
+    config.actions.find((a: any) => a.alias === "dc:clean").data.zone = "Canapé";
+    expect(parseConfig(config)!.namedZones).toEqual(["Canapé"]);
+    config.actions.find((a: any) => a.alias === "dc:clean").data.zone = [""];
+    expect(parseConfig(config)).toBeUndefined();
+  });
+
+  it("pièces → zones nommées au réenregistrement : plus de segments", () => {
+    const merged = mergeConfig(buildConfig(rooms(3), targets, "id1", "R"), buildConfig(named(["Canapé"]), targets, "id1", "R"));
+    const clean = merged.actions.find((a: any) => a.alias === "dc:clean");
+    expect(clean.data).toEqual({ zone: ["Canapé"], repeats: 2 });
+  });
+});

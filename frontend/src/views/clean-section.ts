@@ -8,7 +8,7 @@ import type { MapTapDetail } from "../map/map-view";
 import { normalized, pointAt, rectAround, type Shape } from "../map/shapes";
 import { hasZone, mapObjects, objectZoneAt, type MapObject, type Rect } from "../map/object-zone";
 import { furnitureLabel } from "../map/furniture-types";
-import { localFurnituresFor } from "../map/local-map";
+import { zonesOf } from "../map/local-map";
 import { zonesAfterObjectTap } from "./zone-rules";
 import { EMPTY_SELECTION, SectionBase, type MapState } from "./section";
 import { canResume, isAvailable, replacesTask, vacuumActions } from "./vacuum-actions";
@@ -78,7 +78,7 @@ export class DcCleanSection extends SectionBase {
 
   /** Meuble ou tapis touché en mode Zone : une zone qui l'entoure (le toucher encore la retire). */
   private _objectTap([x, y]: [number, number]): void {
-    const rect = this.model ? objectZoneAt(this.model, localFurnituresFor(this.model, this.localFloor), x, y) : null;
+    const rect = this.model ? objectZoneAt(this.model, zonesOf(this.localFloor), x, y) : null;
     if (rect) this._toggleObjectZone(rect);
   }
 
@@ -91,11 +91,12 @@ export class DcCleanSection extends SectionBase {
     this._autoZone = undefined;
   }
 
-  /** Meubles et tapis de la carte, nommés (type · pièce, numérotés s'ils se répètent). */
+  /** Zones nommées (leur nom), meubles et tapis (type · pièce, numérotés s'ils se répètent). */
   private _objects(): Array<{ object: MapObject; label: string }> {
     if (!this.model) return [];
     const model = this.model;
-    const named = mapObjects(model, localFurnituresFor(model, this.localFloor)).map((object) => {
+    const named = mapObjects(model, zonesOf(this.localFloor)).map((object) => {
+      if (object.kind === "zone") return { object, label: object.name ?? "" };
       const kind = this.t(object.kind === "carpet" ? "object_carpet" : furnitureLabel(object.type));
       const room = model.rooms.find((r) => r.id === object.room)?.name;
       return { object, label: room ? `${kind} · ${room}` : kind };

@@ -1,5 +1,6 @@
-// Zone de nettoyage à partir d'un objet de la carte : toucher un meuble ou un tapis en mode
-// Zone crée un rectangle qui l'entoure (comme dans l'appli Dreame). Tout en mm (repère robot).
+// Zone de nettoyage à partir d'un objet de la carte : toucher un meuble, une zone nommée ou un
+// tapis en mode Zone crée un rectangle qui l'entoure (comme dans l'appli Dreame). Tout en mm
+// (repère robot).
 
 import { PX_CARPET, type MapModel, type Polygon } from "./model";
 import { MIN_RECT } from "./shapes";
@@ -130,12 +131,12 @@ const zoneOf = ([x0, y0, x1, y1]: Rect): Rect => {
 };
 
 /**
- * Zone autour de l'objet touché : meuble (du robot ou gardé par HA), puis tapis à contour
- * (créé à la main ou détecté), puis tapis dessiné par cases. Plusieurs objets sous le doigt :
- * le plus petit (un fauteuil posé sur un tapis). `null` : aucun objet ici.
+ * Zone autour de l'objet touché : meuble du robot ou zone de nettoyage nommée, puis tapis à
+ * contour (créé à la main ou détecté), puis tapis dessiné par cases. Plusieurs objets sous le
+ * doigt : le plus petit (un fauteuil posé sur un tapis). `null` : aucun objet ici.
  */
-export const objectZoneAt = (model: MapModel, localFurnitures: readonly Box[], x: number, y: number): Rect | null => {
-  const furnitures = [...model.furnitures, ...localFurnitures].filter((f) => insideBox(f, x, y)).map(boxBounds);
+export const objectZoneAt = (model: MapModel, zones: readonly Box[], x: number, y: number): Rect | null => {
+  const furnitures = [...model.furnitures, ...zones].filter((f) => insideBox(f, x, y)).map(boxBounds);
   const polygons = [...(model.carpets ?? []).filter((_, i) => !model.carpetHidden[i]), ...model.detectedCarpets]
     .filter((p) => insidePolygon(p, x, y))
     .map(polygonBounds);
@@ -145,11 +146,13 @@ export const objectZoneAt = (model: MapModel, localFurnitures: readonly Box[], x
   return patch ? zoneOf(patch) : null;
 };
 
-/** Meuble ou tapis de la carte, avec la zone de nettoyage qui l'entoure (liste du mode Zone). */
+/** Zone nommée, meuble ou tapis de la carte, avec la zone qui l'entoure (liste du mode Zone). */
 export interface MapObject {
-  kind: "furniture" | "carpet";
-  /** Type de meuble (appli Dreame) ; 0 pour un tapis. */
+  kind: "zone" | "furniture" | "carpet";
+  /** Type de meuble (appli Dreame) ; 0 sinon. */
   type: number;
+  /** Nom d'une zone de nettoyage nommée. */
+  name?: string;
   /** Pièce où se trouve son centre (0 : hors des pièces). */
   room: number;
   /** Zone de nettoyage : la même que celle créée en le touchant seul. */
@@ -157,20 +160,21 @@ export interface MapObject {
 }
 
 /**
- * Meubles (du robot ou gardés par HA) et tapis à contour (dessinés ou détectés), dans l'ordre
- * des pièces puis de gauche à droite. Les tapis dessinés par cases n'y sont pas (pas d'objet
- * distinct à nommer) : ils se touchent sur la carte.
+ * Zones de nettoyage nommées (d'abord, dans leur ordre), puis meubles du robot et tapis à
+ * contour (dessinés ou détectés) dans l'ordre des pièces puis de gauche à droite. Les tapis
+ * dessinés par cases n'y sont pas (pas d'objet distinct à nommer) : ils se touchent sur la carte.
  */
-export const mapObjects = (model: MapModel, localFurnitures: readonly (Box & { type: number })[]): MapObject[] => {
+export const mapObjects = (model: MapModel, zones: readonly (Box & { name: string })[]): MapObject[] => {
   const roomOf = (x: number, y: number) => model.roomAt(...model.toScreen(x, y));
-  const furnitures = [...model.furnitures, ...localFurnitures].map((f): MapObject => ({ kind: "furniture", type: f.type, room: roomOf(f.x, f.y), zone: zoneOf(boxBounds(f)) }));
+  const named = zones.map((z): MapObject => ({ kind: "zone", type: 0, name: z.name, room: roomOf(z.x, z.y), zone: zoneOf(boxBounds(z)) }));
+  const furnitures = model.furnitures.map((f): MapObject => ({ kind: "furniture", type: f.type, room: roomOf(f.x, f.y), zone: zoneOf(boxBounds(f)) }));
   const carpets = [...(model.carpets ?? []).filter((_, i) => !model.carpetHidden[i]), ...model.detectedCarpets].map((p): MapObject => {
     const r = polygonBounds(p);
     return { kind: "carpet", type: 0, room: roomOf((r[0] + r[2]) / 2, (r[1] + r[3]) / 2), zone: zoneOf(r) };
   });
   const order = new Map(model.rooms.map((r, i) => [r.id, i]));
   const rank = (o: MapObject) => order.get(o.room) ?? Number.MAX_SAFE_INTEGER;
-  return [...furnitures, ...carpets].sort((a, b) => rank(a) - rank(b) || a.zone[0] - b.zone[0] || a.zone[1] - b.zone[1]);
+  return [...named, ...[...furnitures, ...carpets].sort((a, b) => rank(a) - rank(b) || a.zone[0] - b.zone[0] || a.zone[1] - b.zone[1])];
 };
 
 /** La zone de l'objet est-elle déjà choisie (même rectangle, au mm près) ? */

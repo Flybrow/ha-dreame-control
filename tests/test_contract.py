@@ -32,7 +32,10 @@ def registered_ws_commands() -> set[str]:
 
 def registered_services() -> set[str]:
     text = (INTEGRATION / "vacuum.py").read_text(encoding="utf-8")
-    return set(re.findall(r'async_register_entity_service\(\s*"([a-z_]+)"', text))
+    upstream = set(re.findall(r'async_register_entity_service\(\s*"([a-z_]+)"', text))
+    # Actions propres à Dreame Control (control/) : nom dans une constante SERVICE_….
+    own = "\n".join(p.read_text(encoding="utf-8") for p in (INTEGRATION / "control").glob("*.py"))
+    return upstream | set(re.findall(r'(?m)^SERVICE_[A-Z_]+ = "([a-z_]+)"$', own))
 
 
 def missing_services(text: str) -> set[str]:

@@ -1,13 +1,14 @@
-"""Ajouts propres à Home Assistant sur la carte, par étage : image de fond et meubles.
+"""Ajouts propres à Home Assistant sur la carte, par étage : image de fond et zones de nettoyage.
 
-Le robot ne les connaît pas : ils sont gardés par l'intégration, affichés par chaque carte
-ouverte et servent à créer des zones de nettoyage (toucher un meuble en mode Zone).
+Le robot ne les connaît pas : ils sont gardés par l'intégration et affichés par chaque carte
+ouverte.
 - Image de fond : un plan du logement. L'image elle-même est gardée par l'intégration
   « image_upload » de Home Assistant (envoi par /api/image/upload, servie par
   /api/image/serve/<id>/original, comme les photos de profil) ; ce module garde l'image
   choisie et son placement (centre en mm, échelle en mm par pixel, angle, opacité).
-- Meubles : pour les robots dont la carte n'en gère pas (sinon ils sont enregistrés
-  dans le robot, par l'éditeur de carte).
+- Zones de nettoyage nommées (cleaning_zones.py) : rectangles à nettoyer d'un geste
+  (onglet Nettoyage, bouton, action, Assist, Planning). Remplacent les anciens « meubles
+  gardés par HA », repris au premier chargement sous le libellé qu'affichait l'interface.
 Lecture pour tous (chaque carte les affiche), modification réservée aux administrateurs.
 """
 
@@ -24,17 +25,19 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dis
 from homeassistant.helpers.storage import Store
 
 from ..const import DOMAIN, LOGGER
+from .cleaning_zones import ZONES, DuplicateName, check_names, from_legacy
 from .ws_util import error_text, send_unknown_device
 
 STORAGE_VERSION = 1
 DATA_LOCAL_MAPS = f"{DOMAIN}_local_maps"
 SIGNAL_UPDATED = f"{DOMAIN}_local_map_updated_{{}}"
+# Changement sur n'importe quel appareil (phrases Assist des zones).
+SIGNAL_ANY_UPDATED = f"{DOMAIN}_local_map_any_updated"
 # Collection de l'intégration image_upload (hass.data["image_upload"]).
 IMAGE_UPLOAD = "image_upload"
 # Préfixe du nom des images envoyées par l'interface (api.ts, IMAGE_PREFIX) : seules celles-ci
 # peuvent servir de fond et être supprimées ici (jamais une photo de profil ou d'une autre carte).
 IMAGE_PREFIX = "dreame_control_"
-MAX_FURNITURES = 200
 
 _COORD = vol.All(vol.Coerce(float), vol.Range(min=-1_000_000, max=1_000_000))
 _PIXELS = vol.All(int, vol.Range(min=1, max=20_000))
@@ -59,22 +62,8 @@ BACKGROUND = vol.Schema(
     }
 )
 
-# Meuble : type (mêmes numéros que l'appli Dreame), centre et taille en mm, angle.
-FURNITURE = vol.Schema(
-    {
-        vol.Required("type"): vol.All(int, vol.Range(min=0, max=999)),
-        vol.Required("x"): _COORD,
-        vol.Required("y"): _COORD,
-        vol.Required("width"): vol.All(vol.Coerce(float), vol.Range(min=50, max=20_000)),
-        vol.Required("height"): vol.All(vol.Coerce(float), vol.Range(min=50, max=20_000)),
-        vol.Optional("angle", default=0): _ANGLE,
-    }
-)
-FURNITURES = vol.All([FURNITURE], vol.Length(max=MAX_FURNITURES))
-
-
 class LocalMap:
-    """Ajouts d'un appareil : {étage (texte) : {"background": …, "furnitures": […]}}."""
+    """Ajouts d'un appareil : {étage (texte) : {"background": …, "zones": […]}}."""
 
     def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
         self._hass = hass
@@ -91,7 +80,12 @@ class LocalMap:
         async with self._lock:
             if self._floors is None:
                 stored = await self._store.async_load() or {}
-                self._floors = dict(stored.get("floors", {}))
+                floors = {k: dict(v) for k, v in stored.get("floors", {}).items()}
+                # Anciens meubles : repris une fois en zones nommées, enregistrées aussitôt
+                # (noms et identifiants fixés : boutons et Assist les retrouvent ensuite).
+                if from_legacy(floors, self._hass.config.language or "en"):
+                    await self._store.async_save({"floors": floors})
+                self._floors = floors
         return self._floors
 
     async def _async_update(self, floor: int, changes: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -108,6 +102,7 @@ class LocalMap:
         await self._store.async_save({"floors": floors})
         self._floors = floors
         async_dispatcher_send(self._hass, SIGNAL_UPDATED.format(self._entry_id), dict(floors))
+        async_dispatcher_send(self._hass, SIGNAL_ANY_UPDATED)
         return floors
 
     async def async_set_background(self, floor: int, background: dict[str, Any] | None) -> None:
@@ -117,17 +112,19 @@ class LocalMap:
             if previous and (background is None or previous["image_id"] != background["image_id"]):
                 await self._async_forget_image(previous["image_id"], floors)
 
-    async def async_set_furnitures(self, floor: int, furnitures: list[dict[str, Any]]) -> None:
+    async def async_set_zones(self, floor: int, zones: list[dict[str, Any]]) -> None:
+        """Zones d'un étage ; nom déjà pris (ici ou sur un autre étage) : DuplicateName."""
         async with self._write_lock:
-            await self._async_update(floor, {"furnitures": furnitures})
+            check_names(await self.async_floors(), floor, zones)
+            await self._async_update(floor, {"zones": zones})
 
     async def async_clear_floor(self, floor: int) -> None:
-        """Carte supprimée sur le robot : son image et ses meubles aussi."""
+        """Carte supprimée sur le robot : son image et ses zones de nettoyage aussi."""
         async with self._write_lock:
             if str(floor) not in await self.async_floors():
                 return
             previous = (await self.async_floors())[str(floor)].get("background")
-            floors = await self._async_update(floor, {"background": None, "furnitures": None})
+            floors = await self._async_update(floor, {"background": None, "zones": None})
             if previous:
                 await self._async_forget_image(previous["image_id"], floors)
 
@@ -195,7 +192,7 @@ def _known_entry(hass: HomeAssistant, connection, msg) -> bool:
 def register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_subscribe)
     websocket_api.async_register_command(hass, ws_background)
-    websocket_api.async_register_command(hass, ws_furnitures)
+    websocket_api.async_register_command(hass, ws_zones)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "dreame_control/local_map/subscribe", vol.Required("entry_id"): str})
@@ -268,21 +265,33 @@ async def ws_background(hass, connection, msg) -> None:
 
 @websocket_api.websocket_command(
     {
-        vol.Required("type"): "dreame_control/local_map/furnitures",
+        vol.Required("type"): "dreame_control/local_map/zones",
         vol.Required("entry_id"): str,
         vol.Required("floor"): _FLOOR,
-        vol.Required("furnitures"): list,
+        vol.Required("zones"): list,
     }
 )
 @websocket_api.require_admin
 @websocket_api.async_response
-async def ws_furnitures(hass, connection, msg) -> None:
+async def ws_zones(hass, connection, msg) -> None:
     if not _known_entry(hass, connection, msg):
         return
     try:
-        furnitures = FURNITURES(msg["furnitures"])
+        zones = ZONES(msg["zones"])
     except vol.Invalid as err:
         connection.send_error(msg["id"], "invalid_format", str(err))
         return
     local = get_local_map(hass, msg["entry_id"])
-    await _async_save(connection, msg, lambda: local.async_set_furnitures(msg["floor"], furnitures))
+    try:
+        await local.async_set_zones(msg["floor"], zones)
+    except DuplicateName as err:
+        connection.send_error(msg["id"], "duplicate_name", err.name)
+        return
+    except vol.Invalid as err:
+        connection.send_error(msg["id"], "invalid_format", str(err))
+        return
+    except Exception as err:  # noqa: BLE001 - écriture impossible : rien n'a changé
+        LOGGER.warning("Dreame Control : zones de nettoyage non enregistrées : %s", err)
+        connection.send_error(msg["id"], "failed", error_text(err))
+        return
+    connection.send_result(msg["id"])

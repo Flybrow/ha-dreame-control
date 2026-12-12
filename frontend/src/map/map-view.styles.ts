@@ -141,6 +141,17 @@ export const mapViewStyles = css`
       stroke-width: 1;
       vector-effect: non-scaling-stroke;
     }
+    .cleaning-zone {
+      fill: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12);
+      stroke: var(--primary-color);
+      stroke-width: 1;
+      stroke-dasharray: 3 2;
+      vector-effect: non-scaling-stroke;
+    }
+    .label.zone-name {
+      font-style: italic;
+      color: var(--primary-color);
+    }
     .threshold {
       stroke: var(--warning-color, #ffa600);
       stroke-width: 3;
@@ -356,6 +367,22 @@ export const mapViewStyles = css`
     .shapes polygon.furniture {
       fill: rgba(127, 127, 127, 0.3);
       stroke: var(--primary-text-color);
+    }
+    .shapes polygon.cleaning-zone {
+      fill: rgba(var(--rgb-primary-color, 3, 169, 244), 0.2);
+      stroke: var(--primary-color);
+      stroke-dasharray: 6 4;
+    }
+    .shapes text.shape-label {
+      fill: var(--primary-text-color);
+      font-size: 12px;
+      font-style: italic;
+      text-anchor: middle;
+      dominant-baseline: middle;
+      pointer-events: none;
+      paint-order: stroke;
+      stroke: var(--card-background-color, #fff);
+      stroke-width: 3px;
     }
     .shapes line.curtain {
       stroke: var(--info-color, #039be5);

@@ -92,9 +92,12 @@ export interface SimpleSchedule {
   conditions: ExtraCondition[];
   /** Jours : ceux de l'heure, et une condition quand d'autres déclencheurs existent. */
   days: number[]; // 0 = lundi … 6 = dimanche
-  mode: "all" | "rooms" | "zone";
+  /** « named » : zones de nettoyage nommées (gardées par HA), désignées par leur nom. */
+  mode: "all" | "rooms" | "zone" | "named";
   rooms: number[];
   zones: number[][];
+  /** Noms des zones de nettoyage (mode « named ») ; renommer une zone demande de la rechoisir. */
+  namedZones: string[];
   repeats: number;
   suction: string | null;
   presence: Presence;
@@ -165,6 +168,7 @@ export const newSchedule = (): SimpleSchedule => ({
   mode: "all",
   rooms: [],
   zones: [],
+  namedZones: [],
   repeats: 1,
   suction: null,
   presence: "any",

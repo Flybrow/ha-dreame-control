@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Onglet Carte & zones : deux sections repliables (zones, carte), une seule dépliée à la fois,
-// chacune avec son explication ; l'outil Meubles s'appelle « Zone de nettoyage ».
+// chacune avec son explication ; « Zone de nettoyage » pour tous les robots.
 
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { loadLanguage } from "../../src/i18n";
@@ -53,7 +53,7 @@ describe("Carte & zones : sections", () => {
     expect(folds(el).map((b) => b.textContent!.trim())).toEqual(["Gestion des zones", "Gestion de la carte"]);
     expect(folds(el).map((b) => b.getAttribute("aria-expanded"))).toEqual(["true", "false"]);
     expect(active(el)).toBe("Interdites");
-    // Outils des zones seulement ; Meubles renommé « Zone de nettoyage ».
+    // Outils des zones seulement ; « Zone de nettoyage » (robot sans meubles : pas d'outil Meubles).
     expect(tools(el)).toEqual(["Interdites", "Murs", "Zone de nettoyage"]);
     const descs = [...el.shadowRoot!.querySelectorAll(".fold-desc")].map((d) => d.textContent);
     expect(descs[0]).toMatch(/^Zones interdites, .*« Enregistrer »\.$/);

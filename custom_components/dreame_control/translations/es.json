@@ -2076,6 +2076,9 @@
       },
       "water_tank_draining": {
         "name": "Drenaje del depósito de agua"
+      },
+      "cleaning_zone": {
+        "name": "Limpiar {name}"
       }
     },
     "camera": {
@@ -2586,6 +2589,20 @@
           "description": "Si el obstáculo es ignorado o no."
         }
       }
+    },
+    "vacuum_clean_named_zone": {
+      "name": "Limpiar zona con nombre",
+      "description": "Limpia zonas de limpieza por su nombre (creadas en el editor de mapa de Dreame Control).",
+      "fields": {
+        "zone": {
+          "name": "Zonas",
+          "description": "Nombres de las zonas de limpieza (5 como máximo)."
+        },
+        "repeats": {
+          "name": "Pasadas",
+          "description": "Número de pasadas de limpieza."
+        }
+      }
     }
   },
   "exceptions": {
@@ -2723,6 +2740,15 @@
     },
     "zone_too_small": {
       "message": "La zona {zone} es más pequeña que el tamaño mínimo de zona ({width}, {height})"
+    },
+    "zone_not_found": {
+      "message": "No hay ninguna zona de limpieza llamada «{zone}»."
+    },
+    "zone_other_floor": {
+      "message": "La zona de limpieza «{zone}» está en otra planta distinta de la seleccionada en el robot."
+    },
+    "zone_no_vacuum": {
+      "message": "No hay ningún aspirador Dreame Control para esta acción."
     }
   }
 }

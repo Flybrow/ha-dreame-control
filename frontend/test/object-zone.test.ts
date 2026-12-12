@@ -111,21 +111,21 @@ describe("zones créées en touchant un objet", () => {
   });
 });
 
-describe("liste des meubles et tapis (mode Zone)", () => {
+describe("liste des zones, meubles et tapis (mode Zone)", () => {
   const carpet = [3000, 3000, 4000, 3000, 4000, 3600, 3000, 3600, 3, null, 2, null, 7, false];
-  const local = { type: 3, x: 4000, y: 1000, width: 800, height: 800, angle: 0 };
+  const local = { name: "Fauteuil", x: 4000, y: 1000, width: 800, height: 800, angle: 0 };
 
-  it("meubles du robot, gardés par HA et tapis, avec la zone créée en les touchant", () => {
+  it("zones nommées d'abord (leur nom), puis meubles du robot et tapis, avec la zone créée en les touchant", () => {
     const model = new MapModel(raw({ furnitures: [sofa], detected_carpets: [carpet] }), {});
     const objects = mapObjects(model, [local]);
-    expect(objects.map((o) => [o.kind, o.type])).toEqual([
-      ["furniture", 4],
-      ["carpet", 0],
-      ["furniture", 3],
+    expect(objects.map((o) => [o.kind, o.type, o.name])).toEqual([
+      ["zone", 0, "Fauteuil"],
+      ["furniture", 4, undefined],
+      ["carpet", 0, undefined],
     ]);
-    expect(objects[0].zone).toEqual(objectZoneAt(model, [local], 1000, 1000));
-    expect(objects[1].zone).toEqual(objectZoneAt(model, [local], 3500, 3300));
-    expect(objects[2].zone).toEqual(objectZoneAt(model, [local], 4000, 1000));
+    expect(objects[0].zone).toEqual(objectZoneAt(model, [local], 4000, 1000));
+    expect(objects[1].zone).toEqual(objectZoneAt(model, [local], 1000, 1000));
+    expect(objects[2].zone).toEqual(objectZoneAt(model, [local], 3500, 3300));
   });
 
   it("carte sans meuble ni tapis : liste vide", () => {
@@ -136,5 +136,18 @@ describe("liste des meubles et tapis (mode Zone)", () => {
     const zone = (points: [number, number, number, number]): Shape => ({ id: "z", kind: "rect", style: "zone", points });
     expect(hasZone([zone([0.4, 600, 2000, 1400.2])], [0, 600, 2000, 1400])).toBe(true);
     expect(hasZone([zone([0, 600, 2000, 1500])], [0, 600, 2000, 1400])).toBe(false);
+  });
+});
+
+describe("rectangle d'une zone nommée : le même que le serveur (cleaning_zones.zone_rect)", () => {
+  // Mêmes entrées et résultats que tests/test_cleaning_zones.py::test_zone_rect_matches_the_clean_tab.
+  const sofa = { x: 1000, y: -500, width: 1500, height: 900, angle: 0 };
+  const at = (z: typeof sofa) => objectZoneAt(new MapModel(raw(), {}), [z], z.x, z.y);
+
+  it("droit, tourné, agrandi, moitiés arrondies vers le haut", () => {
+    expect(at(sofa)).toEqual([250, -950, 1750, -50]);
+    expect(at({ ...sofa, angle: 90 })).toEqual([550, -1250, 1450, 250]);
+    expect(at({ ...sofa, width: 100, height: 100 })).toEqual([800, -700, 1200, -300]);
+    expect(at({ ...sofa, x: 0.5, width: 1000 })![0]).toBe(-499);
   });
 });

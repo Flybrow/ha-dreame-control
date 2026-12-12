@@ -2076,6 +2076,9 @@
       },
       "water_tank_draining": {
         "name": "Watertank aftappen"
+      },
+      "cleaning_zone": {
+        "name": "{name} reinigen"
       }
     },
     "camera": {
@@ -2586,6 +2589,20 @@
           "description": "Obstakel wordt genegeerd of niet."
         }
       }
+    },
+    "vacuum_clean_named_zone": {
+      "name": "Benoemde zone reinigen",
+      "description": "Reinigt reinigingszones op naam (gemaakt in de kaarteditor van Dreame Control).",
+      "fields": {
+        "zone": {
+          "name": "Zones",
+          "description": "Namen van de reinigingszones (maximaal 5)."
+        },
+        "repeats": {
+          "name": "Herhalingen",
+          "description": "Aantal reinigingsrondes."
+        }
+      }
     }
   },
   "exceptions": {
@@ -2723,6 +2740,15 @@
     },
     "zone_too_small": {
       "message": "Zone {zone} is kleiner dan de minimale zonegrootte ({width}, {height})"
+    },
+    "zone_not_found": {
+      "message": "Geen reinigingszone met de naam ‘{zone}’."
+    },
+    "zone_other_floor": {
+      "message": "De reinigingszone ‘{zone}’ ligt op een andere verdieping dan die op de robot is geselecteerd."
+    },
+    "zone_no_vacuum": {
+      "message": "Geen Dreame Control-stofzuiger voor deze actie."
     }
   }
 }
