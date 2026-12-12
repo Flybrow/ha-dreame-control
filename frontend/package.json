@@ -7,6 +7,7 @@
     "watch": "rollup -c -w",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "coverage": "vitest run --coverage",
     "shots": "node demo/shots.mjs",
     "visual": "node demo/visual.mjs",
     "visual:update": "node demo/visual.mjs --update"
@@ -21,6 +22,7 @@
     "@rollup/plugin-terser": "^1.1.0",
     "@rollup/plugin-typescript": "^12.3.1",
     "@types/node": "^26.6.11",
+    "@vitest/coverage-v8": "^5.1.2",
     "happy-dom": "^21.0.4",
     "pixelmatch": "^8.0.0",
     "pngjs": "^7.0.0",

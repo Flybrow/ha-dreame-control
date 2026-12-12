@@ -4,3 +4,4 @@ node_modules/
 .DS_Store
 .dreame_control.sync/
 .dreame_control.old/
+frontend/coverage/

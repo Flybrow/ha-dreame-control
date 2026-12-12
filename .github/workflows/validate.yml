@@ -114,7 +114,8 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npx tsc --noEmit
-      - run: npm test
+      # Tests avec mesure de couverture (échoue sous le plancher de vitest.config.mjs).
+      - run: npm run coverage
       - run: npm run build
       - name: Bundle à jour (morceaux à la demande compris)
         run: |

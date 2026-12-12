@@ -15,8 +15,8 @@ step() { printf '\n== %s\n' "$1"; }
 step "Interface : types"
 (cd frontend && npx tsc --noEmit)
 
-step "Interface : tests"
-(cd frontend && npx vitest run)
+step "Interface : tests et couverture"
+(cd frontend && npx vitest run --coverage)
 
 step "Interface : bundle à jour"
 (cd frontend && npm run build --silent >/dev/null)
