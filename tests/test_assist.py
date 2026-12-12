@@ -438,3 +438,42 @@ async def test_zone_sentences_refresh_is_quiet_and_guarded(hass, caplog):
         unregister()
     assert calls == 2
     assert sum("phrases Assist des zones" in r.getMessage() for r in caplog.records) == 1
+
+
+async def test_zone_sentences_registered_once_the_device_is_loaded(hass):
+    """Au démarrage, l'aspirateur apparaît avant que l'appareil soit « chargé » : les zones ne
+    sont lisibles qu'ensuite. Le passage de l'entrée à « chargée » doit relancer le calcul."""
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from homeassistant.config_entries import SIGNAL_CONFIG_ENTRY_CHANGED, ConfigEntryChange
+    from homeassistant.helpers.dispatcher import async_dispatcher_send
+
+    from custom_components.dreame_control.control import assist_zones
+
+    registered: list[list[str]] = []
+
+    class Manager:
+        def register_trigger(self, sentences, callback):
+            registered.append(sentences)
+            return lambda: registered.remove(sentences)
+
+    loaded: dict = {}
+    floors = {"3": {"zones": [{"id": "a1b2c3", "name": "Canapé"}]}}
+
+    async def async_floors():
+        return floors
+
+    with (
+        patch.object(assist_zones, "loaded_coordinators", lambda _hass: loaded),
+        patch.object(assist_zones, "get_local_map", lambda _hass, _entry: SimpleNamespace(async_floors=async_floors)),
+    ):
+        unregister = assist_zones.async_setup_zone_sentences(hass, Manager(), lambda _u: "fr")
+        hass.states.async_set("vacuum.robot", "docked")  # aspirateur ajouté, appareil pas encore chargé
+        await hass.async_block_till_done()
+        assert registered == []
+        loaded["e1"] = SimpleNamespace()
+        async_dispatcher_send(hass, SIGNAL_CONFIG_ENTRY_CHANGED, ConfigEntryChange.UPDATED, SimpleNamespace(domain="dreame_control", entry_id="e1"))
+        await hass.async_block_till_done()
+        assert len(registered) == 1 and any("Canapé" in s for s in registered[0])
+        unregister()

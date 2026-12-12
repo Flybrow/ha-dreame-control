@@ -50,7 +50,6 @@ export class DcErrorBanner extends DcElement {
       const entry = this.device.entry_id;
       // Réponse ignorée si l'erreur ou le robot ont changé entre-temps.
       const current = () => this._loadedCode === code && this.device?.entry_id === entry;
-      this.hass
       errorDetails<ErrorInfo>(this.hass, entry)
         .then((info) => current() && (this._info = info))
         .catch(() => current() && (this._info = undefined));

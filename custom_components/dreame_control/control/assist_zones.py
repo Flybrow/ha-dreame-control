@@ -11,12 +11,13 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from homeassistant.config_entries import SIGNAL_CONFIG_ENTRY_CHANGED
 from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import CALLBACK_TYPE, Context, HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from ..const import LOGGER
+from ..const import DOMAIN, LOGGER
 from .assist import ROOM_REPEATS, ROOM_VERBS, _parse_rooms, name_alternatives, rooms_text, sentences_compile
 from .cleaning_zones import async_clean_zones, find_zone, iter_zones
 from .devices import loaded_coordinators
@@ -146,8 +147,16 @@ def async_setup_zone_sentences(hass: HomeAssistant, manager, lang_of) -> CALLBAC
             event_data.get("old_state") is None or event_data.get("new_state") is None
         )
 
+    @callback
+    def entry_changed(_change, entry) -> None:
+        # Appareil chargé ou déchargé (démarrage, rechargement) : ses zones ne sont lisibles
+        # qu'une fois l'entrée « chargée », après l'apparition de son aspirateur.
+        if getattr(entry, "domain", None) == DOMAIN:
+            schedule()
+
     unsubs = [
         async_dispatcher_connect(hass, SIGNAL_ANY_UPDATED, schedule),
+        async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, entry_changed),
         hass.bus.async_listen(EVENT_STATE_CHANGED, schedule, event_filter=vacuum_added_or_removed),
     ]
     schedule()

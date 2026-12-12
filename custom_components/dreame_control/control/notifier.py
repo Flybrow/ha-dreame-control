@@ -59,6 +59,10 @@ def _is_zero(value: Any) -> bool:
         return False
 
 
+# Délai avant un nouvel essai d'alerte qu'aucune cible n'a reçue (secondes).
+RETRY_S = 3600
+
+
 class Notifier:
     def __init__(self, hass: HomeAssistant, entry_id: str, settings: Settings) -> None:
         self._hass = hass
@@ -66,6 +70,8 @@ class Notifier:
         self._settings = settings
         # Consommables dont l'alerte est en cours d'envoi.
         self._sending: set[str] = set()
+        # Alerte jamais remise (cibles introuvables) : prochain essai pas avant (time.monotonic).
+        self._retry_at: dict[str, float] = {}
         self._unsubs: list[CALLBACK_TYPE] = []
         self._mac = ""
         self._ents: dict[str, dict[str, str]] | None = None
@@ -208,6 +214,10 @@ class Notifier:
             # Déjà prévenu, ou envoi en cours (un second passage ne le double pas).
             if key in self._settings.notified or key in self._sending:
                 continue
+            # Dernier essai sans aucune remise : pas un nouvel essai (et un avertissement dans le
+            # journal) à chaque mise à jour du robot, au plus un par heure.
+            if time.monotonic() < self._retry_at.get(key, 0):
+                continue
             name = state.attributes.get("friendly_name", key)
             t = self._texts()
             calls: list[tuple[str, str, dict[str, Any]]] = []
@@ -235,8 +245,11 @@ class Notifier:
         finally:
             self._sending.discard(key)
         if any(results):
+            self._retry_at.pop(key, None)
             self._settings.notified.add(key)
             await self._settings.async_save_quietly()
+        else:
+            self._retry_at[key] = time.monotonic() + RETRY_S
 
     def _notify_calls(self, title: str, message: str, extra: dict[str, Any], kind: str) -> list[tuple[str, str, dict[str, Any]]]:
         """Une étiquette par type (et par consommable) : sur le téléphone, une fin de

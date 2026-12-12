@@ -140,6 +140,8 @@ async def test_consumable_retried_when_nothing_was_delivered(hass):
     assert "filter_left" not in notifier._settings.notified
     phone = async_mock_service(hass, "notify", "mobile_app_phone")
     todo = async_mock_service(hass, "todo", "add_item")
+    # Nouvel essai au plus une fois par heure (pas à chaque mise à jour du robot).
+    notifier._retry_at["filter_left"] = 0
     listeners[0]()
     await hass.async_block_till_done()
     assert len(phone) == 1 and len(todo) == 1
@@ -295,4 +297,34 @@ async def test_consumable_not_marked_when_only_target_raises(hass):
     await hass.async_block_till_done()
     assert "filter_left" not in notifier._settings.notified
     assert not notifier._sending
+    notifier.stop()
+
+
+async def test_dead_target_not_retried_on_every_update(hass, caplog):
+    """Cible introuvable (ancien téléphone) : un essai, puis plus rien avant une heure, au lieu
+    d'un essai (et d'un avertissement) à chaque mise à jour du robot."""
+    from unittest.mock import patch
+
+    from custom_components.dreame_control.control import notifier as notifier_module
+
+    calls = []
+
+    async def broken(call):
+        calls.append(call)
+        raise RuntimeError("appareil retiré")
+
+    hass.services.async_register("notify", "mobile_app_phone", broken)
+    notifier, listeners = await _setup(hass)
+    notifier._settings.data["todo_entity"] = None
+    hass.states.async_set("sensor.robot_filter", "5", {"friendly_name": "Filtre", "unit_of_measurement": "%"})
+    now = 1000.0
+    with patch.object(notifier_module.time, "monotonic", lambda: now):
+        for _ in range(5):
+            listeners[0]()
+            await hass.async_block_till_done()
+        assert len(calls) == 1
+        now += notifier_module.RETRY_S + 1
+        listeners[0]()
+        await hass.async_block_till_done()
+    assert len(calls) == 2
     notifier.stop()
